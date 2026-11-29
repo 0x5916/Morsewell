@@ -35,7 +35,6 @@
     isGuidedLessonUnlocked
   } from '#lib/training/v2/lesson-access.ts';
   import { createSessionId } from '#lib/training/v2/ids.ts';
-  import { getLessonChars } from '#lib/training/sequence.ts';
   import MixedCheckPanel from '#lib/components/learning/MixedCheckPanel.svelte';
   import { createLearningView, loadOwnerLearningSnapshot } from '#lib/learning-view.svelte.ts';
   import { learningSyncState } from '#lib/learning-sync.svelte.ts';
@@ -1035,8 +1034,6 @@
         <RecognitionPrompt
           phase={controller.phase}
           typed={['recall', 'short-group'].includes(prompt.spec.kind)}
-          hasSymbols={Boolean(mixedPlan || reviewPlan) ||
-            /[^A-Z]/.test(getLessonChars(controller.state.step))}
           onSkip={mixedPlan ? () => handleSubmitAnswer('', 'keyboard') : undefined}
           scored={prompt.isScored}
           coaching={Boolean(reviewPlan)}

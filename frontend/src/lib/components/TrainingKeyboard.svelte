@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Delete, Keyboard } from '@lucide/svelte';
-  import { flushSync, type Snippet } from 'svelte';
+  import { Delete } from '@lucide/svelte';
   import type { phoneKeyboard } from './phone-keyboard.svelte';
+  import { availableCharacters, KEY_ROWS, UTILITY_KEYS } from './keyboard-layout';
   import * as m from '#lib/paraglide/messages.js';
 
   type KeySource = 'keyboard' | 'full-alphabet' | 'touch';
@@ -11,27 +11,21 @@
     field,
     onEdit,
     lessonCharacters,
-    single = false,
-    showSymbols = true,
-    disabled = false,
-    children
+    restrictToLesson = false,
+    multiline = false,
+    disabled = false
   }: {
     mode: ReturnType<typeof phoneKeyboard>;
     field: HTMLInputElement | HTMLTextAreaElement | null;
     onEdit: (value: string, source: KeySource) => void;
     lessonCharacters?: readonly string[];
-    single?: boolean;
-    showSymbols?: boolean;
+    /** Disable characters the current curriculum has not taught yet. */
+    restrictToLesson?: boolean;
+    multiline?: boolean;
     disabled?: boolean;
-    children: Snippet;
   } = $props();
-  let numbers = $state(false);
-  const rows = [
-    { letters: 'QWERTYUIOP', symbols: '12345' },
-    { letters: 'ASDFGHJKL', symbols: '67890' },
-    { letters: 'ZXCVBNM', symbols: '.,/?' }
-  ];
-  const allowedKeys = $derived(mode.lessonKeysOnly ? lessonCharacters : undefined);
+
+  const available = $derived(availableCharacters(restrictToLesson ? lessonCharacters : undefined));
   const symbolNames: Record<string, () => string> = {
     '.': m.training_key_period,
     ',': m.training_key_comma,
@@ -77,22 +71,8 @@
   }
 
   function press(event: MouseEvent, key: string) {
-    edit(key, allowedKeys ? 'touch' : 'full-alphabet');
+    edit(key, lessonCharacters ? 'touch' : 'full-alphabet');
     if (event.detail) field?.focus({ preventScroll: true });
-  }
-
-  function switchLayer(event: MouseEvent) {
-    numbers = !numbers;
-    if (event.detail) field?.focus({ preventScroll: true });
-  }
-
-  function switchMode() {
-    const start = field?.selectionStart;
-    const end = field?.selectionEnd;
-    field?.blur();
-    flushSync(() => mode.switchMode());
-    field?.focus({ preventScroll: true });
-    if (start != null && end != null) field?.setSelectionRange(start, end);
   }
 
   function revealPassageKeys(board: HTMLElement) {
@@ -110,168 +90,92 @@
 
 <svelte:window onkeydown={physicalKey} />
 
-{#if mode.available && !disabled}
-  <div class="keyboard-options">
-    {#if lessonCharacters}
-      <label class="lesson-filter" class:reserved={!mode.active} inert={!mode.active}>
-        <input type="checkbox" bind:checked={mode.lessonKeysOnly} />
-        {m.training_lesson_keys_only()}
-      </label>
-    {/if}
-    <button type="button" class="action-quiet switch" onclick={switchMode}>
-      <Keyboard size={16} aria-hidden="true" />
-      <span class="switch-label">
-        <span class:reserved={!mode.active}>{m.training_use_phone()}</span>
-        <span class:reserved={mode.active}>{m.training_use_app()}</span>
-      </span>
-    </button>
-  </div>
-{/if}
-<!-- iOS needs a fresh editable field to open its keyboard from the switch gesture. -->
-{#key mode.active}{@render children()}{/key}
 {#if mode.active && !disabled}
   <div
     class="training-keyboard"
-    class:numbers
     role="group"
     aria-label={m.training_keyboard()}
     {@attach revealPassageKeys}
   >
-    <div class="keys" class:single class:letters-only={!showSymbols}>
-      {#each rows as row, i (row.letters)}
-        <div class="key-row">
-          {#if i === rows.length - 1 && showSymbols}
-            <button
-              type="button"
-              class="key layer"
-              aria-label={numbers ? m.training_letters() : m.training_numbers()}
-              onclick={switchLayer}
-            >
-              <span class="cap">{numbers ? 'ABC' : '123'}</span>
-            </button>
-          {/if}
-          {#each numbers ? row.symbols : row.letters as key (key)}
+    <div class="keys">
+      {#each KEY_ROWS as row (row.id)}
+        <div class="key-row" data-row={row.id}>
+          {#each row.keys as key (key)}
             <button
               type="button"
               class="key character"
-              disabled={allowedKeys !== undefined && !allowedKeys.includes(key)}
+              disabled={!available.has(key)}
               aria-label={symbolNames[key]?.()}
               onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
             >
           {/each}
-          {#if i === rows.length - 1 && !single}
-            <button
-              type="button"
-              class="key backspace"
-              aria-label={m.training_key_backspace()}
-              onclick={(event) => press(event, 'Backspace')}
-            >
-              <span class="cap"><Delete size={20} aria-hidden="true" /></span>
-            </button>
-          {/if}
         </div>
       {/each}
+      <div class="key-row" data-row="utility">
+        {#each UTILITY_KEYS as key (key)}
+          <button
+            type="button"
+            class="key character punctuation"
+            disabled={!available.has(key)}
+            aria-label={symbolNames[key]?.()}
+            onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+          >
+        {/each}
+        <button
+          type="button"
+          class="key space"
+          disabled={!multiline}
+          aria-label={m.lesson_key_space()}
+          onclick={(event) => press(event, ' ')}
+        >
+          <span class="cap">{m.lesson_key_space()}</span>
+        </button>
+        <button
+          type="button"
+          class="key backspace"
+          aria-label={m.training_key_backspace()}
+          onclick={(event) => press(event, 'Backspace')}
+        >
+          <span class="cap"><Delete size={20} aria-hidden="true" /></span>
+        </button>
+      </div>
     </div>
-    {#if field?.tagName === 'TEXTAREA'}
-      <button type="button" class="key space" onclick={(event) => press(event, ' ')}>
-        <span class="cap">{m.lesson_key_space()}</span>
-      </button>
-    {/if}
   </div>
 {/if}
 
 <style>
-  .keyboard-options {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: var(--space-2);
-    width: 100%;
-  }
-  .switch {
-    margin-inline-start: auto;
-    max-width: 100%;
-    min-height: 44px;
-    gap: var(--space-1);
-    padding-inline: 0;
-    color: var(--text-secondary);
-  }
-  .switch :global(svg) {
-    flex: none;
-  }
-  .switch-label {
-    display: grid;
-    text-align: start;
-  }
-  .switch-label span {
-    grid-area: 1 / 1;
-  }
-  .reserved {
-    visibility: hidden;
-  }
-  .lesson-filter {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 44px;
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
-  .lesson-filter input {
-    accent-color: var(--accent);
-  }
-  .lesson-filter input:focus-visible {
-    outline: 2px solid var(--focus-color);
-    outline-offset: 2px;
-  }
   .training-keyboard {
-    --edge: max(4px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
-    align-self: center;
-    width: min(
-      calc(100% + 2 * var(--keyboard-outset, var(--space-6))),
-      calc(100dvw - 2 * var(--edge)),
-      var(--session-max-width)
-    );
+    container-type: inline-size;
+    --key-gap: 2px;
+    --key-height: 44px;
     display: grid;
-    scroll-margin-block-end: calc(var(--bottom-nav-height, 0px) + var(--space-2));
     grid-template-columns: minmax(0, 1fr);
-    padding: 2px;
+    width: 100%;
+    padding: var(--key-gap);
     border-radius: var(--radius-lg);
     background: var(--bg-inset);
+    scroll-margin-block-end: calc(var(--bottom-nav-height, 0px) + var(--space-2));
   }
   .key-row {
     display: flex;
   }
-  .key-row:nth-child(2) {
+  /* Stagger the short letter rows at the same key width as the full rows. */
+  .key-row[data-row='home'] {
     margin-inline: 5%;
   }
-  .numbers .key-row:nth-child(2) {
-    margin-inline: 0;
-  }
-  .layer {
-    container-type: inline-size;
-  }
-  .key-row .layer,
-  .key-row .backspace {
-    flex: 0 0 15%;
-  }
-  /* Vacant action slots preserve the bottom row's QWERTY stagger. */
-  .letters-only .key-row:last-child::before,
-  .single .key-row:last-child::after {
-    content: '';
-    flex: 0 0 15%;
+  .key-row[data-row='bottom'] {
+    margin-inline: 15%;
   }
   .key {
     display: grid;
     flex: 1 1 0;
     min-width: 0;
-    min-height: clamp(44px, 6svh, 48px);
     /* The visual gutter belongs to the button, so taps between caps still register. */
-    padding: 2px;
+    padding: var(--key-gap);
     border: 0;
     background: transparent;
     color: var(--text-primary);
-    font: 500 var(--text-lg) / 1.1 var(--font-mono);
+    font: 500 min(var(--text-lg), 4.6cqi) / 1.1 var(--font-mono);
     cursor: pointer;
     touch-action: manipulation;
   }
@@ -279,25 +183,29 @@
     display: grid;
     place-items: center;
     min-width: 0;
+    min-height: var(--key-height);
     border: 1px solid var(--border);
     border-block-end-color: var(--border-control);
     border-radius: var(--radius-md);
     background: var(--bg-surface);
   }
-  .layer .cap,
-  .backspace .cap {
-    background: var(--bg-base);
-    color: var(--text-secondary);
+  .key-row[data-row='utility'] {
+    gap: var(--key-gap);
   }
-  .layer,
-  .space {
+  .key-row[data-row='utility'] .punctuation {
+    flex: 0 0 9%;
+  }
+  .key-row[data-row='utility'] .space {
+    flex: 1 1 auto;
+  }
+  .key-row[data-row='utility'] .backspace {
+    flex: 0 0 14%;
+  }
+  .space,
+  .backspace {
     font-family: inherit;
     font-size: var(--text-sm);
     font-weight: 600;
-  }
-  .layer .cap {
-    /* Keep all three characters legible within the fixed stagger at enlarged text sizes. */
-    font-size: min(var(--text-sm), 43cqi);
   }
   .key:focus-visible {
     outline: none;
@@ -322,6 +230,11 @@
   @media (prefers-contrast: more) {
     .key:enabled .cap {
       border-color: var(--border-control);
+    }
+  }
+  @media (max-width: 359px) {
+    .training-keyboard {
+      --key-gap: 1px;
     }
   }
 </style>

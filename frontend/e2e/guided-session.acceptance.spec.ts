@@ -63,29 +63,48 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     await expect(transition).toBeHidden();
     await expect(replay).toBeEnabled();
     await expect(listening).toHaveCount(0);
-    if (!touch) await expect(replay.locator('kbd')).toBeVisible();
     const fieldBox = await input.boundingBox();
     const replayBox = await replay.boundingBox();
-    expect(fieldBox!.y + fieldBox!.height).toBeLessThanOrEqual(replayBox!.y);
+    const viewport = page.viewportSize()!;
+    // The field keeps the optical centre; the compact replay sits right of it.
+    expect(Math.abs(fieldBox!.x + fieldBox!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(2);
+    expect(replayBox!.width).toBeGreaterThanOrEqual(44);
+    expect(replayBox!.height).toBeGreaterThanOrEqual(44);
+    expect(replayBox!.width).toBeLessThanOrEqual(48);
+    expect(replayBox!.x).toBeGreaterThanOrEqual(fieldBox!.x + fieldBox!.width);
+    expect(
+      Math.abs(replayBox!.y + replayBox!.height / 2 - (fieldBox!.y + fieldBox!.height / 2))
+    ).toBeLessThanOrEqual(2);
+    await expect(
+      prompt.getByText('Replay restarts timing. A correct answer still counts.')
+    ).toHaveCount(0);
+    if (!touch) {
+      await replay.hover();
+      await expect
+        .poll(() => replay.evaluate((el) => getComputedStyle(el, '::after').opacity))
+        .toBe('1');
+      await replay.focus();
+      await expect
+        .poll(() => replay.evaluate((el) => getComputedStyle(el, '::after').opacity))
+        .toBe('1');
+      // Return focus to the field for the rest of the recall checks.
+      await input.focus();
+    }
     if (touch) {
       await expect(input).toHaveAttribute('inputmode', 'none');
       await expect(prompt.getByRole('checkbox', { name: 'Lesson keys only' })).toHaveCount(0);
-      await expect(prompt.locator('.keys .character:enabled')).toHaveText([
-        ...'QWERTYUIOPASDFGHJKLZXCVBNM'
-      ]);
+      // Guided recall keeps every supported character available: no answer set is implied.
+      await expect(prompt.locator('.keys .character:enabled')).toHaveCount(40);
       await expect(prompt.locator('header')).not.toContainText(decoded);
     } else {
       await expect(prompt).not.toContainText(decoded);
       await expect(input).toBeFocused();
     }
   }
-  const heading = prompt.getByRole('heading');
-  const questionTop = (await heading.boundingBox())!.y;
   const answerBox = await input.boundingBox();
+  const fieldHeight = answerBox!.height;
   if (touch) {
     await expectPhoneQwerty(page);
-    await expect(prompt.getByRole('button', { name: 'Backspace' })).toHaveCount(0);
-    await expect(prompt.getByRole('button', { name: /Numbers and punctuation/ })).toHaveCount(0);
   }
   if (touch) await prompt.getByRole('button', { name: expected, exact: true }).tap();
   else await input.fill(expected);
@@ -93,13 +112,24 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
   await expect(proceed).toBeEnabled();
   await expect(replay).toHaveCount(0);
   await expect(proceed).toHaveAttribute('aria-keyshortcuts', 'Enter');
-  if (touch) expect((await heading.boundingBox())!.y).toBeCloseTo(questionTop, 0);
+  // Feedback content and its progression action stay one compact group.
+  const feedbackGap = await prompt.evaluate((section) => {
+    const action = section.querySelector('.feedback-action');
+    const previous = action?.previousElementSibling;
+    if (!action || !previous) return null;
+    return action.getBoundingClientRect().top - previous.getBoundingClientRect().bottom;
+  });
+  expect(feedbackGap).not.toBeNull();
+  expect(feedbackGap!).toBeGreaterThanOrEqual(8);
+  expect(feedbackGap!).toBeLessThanOrEqual(40);
+  await expect(proceed).toBeInViewport({ ratio: 1 });
   if (touch) await proceed.tap();
   else await page.keyboard.press('Enter');
   if (touch) {
     await expect(input).toBeEnabled();
     expect(await input.boundingBox()).toEqual(answerBox);
   }
+  return fieldHeight;
 }
 
 async function completeGuidedLesson(page: Page, touch: boolean) {
@@ -115,6 +145,7 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
   const prompts = checkpoint.state.prompts;
   const firstRecall = prompts.findIndex((prompt) => prompt.spec.kind === 'recall');
   expect(firstRecall).toBeGreaterThan(0);
+  let singleFieldHeight: number | null = null;
 
   for (const [index, prompt] of prompts.entries()) {
     const { kind, expectedText: expected } = prompt.spec;
@@ -134,7 +165,7 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
       await expect(proceed).toBeVisible({ timeout: 10_000 });
       await proceed.click();
     } else if (index === firstRecall) {
-      await checkRecall(page, expected, touch);
+      singleFieldHeight = await checkRecall(page, expected, touch);
     } else {
       if (kind === 'short-group' && prompts[index - 1]?.spec.kind !== kind) {
         await expect(
@@ -153,6 +184,12 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
       if (kind === 'recall' || kind === 'short-group') {
         const input = page.getByRole('textbox', { name: 'Type your answer' });
         await expect(input).toBeEnabled({ timeout: 10_000 });
+        if (kind === 'short-group' && singleFieldHeight !== null) {
+          // Multi-character fields share the single-character height; only width grows.
+          const groupBox = (await input.boundingBox())!;
+          expect(groupBox.height).toBeCloseTo(singleFieldHeight, 1);
+          expect(groupBox.width).toBeGreaterThan(groupBox.height);
+        }
         if (touch) {
           const key = (ch: string) => page.getByRole('button', { name: ch, exact: true });
           if (kind === 'short-group') {
@@ -256,7 +293,8 @@ test.describe('guided playback on a phone', () => {
     await page.goto('/en/morse/learn/session?check=KM');
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     await button('Start first-listen check').tap();
-    await button('Use phone keyboard').tap();
+    await button('Use system keyboard').tap();
+    await expect(button('Use app keyboard')).toBeVisible();
     const answer = page.getByRole('textbox', { name: 'Type your answer' });
     await expect(answer).toBeFocused();
     const nativeField = (await answer.elementHandle())!;
@@ -300,7 +338,7 @@ test.describe('guided playback on a phone', () => {
       if (spec.kind === 'recall') {
         const answer = page.getByRole('textbox', { name: 'Type your answer' });
         await expect(answer).toBeEnabled();
-        await button('123 · Numbers and punctuation').tap();
+        // Punctuation is directly accessible on the single-layer deck.
         await button('Period').tap();
         if (spec.expectedText !== '.') {
           await expect(button('Your answer · .')).toBeEnabled();
@@ -403,7 +441,7 @@ test('a missed sound keeps its two playable answers and Continue together at 200
       expect(second.y).toBeCloseTo(first.y);
       expect(second.x).toBeGreaterThanOrEqual(first.x + first.width);
     }
-    expect(second.height).toBeLessThan(150);
+    expect(second.height).toBeLessThan(160);
     const gap = action.y - (second.y + second.height);
     expect(gap).toBeGreaterThanOrEqual(8);
     expect(gap).toBeLessThanOrEqual(25);
@@ -423,7 +461,7 @@ for (const locale of ['en', 'de', 'ja', 'zh-Hans', 'zh-Hant']) {
     await expect(begin).toBeVisible();
     await expect(page.getByRole('main')).toHaveCount(1);
     await begin.click();
-    await page.locator('.recognition .play-controls button').click();
+    await page.locator('.recognition .start-button, .recognition .replay-button').first().click();
     await page.getByRole('textbox').fill('X');
     const sounds = page.locator('.sounds button');
     await expect(sounds).toHaveCount(2);

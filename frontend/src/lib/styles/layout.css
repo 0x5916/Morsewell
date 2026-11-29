@@ -359,8 +359,9 @@
     );
   }
 
-  /* Hide the bar while the soft keyboard is open (input/textarea focus) */
-  body.keyboard-open .bottom-nav {
+  /* Hide the bar while the soft keyboard or the training keyboard tray is open */
+  body.keyboard-open .bottom-nav,
+  body.practice-keyboard-open .bottom-nav {
     visibility: hidden;
     transform: translateY(100%);
   }

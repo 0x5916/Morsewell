@@ -41,6 +41,18 @@ for (const { width, locale, labels } of [
         await replay.evaluate((button) => button.scrollIntoView({ block: 'center' }));
       }
       await expect(replay).toBeInViewport({ ratio: 1 });
+      // Compact icon target beside the field, never the old full-width dock button.
+      const replayBox = (await replay.boundingBox())!;
+      expect(replayBox.width).toBeGreaterThanOrEqual(44);
+      expect(replayBox.height).toBeGreaterThanOrEqual(44);
+      expect(replayBox.width).toBeLessThanOrEqual(48);
+      if (width < 500) {
+        const fieldBox = (await answer.boundingBox())!;
+        expect(replayBox.x).toBeGreaterThanOrEqual(fieldBox.x + fieldBox.width);
+        expect(
+          Math.abs(replayBox.y + replayBox.height / 2 - (fieldBox.y + fieldBox.height / 2))
+        ).toBeLessThanOrEqual(2);
+      }
 
       const save = button(labels.session_save_leave);
       await save.click();
@@ -58,7 +70,7 @@ for (const { width, locale, labels } of [
 
       // A phone keyboard can shorten the visual viewport without a layout viewport resize.
       if (width < 500) {
-        await button(labels.training_use_phone).click();
+        await button(labels.training_use_system).click();
         await expect(answer).toBeEditable();
         await page.evaluate(() => {
           const viewport = window.visualViewport!;
@@ -96,7 +108,7 @@ for (const [width, height] of [
       await expect(answer).toBeEnabled();
       await expect(answer).toHaveAttribute('inputmode', 'none');
       await expectPhoneQwerty(page);
-      await button(de.training_use_phone).tap();
+      await button(de.training_use_system).tap();
       await expect(answer).toBeFocused();
       await page.evaluate(() => {
         const viewport = window.visualViewport!;
