@@ -68,9 +68,9 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     const viewport = page.viewportSize()!;
     // The field keeps the optical centre; the compact replay sits right of it.
     expect(Math.abs(fieldBox!.x + fieldBox!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(2);
-    expect(replayBox!.width).toBeGreaterThanOrEqual(44);
-    expect(replayBox!.height).toBeGreaterThanOrEqual(44);
-    expect(replayBox!.width).toBeLessThanOrEqual(48);
+    expect(Math.round(replayBox!.width)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(replayBox!.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(replayBox!.width)).toBeLessThanOrEqual(48);
     expect(replayBox!.x).toBeGreaterThanOrEqual(fieldBox!.x + fieldBox!.width);
     expect(
       Math.abs(replayBox!.y + replayBox!.height / 2 - (fieldBox!.y + fieldBox!.height / 2))

@@ -11,10 +11,13 @@ export function answerBoxAppearance(field: Locator) {
     );
     const { width, height, x, y } = element.getBoundingClientRect();
     const css = getComputedStyle(element);
+    // Firefox can report sub-pixel fractions for identical CSS boxes; one decimal
+    // keeps the appearance comparison meaningful without hiding real differences.
+    const round = (value: number) => Math.round(value * 10) / 10;
     return {
-      width,
-      height,
-      x,
+      width: round(width),
+      height: round(height),
+      x: round(x),
       documentY: Math.round(y + window.scrollY),
       font: [css.fontFamily, css.fontSize, css.fontWeight, css.lineHeight],
       border: css.border,

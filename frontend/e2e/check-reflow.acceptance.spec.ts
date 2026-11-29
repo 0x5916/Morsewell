@@ -43,9 +43,9 @@ for (const { width, locale, labels } of [
       await expect(replay).toBeInViewport({ ratio: 1 });
       // Compact icon target beside the field, never the old full-width dock button.
       const replayBox = (await replay.boundingBox())!;
-      expect(replayBox.width).toBeGreaterThanOrEqual(44);
-      expect(replayBox.height).toBeGreaterThanOrEqual(44);
-      expect(replayBox.width).toBeLessThanOrEqual(48);
+      expect(Math.round(replayBox.width)).toBeGreaterThanOrEqual(44);
+      expect(Math.round(replayBox.height)).toBeGreaterThanOrEqual(44);
+      expect(Math.round(replayBox.width)).toBeLessThanOrEqual(48);
       if (width < 500) {
         const fieldBox = (await answer.boundingBox())!;
         expect(replayBox.x).toBeGreaterThanOrEqual(fieldBox.x + fieldBox.width);
