@@ -1,10 +1,7 @@
 {
   "training_keyboard": "練習用キーボード",
-  "training_use_phone": "端末のキーボードを使う",
   "training_use_app": "アプリのキーボードを使う",
   "training_lesson_keys_only": "このレッスンまでの文字のみ",
-  "training_letters": "ABC・英字",
-  "training_numbers": "123・数字と記号",
   "training_key_backspace": "バックスペース",
   "training_key_period": "ピリオド",
   "training_key_comma": "コンマ",
@@ -846,7 +843,6 @@
   "lesson_group_scored": "{count}文字の音を聞き、順番に入力しましょう。グループはこのセッションだけで1問として採点されます。",
   "lesson_restored_unscored": "再開したこの問題は練習用です。回答は採点されません。",
   "lesson_answer_time": "回答時間は{seconds}秒でした。",
-  "lesson_replay_timing": "聞き直すと計時が再開します。正解すれば得点になります。",
   "lesson_result_requirements": "文字ごとの残りの進級条件",
   "check_save_title": "この確認テストを保存して退出しますか？",
   "check_save_warning": "この音はすでに再生が始まっています。回答は保存され、後から再開できますが、今回の確認テストは習得の判定には使われません。",
@@ -915,5 +911,6 @@
   "progress_no_current_result": "現在の結果なし",
   "session_resume_coaching": "練習ラウンドを再開",
   "saved_prompt_position": "全{total}問の{current}問目 · この端末に保存済み",
-  "lesson_listen_group": "{count}文字を聞き取りましょう"
+  "lesson_listen_group": "{count}文字を聞き取りましょう",
+  "training_use_system": "システムキーボードを使う"
 }

@@ -73,6 +73,16 @@
   --session-max-width: 42rem;
   --answer-target-min: 3rem;
 
+  /* Answer entry geometry. Single- and multi-character fields share one height,
+     type scale, border and focus treatment; only the width follows the expected
+     answer length and the available viewport. */
+  --answer-field-height: clamp(4rem, 10svh, 5.5rem);
+  --answer-field-font-size: clamp(2.25rem, 5.5svh, 3rem);
+  --answer-field-border-width: 2px;
+  --answer-field-radius: var(--radius-sm);
+  --answer-field-replay-size: 44px;
+  --answer-field-replay-gap: var(--space-2);
+
   /* Mostly rectangular surfaces: 2px chips, 3px controls, 5px panels, 6px the
      largest sheets. Pills are reserved for dots. */
   --radius-xs: 2px;

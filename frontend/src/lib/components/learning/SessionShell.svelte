@@ -5,6 +5,7 @@
   import SessionProgress from './SessionProgress.svelte';
   import ExitSessionDialog from './ExitSessionDialog.svelte';
   import { acceptsSessionEscape } from './keyboard';
+  import { trackVisibleViewport } from '../visible-viewport';
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
@@ -95,42 +96,32 @@
 <div
   class={['session-shell', complete && 'session-shell--complete', assessment && 'assessment']}
   {@attach (shell) => {
-    if (!assessment || !window.visualViewport) return;
-    const viewport = window.visualViewport;
+    if (!window.visualViewport) return;
     let frame = 0;
-    let visibleHeight = 0;
-    const updateViewport = () => {
-      const resized = visibleHeight !== viewport.height;
-      visibleHeight = viewport.height;
-      shell.style.setProperty('--session-height', `${viewport.height}px`);
-      shell.style.setProperty('--session-top', `${Math.max(0, viewport.offsetTop)}px`);
-      shell.style.setProperty(
-        '--session-stage-space',
-        viewport.height < 600 ? 'var(--space-6)' : 'calc(var(--space-8) * 3 + var(--space-2))'
-      );
-      if (resized) {
-        const active = document.activeElement;
-        if (active instanceof HTMLInputElement && shell.contains(active))
-          active
-            .closest('.answer-input-container')
-            ?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    let previousHeight = 0;
+    const stop = trackVisibleViewport(shell, {
+      onChange: ({ height }) => {
+        shell.style.setProperty(
+          '--session-stage-space',
+          height < 600 ? 'var(--space-6)' : 'calc(var(--space-8) * 3 + var(--space-2))'
+        );
+        const resized = previousHeight !== height;
+        previousHeight = height;
+        if (!resized || !assessment) return;
+        // Keep the focused field above a native keyboard that changed height.
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLInputElement && shell.contains(active))
+            active
+              .closest('.answer-input-container')
+              ?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        });
       }
-    };
-    const keepVisible = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(updateViewport);
-    };
-    keepVisible();
-    viewport.addEventListener('resize', keepVisible);
-    viewport.addEventListener('scroll', keepVisible);
-    window.addEventListener('resize', keepVisible);
-    window.addEventListener('scroll', keepVisible);
+    });
     return () => {
       cancelAnimationFrame(frame);
-      viewport.removeEventListener('resize', keepVisible);
-      viewport.removeEventListener('scroll', keepVisible);
-      window.removeEventListener('resize', keepVisible);
-      window.removeEventListener('scroll', keepVisible);
+      stop?.();
     };
   }}
 >
@@ -245,8 +236,8 @@
     position: fixed;
     inset-inline: 0;
     top: 0;
-    transform: translateY(var(--session-top, 0px));
-    height: var(--session-height, 100dvh);
+    transform: translateY(var(--visible-top, 0px));
+    height: var(--visible-height, 100dvh);
     min-height: 0;
     overflow-y: auto;
   }
@@ -264,13 +255,15 @@
     min-width: 4rem;
   }
   .assessment .session-content {
-    gap: var(--space-8);
+    gap: var(--space-6);
     margin: 0;
   }
   .assessment .session-stage {
-    align-items: flex-start;
-    padding: min(var(--session-stage-space, calc(var(--space-8) * 3 + var(--space-2))), 104px)
-      var(--space-6) var(--space-6);
+    align-items: safe center;
+    /* Keep check chrome from inflating at 200% reader text. */
+    padding: min(var(--space-6), 24px)
+      max(min(var(--space-6), 24px), env(safe-area-inset-right, 0px)) min(var(--space-6), 24px)
+      max(min(var(--space-6), 24px), env(safe-area-inset-left, 0px));
   }
   .assessment .session-header {
     padding: var(--space-5) max(var(--space-6), env(safe-area-inset-right, 0px)) var(--space-5)
@@ -396,14 +389,62 @@
     margin: auto 0;
   }
 
-  .session-stage:has(:global(.phone-response)) {
-    align-items: stretch;
-    padding-block: clamp(1lh, calc((var(--session-height, 100svh) - 540px) / 2), 160px)
-      max(8px, env(safe-area-inset-bottom, 0px));
+  /* A phone-keyboard prompt owns the visible viewport: the question, the
+     answer field and the pinned dock share one column that never hides behind
+     the app or system keyboard. */
+  .session-shell:has(:global(.phone-response)) {
+    --dock-inset: 0px;
+    container-type: size;
+    position: fixed;
+    inset-inline: 0;
+    top: 0;
+    transform: translateY(var(--visible-top, 0px));
+    height: var(--visible-height, 100dvh);
+    min-height: 0;
+    overflow: hidden;
   }
-  .session-content:has(:global(.phone-response)) {
+  .session-shell:has(:global(.phone-response)) .session-stage {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+    padding-block: 0;
+  }
+  .session-shell:has(:global(.phone-response)) .session-content {
     margin-block: 0;
     gap: 0;
+    height: 100%;
+  }
+  /* A very short visible area (landscape with a keyboard) cannot fit a pinned
+     tray; fall back to the scrollable flow so every control stays reachable. */
+  @container (height < 14rem) {
+    .session-shell:has(:global(.phone-response)) {
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    .session-shell:has(:global(.phone-response)) .session-stage {
+      flex: 0 0 auto;
+      min-height: auto;
+      overflow: visible;
+    }
+    .session-shell:has(:global(.phone-response)) .session-content {
+      height: auto;
+    }
+    .session-shell:has(:global(.phone-response)) :global(.recognition.phone-response) {
+      flex: none;
+      min-height: auto;
+      padding-bottom: 0;
+    }
+    .session-shell:has(:global(.phone-response)) :global(.recognition-main) {
+      flex: none;
+      min-height: auto;
+      overflow: visible;
+    }
+    .session-shell:has(:global(.phone-response)) :global(.training-dock.docked) {
+      position: static;
+      max-height: none;
+      overflow: visible;
+      border-top: 0;
+    }
   }
 
   .session-shell--complete .session-stage {

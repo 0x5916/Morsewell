@@ -399,6 +399,13 @@ test.describe('passage setup on a phone', () => {
     const score = page.getByRole('button', { name: 'Score this passage' });
     await expect(page.getByRole('combobox', { name: 'Practice content' })).toHaveCount(0);
     await expect(page.locator('.score-shortcut')).toBeHidden();
+    // Responsive action row: no clipping and no runaway button height at 390px.
+    for (const action of await page.locator('.dock-actions > button').all()) {
+      const box = (await action.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+      expect(box.height).toBeLessThanOrEqual(80);
+    }
     await score.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await expect(score).toBeInViewport({ ratio: 1 });
     await score.tap();
@@ -418,7 +425,7 @@ test.describe('passage setup on a phone', () => {
     await expect(page.getByRole('checkbox', { name: 'Lesson keys only' })).toHaveCount(0);
   });
 
-  test('lesson keys follow the cumulative group lesson and leave words unrestricted', async ({
+  test('single-layer keys follow the cumulative group lesson and leave words unrestricted', async ({
     page
   }) => {
     await resetToHome(page);
@@ -433,22 +440,29 @@ test.describe('passage setup on a phone', () => {
     await play.tap();
     await expect(filter).toBeChecked();
     await expectPhoneQwerty(page);
+    await expect(characters).toHaveCount(40);
     await expect(enabled).toHaveText(['K', 'M']);
     await expect(button('Space')).toBeEnabled();
     await expect(button('Backspace')).toBeEnabled();
-    const layer = page.locator('.training-keyboard .layer');
-    const layerPosition = () =>
-      layer.evaluate((button) => {
-        const deck = button.closest('.training-keyboard')!.getBoundingClientRect();
-        const key = button.getBoundingClientRect();
-        return [key.x - deck.x, key.y - deck.y, key.width, key.height, deck.height];
-      });
-    const letterPosition = await layerPosition();
-    await button('123 · Numbers and punctuation').tap();
-    expect(await layerPosition()).toEqual(letterPosition);
-    await expect(characters).toHaveText([...'1234567890.,/?']);
-    await expect(enabled).toHaveCount(0);
-    await button('ABC · Letters').tap();
+
+    // Toggling availability never moves a key: the deck is one fixed layer.
+    const keyPositions = () =>
+      page.locator('.training-keyboard .character').evaluateAll((keys) =>
+        keys.map((key) => {
+          const box = key.getBoundingClientRect();
+          return [
+            Math.round(box.x),
+            Math.round(box.y),
+            Math.round(box.width),
+            Math.round(box.height)
+          ];
+        })
+      );
+    const letterPositions = await keyPositions();
+    await filter.uncheck();
+    await expect(button('Z')).toBeEnabled();
+    expect(await keyPositions()).toEqual(letterPositions);
+    await filter.check();
 
     await setup.tap();
     await page.getByLabel('Use characters through lesson').selectOption('18');
@@ -459,14 +473,17 @@ test.describe('passage setup on a phone', () => {
     await expect(button('R')).toBeEnabled();
     await expect(button('Y')).toBeEnabled();
     await expect(button('Z')).toBeDisabled();
-    await button('123 · Numbers and punctuation').tap();
-    await expect(enabled).toHaveText(['0', '.']);
+    // Digits and punctuation are directly accessible on the same layer.
+    await expect(button('0')).toBeEnabled();
+    await expect(button('Period')).toBeEnabled();
+    await expect(button('Comma')).toBeDisabled();
+    await expect(enabled).toHaveCount(19);
     await setup.tap();
     await page.getByLabel('Practice content').selectOption('words');
     await replace.tap();
     await play.tap();
     await expect(filter).toHaveCount(0);
-    await expect(enabled).toHaveText([...'QWERTYUIOPASDFGHJKLZXCVBNM']);
+    await expect(enabled).toHaveText([...'1234567890', ...'QWERTYUIOPASDFGHJKLZXCVBNM', ...'.,/?']);
   });
 
   test('the app keyboard preserves physical word deletion and undo in a passage', async ({
@@ -508,15 +525,14 @@ test.describe('passage setup on a phone', () => {
     await filter.uncheck();
     await expect(copy).toHaveValue('KM');
     await copy.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 1));
-    await button('123 · Numbers and punctuation').tap();
-    await expect(copy).toBeFocused();
     await button('5').tap();
+    await expect(copy).toBeFocused();
     await button('Slash').tap();
     await expect(copy).toHaveValue('5/M');
     await button('Backspace').tap();
     await expect(copy).toHaveValue('5M');
     const appBox = await answerBoxAppearance(copy);
-    await button('Use phone keyboard').tap();
+    await button('Use system keyboard').tap();
     await expect(filter).toHaveCount(0);
     await expect(copy).toBeEditable();
     await expect(copy).toBeFocused();
@@ -530,7 +546,7 @@ test.describe('passage setup on a phone', () => {
     await expect(filter).not.toBeChecked();
     await expect(button('Z')).toBeEnabled();
     await filter.check();
-    await button('Use phone keyboard').tap();
+    await button('Use system keyboard').tap();
     await saveAndLeave(page);
     await installDeterministicAudioClock(page);
     await page.goto('/en/morse/learn/session?check=KM');
@@ -542,13 +558,20 @@ test.describe('passage setup on a phone', () => {
     expect(nativeBox.width).toBeGreaterThanOrEqual(80);
     await button('Use app keyboard').tap();
     await expect(answer).toHaveAttribute('inputmode', 'none');
-    expect(await answerBoxAppearance(answer)).toEqual(nativeBox);
+    // The field keeps its size, type and surface across input methods; only the
+    // vertical centre moves with the space the keyboard leaves.
+    const appBoxAfter = await answerBoxAppearance(answer);
+    const { documentY: nativeY, ...nativeSurface } = nativeBox;
+    const { documentY: appY, ...appSurface } = appBoxAfter;
+    expect(appSurface).toEqual(nativeSurface);
+    expect(Math.abs(appY - nativeY)).toBeLessThanOrEqual(160);
+    await expect(answer).toBeInViewport({ ratio: 1 });
     await expect(filter).toHaveCount(0);
-    await expect(page.locator('.keys .character:enabled')).toHaveCount(26);
-    await expect(button('Backspace')).toHaveCount(0);
-    await button('123 · Numbers and punctuation').tap();
+    // A first-listen check is unrestricted, so the whole supported set is available.
+    await expect(page.locator('.keys .character:enabled')).toHaveCount(40);
+    await expect(button('Backspace')).toBeVisible();
     await expect(button('0')).toBeEnabled();
-    await button('ABC · Letters').tap();
+    await expect(button('Period')).toBeEnabled();
     await expect(page.locator('body')).not.toHaveClass(/keyboard-open/);
     await button('K').tap();
     await expect
@@ -578,24 +601,34 @@ test.describe('Practice at 320px on a phone', () => {
     await page.goto('/de/morse/practice', { waitUntil: 'networkidle' });
     await page.addStyleTag({ content: 'html {font-size: 200%}' });
     await page.getByRole('button', { name: de.practice_start }).click();
+    const copy = page.getByRole('textbox', { name: de.trainer_answer_label });
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    // Responsive dock actions stack instead of overflowing or growing tall.
+    const actionButtons = page.locator('.dock-actions > button');
+    for (const action of await actionButtons.all()) {
+      const box = (await action.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width + 1);
+      expect(box.height).toBeLessThanOrEqual(128);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true
+    );
     const keys = page.getByRole('group', { name: de.training_keyboard });
     await keys.getByRole('button', { name: 'K', exact: true }).tap();
-    for (const toggle of [de.training_numbers, de.training_letters]) {
-      await keys.getByRole('button', { name: toggle }).tap();
-      expect(
-        await keys.getByRole('button').evaluateAll((buttons) =>
-          buttons.every((b) => {
-            const box = b.getBoundingClientRect();
-            return box.left >= 0 && box.right <= innerWidth && b.scrollWidth <= b.clientWidth + 1;
-          })
-        )
-      ).toBe(true);
-    }
+    // One layer at 200% text: every letter, digit and punctuation key stays in the viewport.
+    expect(
+      await keys.getByRole('button').evaluateAll((buttons) =>
+        buttons.every((b) => {
+          const box = b.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth && b.scrollWidth <= b.clientWidth + 1;
+        })
+      )
+    ).toBe(true);
     const score = page.getByRole('button', { name: de.trainer_check, exact: true });
     const box = (await score.boundingBox())!;
-    const card = (await page.getByRole('region', { name: de.practice_copy_region }).boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(card.x);
-    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width + 1);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
     await score.click();
     await expect(page.getByRole('dialog', { name: de.trainer_result_title })).toBeVisible();
   });

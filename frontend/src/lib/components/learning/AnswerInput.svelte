@@ -1,33 +1,37 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { AnswerSource } from '../../training/v2/types';
-  import TrainingKeyboard from '../TrainingKeyboard.svelte';
+  import TrainingDock from '../TrainingDock.svelte';
+  import ReplayButton from './ReplayButton.svelte';
   import type { phoneKeyboard } from '../phone-keyboard.svelte';
   import { acceptsAnswerReplay } from './keyboard';
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     keyboard: ReturnType<typeof phoneKeyboard>;
-    hasSymbols: boolean;
     listening: boolean;
     onNativeFocusChange: (focused: boolean) => void;
     disabled?: boolean;
     expectedLength?: number;
     autoFocus?: boolean;
     value?: string;
+    /** Extra line under the instruction: check warnings and the skip action. */
+    meta?: Snippet;
+    replayDescribedBy?: string;
     onReplay?: () => void;
     onSubmit: (text: string, mode: AnswerSource) => void;
   }
 
   let {
     keyboard,
-    hasSymbols,
     listening,
     onNativeFocusChange,
     disabled = false,
     expectedLength = 1,
     autoFocus = true,
     value = $bindable(''),
+    meta,
+    replayDescribedBy,
     onReplay = () => {},
     onSubmit = () => {}
   }: Props = $props();
@@ -42,11 +46,62 @@
   function focusWhenReady(input: HTMLInputElement) {
     if (disabled || !autoFocus) return;
     let active = true;
+    let frame = 0;
+    const focus = () => {
+      if (!active || disabled || !autoFocus) return;
+      input.focus({ preventScroll: keyboard.active });
+    };
     void tick().then(() => {
-      if (active && !disabled && autoFocus) input.focus({ preventScroll: keyboard.active });
+      focus();
+      // The dock may still be measuring on the frame after mount; focus again
+      // so a remount during keyboard changes never leaves the field inactive.
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement === input) return;
+        focus();
+      });
     });
     return () => {
       active = false;
+      cancelAnimationFrame(frame);
+    };
+  }
+
+  /** Feed the measured field width to the replay control's absolute slot. */
+  function trackAnswerWidth(input: HTMLInputElement) {
+    const line = input.closest<HTMLElement>('.answer-line');
+    if (!line) return;
+    const update = () => {
+      line.style.setProperty('--answer-width', `${input.getBoundingClientRect().width}px`);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(input);
+    update();
+    return () => {
+      observer.disconnect();
+      line.style.removeProperty('--answer-width');
+    };
+  }
+
+  /**
+   * Keep the field inside the visible area above the app keyboard. The dock's
+   * height settles after mount, so follow its resizes instead of scrolling once.
+   */
+  function revealField(input: HTMLInputElement) {
+    if (!keyboard.active) return;
+    const scroller = input.closest<HTMLElement>('.recognition-main');
+    if (!scroller) return;
+    const keepVisible = () => {
+      const fieldBox = input.getBoundingClientRect();
+      const scrollBox = scroller.getBoundingClientRect();
+      if (fieldBox.bottom > scrollBox.bottom - 8 || fieldBox.top < scrollBox.top + 8)
+        input.scrollIntoView({ block: 'center', behavior: 'instant' });
+    };
+    const observer = new ResizeObserver(keepVisible);
+    observer.observe(scroller);
+    const frame = requestAnimationFrame(keepVisible);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
     };
   }
 
@@ -65,7 +120,8 @@
     value = clean;
     if (field && field.value !== clean) field.value = clean;
 
-    // Auto-submit when expected single character or group length is reached
+    // Auto-submit when expected single character or group length is reached.
+    // IME composition never reaches this path: handleInput ignores composing edits.
     if (clean.length === inputLength) {
       submit(clean, source);
     }
@@ -106,48 +162,51 @@
   }
 </script>
 
-<div class="answer-input-container" class:phone-answer={keyboard.available}>
-  <TrainingKeyboard
-    mode={keyboard}
-    {field}
-    onEdit={edit}
-    single={inputLength === 1}
-    showSymbols={inputLength > 1 || hasSymbols}
-    {disabled}
-  >
-    <input
-      bind:this={field}
-      {@attach focusWhenReady}
-      type="text"
-      class="answer-field"
-      class:single={inputLength === 1}
-      {value}
-      {disabled}
-      aria-disabled={listening || undefined}
-      maxlength={inputLength}
-      style:--answer-length={inputLength}
-      autocomplete="off"
-      autocorrect="off"
-      readonly={keyboard.active}
-      inputmode={keyboard.active ? 'none' : 'text'}
-      enterkeyhint="done"
-      autocapitalize="characters"
-      spellcheck="false"
-      aria-label={m.lesson_answer_label()}
-      aria-describedby={disabled || listening ? undefined : `${inputId}-instruction`}
-      onfocus={() => onNativeFocusChange(keyboard.available && !keyboard.active)}
-      onblur={() => onNativeFocusChange(false)}
-      onbeforeinput={(event) => {
-        if (listening) event.preventDefault();
-      }}
-      oninput={handleInput}
-      onkeydown={handleKeydown}
-      oncompositionstart={() => (composing = true)}
-      oncompositionend={(event) => {
-        composing = false;
-        handleInput(event);
-      }}
-    />
+<div class="answer-response">
+  <div class="answer-input-container" class:phone-answer={keyboard.available}>
+    <div class="answer-line">
+      <!-- Switching keyboards replaces the editable node so iOS re-opens the right one. -->
+      {#key keyboard.active}
+        <input
+          bind:this={field}
+          {@attach focusWhenReady}
+          {@attach revealField}
+          {@attach trackAnswerWidth}
+          type="text"
+          class="answer-field"
+          class:single={inputLength === 1}
+          {value}
+          {disabled}
+          aria-disabled={listening || undefined}
+          maxlength={inputLength}
+          style:--answer-length={inputLength}
+          autocomplete="off"
+          autocorrect="off"
+          readonly={keyboard.active}
+          inputmode={keyboard.active ? 'none' : 'text'}
+          enterkeyhint="done"
+          autocapitalize="characters"
+          spellcheck="false"
+          aria-label={m.lesson_answer_label()}
+          aria-describedby={disabled || listening ? undefined : `${inputId}-instruction`}
+          onfocus={() => onNativeFocusChange(keyboard.available && !keyboard.active)}
+          onblur={() => onNativeFocusChange(false)}
+          onbeforeinput={(event) => {
+            if (listening) event.preventDefault();
+          }}
+          oninput={handleInput}
+          onkeydown={handleKeydown}
+          oncompositionstart={() => (composing = true)}
+          oncompositionend={(event) => {
+            composing = false;
+            handleInput(event);
+          }}
+        />
+      {/key}
+      <span class="answer-replay" class:listening>
+        <ReplayButton {onReplay} describedBy={replayDescribedBy} disabled={disabled || listening} />
+      </span>
+    </div>
     <div
       class:sr-only={inputLength === 1 && !keyboard.available}
       class="input-instruction"
@@ -163,10 +222,21 @@
           ? m.lesson_type_character()
           : m.lesson_type_group({ count: inputLength })}
     </div>
-  </TrainingKeyboard>
+  </div>
 </div>
 
+{#if meta}{@render meta()}{/if}
+
+<TrainingDock mode={keyboard} {field} onEdit={edit} controls {disabled} />
+
 <style>
+  .answer-response {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+  }
+
   .answer-input-container {
     display: flex;
     flex-direction: column;
@@ -175,36 +245,43 @@
     width: 100%;
   }
 
+  .phone-answer {
+    gap: var(--space-2);
+  }
+
+  .answer-line {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+  }
+
   .answer-field {
+    /* Width follows the expected answer length; height is shared with the
+       single-character field through --answer-field-height. */
     width: min(100%, calc(var(--answer-length) * 1.1em + var(--space-6)));
+    /* Reserved side space keeps the field optically centred while the compact
+       replay control sits immediately to its right at every width. */
+    max-width: calc(100% - 2 * (var(--answer-field-replay-size) + var(--answer-field-replay-gap)));
     min-width: 5.5rem;
-    height: 5.5rem;
+    height: var(--answer-field-height);
     background-color: var(--input-bg);
-    border: 2px solid var(--border-control);
-    border-radius: var(--radius-sm);
+    border: var(--answer-field-border-width) solid var(--border-control);
+    border-radius: var(--answer-field-radius);
     color: var(--text-primary);
     font-family: var(--font-mono);
-    font-size: 3rem;
+    font-size: var(--answer-field-font-size);
     font-weight: 700;
     text-align: center;
     text-transform: uppercase;
     transition: border-color var(--transition-fast);
   }
 
-  .phone-answer {
-    gap: min(8px, var(--space-2));
-  }
+  /* Single-character recalls stay square at every supported height. */
   .answer-field.single {
-    width: 5.5rem;
-  }
-
-  /* The OS keyboard can cover the space normally occupied by the three app rows. */
-  .phone-answer:has(input[inputmode='text'])::after {
-    content: '';
-    height: max(
-      0px,
-      calc(3 * clamp(44px, 6svh, 48px) + 4px - (100svh - var(--session-height, 100svh)))
-    );
+    width: var(--answer-field-height);
+    min-width: var(--answer-field-height);
   }
 
   .answer-field:focus {
@@ -219,6 +296,17 @@
     cursor: not-allowed;
   }
 
+  .answer-replay {
+    position: absolute;
+    left: calc(50% + var(--answer-width, 0px) / 2 + var(--answer-field-replay-gap));
+    top: 50%;
+    display: flex;
+    transform: translateY(-50%);
+  }
+  .answer-replay.listening {
+    visibility: hidden;
+  }
+
   .input-instruction {
     font-size: var(--text-xs);
     color: var(--text-muted);
@@ -226,9 +314,14 @@
   .input-instruction.listening {
     visibility: hidden;
   }
-  @media (max-height: 640px) {
-    .phone-answer {
-      gap: min(4px, var(--space-1));
+
+  @media (max-width: 359px) {
+    .answer-replay {
+      left: calc(50% + var(--answer-width, 0px) / 2 + var(--space-1));
+    }
+    .answer-field {
+      /* Same height token, slightly tighter reserve on very narrow screens. */
+      max-width: calc(100% - 2 * (var(--answer-field-replay-size) + var(--space-1)));
     }
   }
 </style>

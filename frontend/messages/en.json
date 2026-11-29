@@ -1,10 +1,7 @@
 {
   "training_keyboard": "Training keyboard",
-  "training_use_phone": "Use phone keyboard",
   "training_use_app": "Use app keyboard",
   "training_lesson_keys_only": "Lesson keys only",
-  "training_letters": "ABC · Letters",
-  "training_numbers": "123 · Numbers and punctuation",
   "training_key_backspace": "Backspace",
   "training_key_period": "Period",
   "training_key_comma": "Comma",
@@ -846,7 +843,6 @@
   "lesson_group_scored": "Listen for {count} characters. Type them in order. The group counts once toward this session only.",
   "lesson_restored_unscored": "This saved prompt is for practice. Your answer here is unscored.",
   "lesson_answer_time": "Answered in {seconds} s.",
-  "lesson_replay_timing": "Replay restarts timing. A correct answer still counts.",
   "lesson_result_requirements": "Remaining requirements by character",
   "check_save_title": "Save this check and leave?",
   "check_save_warning": "This sound has already started. Your answers will be saved. You can finish later, but this check will be ineligible for a milestone.",
@@ -915,5 +911,6 @@
   "progress_no_current_result": "No current result",
   "session_resume_coaching": "Resume practice round",
   "saved_prompt_position": "Prompt {current} of {total} · Saved on this device",
-  "lesson_listen_group": "Listen for {count} characters"
+  "lesson_listen_group": "Listen for {count} characters",
+  "training_use_system": "Use system keyboard"
 }

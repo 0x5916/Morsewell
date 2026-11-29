@@ -1,10 +1,7 @@
 {
   "training_keyboard": "訓練鍵盤",
-  "training_use_phone": "使用手機鍵盤",
   "training_use_app": "使用應用程式鍵盤",
   "training_lesson_keys_only": "僅啟用截至本課所學字元的按鍵",
-  "training_letters": "ABC · 字母",
-  "training_numbers": "123 · 數字和標點",
   "training_key_backspace": "退格",
   "training_key_period": "句點",
   "training_key_comma": "逗號",
@@ -846,7 +843,6 @@
   "lesson_group_scored": "聽辨 {count} 個字元，依序輸入。整組僅計入本次練習，算一題。",
   "lesson_restored_unscored": "恢復後的這道題僅供練習，不計分。",
   "lesson_answer_time": "回答用時 {seconds} 秒。",
-  "lesson_replay_timing": "重播會重新計時。答對仍會計分。",
   "lesson_result_requirements": "各字元尚未達成的進階條件",
   "check_save_title": "儲存這次測驗並離開？",
   "check_save_warning": "本題的聲音已開始播放。你的回答會儲存，可以稍後完成，但本次測驗將無法計入學習里程碑。",
@@ -915,5 +911,6 @@
   "progress_no_current_result": "無目前結果",
   "session_resume_coaching": "繼續這輪練習",
   "saved_prompt_position": "第 {current} 題，共 {total} 題 · 已儲存在此裝置上",
-  "lesson_listen_group": "聽辨 {count} 個字元"
+  "lesson_listen_group": "聽辨 {count} 個字元",
+  "training_use_system": "使用系統鍵盤"
 }

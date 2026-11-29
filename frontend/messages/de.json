@@ -1,10 +1,7 @@
 {
   "training_keyboard": "Trainingstastatur",
-  "training_use_phone": "Handytastatur verwenden",
   "training_use_app": "App-Tastatur verwenden",
   "training_lesson_keys_only": "Nur Zeichen bis zu dieser Lektion",
-  "training_letters": "ABC · Buchstaben",
-  "training_numbers": "123 · Zahlen und Satzzeichen",
   "training_key_backspace": "Rücktaste",
   "training_key_period": "Punkt",
   "training_key_comma": "Komma",
@@ -846,7 +843,6 @@
   "lesson_group_scored": "Höre {count} Zeichen und tippe sie der Reihe nach ein. Die Gruppe zählt einmal, nur für diese Sitzung.",
   "lesson_restored_unscored": "Diese gespeicherte Aufgabe dient zum Üben. Deine Antwort wird nicht gewertet.",
   "lesson_answer_time": "Antwortzeit: {seconds} s.",
-  "lesson_replay_timing": "Die Zeitmessung startet beim Wiederholen neu. Eine richtige Antwort zählt weiterhin.",
   "lesson_result_requirements": "Offene Anforderungen je Zeichen",
   "check_save_title": "Diese Prüfung speichern und verlassen?",
   "check_save_warning": "Dieser Ton hat bereits begonnen. Deine Antworten werden gespeichert. Du kannst später fortfahren, aber diese Prüfung zählt dann nicht für einen Meilenstein.",
@@ -915,5 +911,6 @@
   "progress_no_current_result": "Kein aktuelles Ergebnis",
   "session_resume_coaching": "Übungsrunde fortsetzen",
   "saved_prompt_position": "Aufgabe {current} von {total} · Auf diesem Gerät gespeichert",
-  "lesson_listen_group": "Achte auf {count} Zeichen"
+  "lesson_listen_group": "Achte auf {count} Zeichen",
+  "training_use_system": "Systemtastatur verwenden"
 }

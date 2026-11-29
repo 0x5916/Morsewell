@@ -1,10 +1,7 @@
 {
   "training_keyboard": "训练键盘",
-  "training_use_phone": "使用手机键盘",
   "training_use_app": "使用应用内键盘",
   "training_lesson_keys_only": "仅启用截至本课所学字符的按键",
-  "training_letters": "ABC · 字母",
-  "training_numbers": "123 · 数字和标点",
   "training_key_backspace": "退格",
   "training_key_period": "句点",
   "training_key_comma": "逗号",
@@ -846,7 +843,6 @@
   "lesson_group_scored": "听辨 {count} 个字符，按顺序输入。整组仅计入本次练习，算一道题。",
   "lesson_restored_unscored": "恢复后的这道题仅供练习，不计分。",
   "lesson_answer_time": "回答用时 {seconds} 秒。",
-  "lesson_replay_timing": "重播会重新计时。答对仍然计分。",
   "lesson_result_requirements": "各字符尚未达到的进阶条件",
   "check_save_title": "保存这次测试并离开？",
   "check_save_warning": "本题的声音已开始播放。你的回答会保存，可以稍后完成，但本次测试将无法计入学习里程碑。",
@@ -915,5 +911,6 @@
   "progress_no_current_result": "无当前结果",
   "session_resume_coaching": "继续这轮练习",
   "saved_prompt_position": "第 {current} 题，共 {total} 题 · 已保存在此设备上",
-  "lesson_listen_group": "听辨 {count} 个字符"
+  "lesson_listen_group": "听辨 {count} 个字符",
+  "training_use_system": "使用系统键盘"
 }

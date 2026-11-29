@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronRight, Clock3 } from '@lucide/svelte';
+  import { browser } from '$app/env';
   import { onDestroy, tick, untrack } from 'svelte';
   import type { PracticeContext } from '../../training/contextual-practice';
   import { getLessonChars, LESSONS } from '../../training/sequence';
@@ -17,7 +18,8 @@
   } from '../../practice/copy-attempt';
   import { normalizePlaybackSettings } from '../../practice/playback';
   import { practiceKeyIntent } from '../../practice/keyboard';
-  import TrainingKeyboard from '../TrainingKeyboard.svelte';
+  import TrainingDock from '../TrainingDock.svelte';
+  import { trackVisibleViewport } from '../visible-viewport';
   import { phoneKeyboard } from '../phone-keyboard.svelte';
   import { formatClock, formatPercent } from '../../format';
   import MorsePlayer from '../MorsePlayer.svelte';
@@ -111,6 +113,38 @@
   });
 
   let currentLessonChars = $derived(getLessonChars(activeLesson).split(''));
+
+  /** Keep the learner's copy field above the pinned keyboard tray. */
+  function keepCopyAboveDock() {
+    if (!answerEl || typeof window === 'undefined') return;
+    const dock = document.querySelector<HTMLElement>('.training-dock.docked');
+    if (!dock) return;
+    const dockTop = dock.getBoundingClientRect().top;
+    const field = answerEl.getBoundingClientRect();
+    const overlap = field.bottom + 12 - dockTop;
+    if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
+  }
+
+  function attachPracticeViewport(node: HTMLElement) {
+    const stop = trackVisibleViewport(node, {
+      onChange: () => requestAnimationFrame(keepCopyAboveDock)
+    });
+    return () => stop?.();
+  }
+
+  // The pinned keyboard tray owns the bottom edge; the site tabs must yield to it.
+  $effect(() => {
+    if (!browser) return;
+    const tray = sessionStarted && keyboard.available;
+    document.body.classList.toggle('practice-keyboard-open', tray);
+    return () => document.body.classList.remove('practice-keyboard-open');
+  });
+
+  $effect(() => {
+    if (!keyboard.active || !sessionStarted) return;
+    const frame = requestAnimationFrame(() => requestAnimationFrame(keepCopyAboveDock));
+    return () => cancelAnimationFrame(frame);
+  });
 
   let transportLive = $derived(session.status === 'playing' || session.status === 'paused');
   let sessionStarted = $derived(session.status !== 'ready' && session.status !== 'disposed');
@@ -274,8 +308,10 @@
 <div
   class="continuous-copy-practice"
   class:ready={!sessionStarted}
+  class:phone-keyboard={keyboard.available}
   role="region"
   aria-label={m.practice_copy_region()}
+  {@attach attachPracticeViewport}
 >
   {#snippet selectors()}
     <div class="console-head">
@@ -374,6 +410,32 @@
       >
     </p>
   {/if}
+  {#snippet answerActions()}
+    {#if sessionStarted && result < 0}
+      <button
+        type="button"
+        class="btn-primary"
+        aria-keyshortcuts="Control+Enter Meta+Enter"
+        onclick={handleCheck}
+        disabled={!checkEnabled}
+        >{m.trainer_check()}<kbd class="score-shortcut" aria-hidden="true">Ctrl / ⌘ + Enter</kbd
+        ></button
+      >
+    {/if}
+    {#if sessionStarted}
+      <button type="button" class="btn-ghost" onclick={requestNewExercise} disabled={savePending}
+        >{m.trainer_try_again()}</button
+      >
+    {/if}
+    {#if persistenceStatus === 'failed'}<button
+        type="button"
+        class="btn-ghost"
+        onclick={() => {
+          showOverlay = true;
+          onRetrySave?.();
+        }}>{m.lesson_retry_save()}</button
+      >{/if}
+  {/snippet}
   {#snippet answerControls()}
     <div
       class="answer-section"
@@ -381,15 +443,9 @@
       class:phone-answer={keyboard.available}
     >
       {#if sessionStarted}
-        <TrainingKeyboard
-          mode={keyboard}
-          field={answerEl}
-          onEdit={editCopy}
-          disabled={result >= 0}
-          lessonCharacters={context === 'groups' ? currentLessonChars : undefined}
-        >
-          <label class="field">
-            <span class="label-text">{m.trainer_answer_label()}</span>
+        <label class="field">
+          <span class="label-text">{m.trainer_answer_label()}</span>
+          {#key keyboard.active}
             <textarea
               bind:this={answerEl}
               bind:value={() => inputText, editCopy}
@@ -399,9 +455,10 @@
               maxlength={copyInputLimit(lessonText)}
               autocapitalize="characters"
               autocomplete="off"
+              autocorrect="off"
               spellcheck="false"></textarea>
-          </label>
-        </TrainingKeyboard>
+          {/key}
+        </label>
       {/if}
 
       {#if result >= 0}
@@ -413,35 +470,19 @@
         </p>
       {/if}
 
-      <div class="action-row">
-        {#if sessionStarted && result < 0}
-          <button
-            type="button"
-            class="btn-primary"
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-            onclick={handleCheck}
-            disabled={!checkEnabled}
-            >{m.trainer_check()}<kbd class="score-shortcut" aria-hidden="true">Ctrl / ⌘ + Enter</kbd
-            ></button
-          >
-        {/if}
-        {#if sessionStarted}
-          <button
-            type="button"
-            class="btn-ghost"
-            onclick={requestNewExercise}
-            disabled={savePending}>{m.trainer_try_again()}</button
-          >
-        {/if}
-        {#if persistenceStatus === 'failed'}<button
-            type="button"
-            class="btn-ghost"
-            onclick={() => {
-              showOverlay = true;
-              onRetrySave?.();
-            }}>{m.lesson_retry_save()}</button
-          >{/if}
-      </div>
+      {#if sessionStarted}
+        <TrainingDock
+          mode={keyboard}
+          field={answerEl}
+          onEdit={editCopy}
+          disabled={result >= 0}
+          lessonCharacters={context === 'groups' ? currentLessonChars : undefined}
+          multiline
+          controls
+          lessonFilter
+          actions={answerActions}
+        />
+      {/if}
     </div>
   {/snippet}
   <div class="player-wrapper">
@@ -696,24 +737,6 @@
       margin-inline-start: var(--space-2);
     }
   }
-  .action-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  .action-row button {
-    min-height: var(--answer-target-min);
-  }
-  @media (max-width: 480px) {
-    .action-row {
-      flex-direction: column;
-    }
-    .action-row button {
-      max-width: 100%;
-      padding-inline: min(var(--space-4), 4%);
-      overflow-wrap: anywhere;
-    }
-  }
   .ready {
     row-gap: 0;
   }
@@ -736,5 +759,13 @@
   }
   .answer-section.hidden {
     display: none;
+  }
+  /* The dock is pinned above the app or system keyboard; reserve its height so
+     the copy field and transport controls can always scroll clear of it. */
+  .continuous-copy-practice.phone-keyboard {
+    padding-bottom: calc(var(--training-dock-height, 0px) + var(--ime-inset, 0px));
+  }
+  .continuous-copy-practice.phone-keyboard .answer-section {
+    margin-bottom: 0;
   }
 </style>
