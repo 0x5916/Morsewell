@@ -118,6 +118,20 @@ Paste the generated value into `JWT_SECRET` and fill the required values below. 
 | Auth source    | `AUTH_TRUSTED_PROXY_CIDRS`: optional comma-separated proxy CIDRs; empty by default. See [authentication source attribution](#authentication-source-attribution). |
 | Google sign-in | Optional `GOOGLE_CLIENT_ID` and matching build-time `PUBLIC_GOOGLE_CLIENT_ID`; leave both empty to disable. See [Google sign-in setup](#google-sign-in-setup).   |
 | pgAdmin        | `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD`: separate from database credentials; used to initialize its account.                                         |
+| Test notice    | `PUBLIC_TEST_ENVIRONMENT`: build-time opt-in, default `false`; `PUBLIC_OFFICIAL_URL`: official site linked from the notice, default `https://morsewell.com`.       |
+
+### Test-environment notice
+
+Set `PUBLIC_TEST_ENVIRONMENT=true` on a test or staging build only. The static frontend then shows an accessible
+first-visit dialog ("You're on the test site"), remembers the acknowledgement in that browser session, and keeps a
+small persistent test-site indicator after dismissal. The primary action links to `PUBLIC_OFFICIAL_URL`; it never
+redirects on its own. All five locales, themes and palettes use the normal message catalogue and design tokens.
+
+The frontend image writes `add_header X-Robots-Tag "noindex, nofollow" always;` into
+`/etc/nginx/morsewell/robots/` only when `PUBLIC_TEST_ENVIRONMENT=true`; a deployment that supplies its own nginx
+configuration must add the equivalent header itself. Keep the flag `false` or unset in production, and rebuild the
+frontend after changing it because these values are inlined at build time. The isolated acceptance Compose file sets
+both values explicitly.
 
 Set the database's RAM budget on a shared or nested host; see [PostgreSQL resource tuning](#postgresql-resource-tuning). The template selects PGTune's web profile; other tuning inputs remain commented until you remove their leading `#`. Review optional ports, HTTP timeouts, connection pool settings, and tunnel values in [example.env](example.env), then run `make check`.
 

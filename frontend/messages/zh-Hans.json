@@ -912,5 +912,11 @@
   "session_resume_coaching": "继续这轮练习",
   "saved_prompt_position": "第 {current} 题，共 {total} 题 · 已保存在此设备上",
   "lesson_listen_group": "听辨 {count} 个字符",
-  "training_use_system": "使用系统键盘"
+  "training_use_system": "使用系统键盘",
+  "test_notice_title": "你正在访问测试站点",
+  "test_notice_message": "此版本的 Morsewell 用于开发和测试。功能可能不稳定，账户或学习进度可能会被重置。如需正常学习，请访问 Morsewell 官方网站。",
+  "test_notice_primary": "前往 {domain}",
+  "test_notice_continue": "继续测试",
+  "test_notice_indicator": "测试站点",
+  "test_notice_indicator_label": "你正在访问 Morsewell 测试站点"
 }

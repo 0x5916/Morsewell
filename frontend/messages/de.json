@@ -912,5 +912,11 @@
   "session_resume_coaching": "Übungsrunde fortsetzen",
   "saved_prompt_position": "Aufgabe {current} von {total} · Auf diesem Gerät gespeichert",
   "lesson_listen_group": "Achte auf {count} Zeichen",
-  "training_use_system": "Systemtastatur verwenden"
+  "training_use_system": "Systemtastatur verwenden",
+  "test_notice_title": "Du bist auf der Testseite",
+  "test_notice_message": "Diese Version von Morsewell wird für Entwicklung und Tests verwendet. Funktionen können instabil sein, und Konten oder Lernfortschritt können zurückgesetzt werden. Für normales Lernen besuche die offizielle Morsewell-Website.",
+  "test_notice_primary": "Zu {domain}",
+  "test_notice_continue": "Weiter testen",
+  "test_notice_indicator": "Testseite",
+  "test_notice_indicator_label": "Du befindest dich auf der Morsewell-Testseite"
 }

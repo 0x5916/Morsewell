@@ -16,6 +16,23 @@ const preview = {
   timeout: 240_000
 };
 
+// A development build with the opt-in test-environment notice enabled. The
+// default acceptance/preview servers deliberately keep it disabled, which is
+// also the production default.
+const testEnvironment = {
+  command: 'npm run dev -- --host 127.0.0.1 --port 4179',
+  url: 'http://127.0.0.1:4179/en',
+  reuseExistingServer: !process.env.CI,
+  timeout: 180_000,
+  env: {
+    ...process.env,
+    PUBLIC_API_BASE: 'http://localhost:8080/v1',
+    PUBLIC_GOOGLE_CLIENT_ID: '',
+    PUBLIC_TEST_ENVIRONMENT: 'true',
+    PUBLIC_OFFICIAL_URL: 'https://morsewell.com'
+  }
+};
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -53,7 +70,13 @@ export default defineConfig({
           ...firefoxTiming
         }
       ];
-    })
+    }),
+    {
+      // Chromium covers the opt-in dialog, dismissal and localization states.
+      name: 'test-env-chromium',
+      testMatch: '**/test-environment.spec.ts',
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:4179' }
+    }
   ],
-  webServer: [acceptance, preview]
+  webServer: [acceptance, preview, testEnvironment]
 });
