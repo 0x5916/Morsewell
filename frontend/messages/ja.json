@@ -912,5 +912,11 @@
   "session_resume_coaching": "練習ラウンドを再開",
   "saved_prompt_position": "全{total}問の{current}問目 · この端末に保存済み",
   "lesson_listen_group": "{count}文字を聞き取りましょう",
-  "training_use_system": "システムキーボードを使う"
+  "training_use_system": "システムキーボードを使う",
+  "test_notice_title": "テストサイトを表示しています",
+  "test_notice_message": "この Morsewell のバージョンは開発とテスト用です。機能が不安定な場合や、アカウントや学習進捗がリセットされる場合があります。通常の学習には、公式の Morsewell ウェブサイトをご利用ください。",
+  "test_notice_primary": "{domain} へ",
+  "test_notice_continue": "テストを続ける",
+  "test_notice_indicator": "テストサイト",
+  "test_notice_indicator_label": "Morsewell のテストサイトを表示しています"
 }

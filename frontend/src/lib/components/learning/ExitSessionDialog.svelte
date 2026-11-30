@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import * as m from '#lib/paraglide/messages.js';
   import { dialogFocusables, dialogFocusTarget } from '../dialog-focus';
 
@@ -15,6 +16,10 @@
     description?: string;
     confirmLabel?: string;
     cancelLabel?: string;
+    /** Optional custom action row; used by non-confirmation dialogs such as the test notice. */
+    actions?: Snippet;
+    /** Confirmation dialogs are alertdialogs; informational modals use dialog. */
+    role?: 'dialog' | 'alertdialog';
   }
 
   let {
@@ -29,7 +34,9 @@
     title,
     description,
     confirmLabel,
-    cancelLabel
+    cancelLabel,
+    actions,
+    role = 'alertdialog'
   }: Props = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
@@ -82,7 +89,7 @@
 
 <dialog
   class="dialog-card"
-  role="alertdialog"
+  {role}
   aria-labelledby={`${dialogId}-title`}
   aria-describedby={`${dialogId}-description`}
   bind:this={dialogEl}
@@ -101,15 +108,19 @@
   </p>
 
   <div class="dialog-actions">
-    <button type="button" class="btn-primary" disabled={busy} onclick={onCancel}
-      >{cancelLabel ?? m.lesson_resume()}</button
-    >
-    {#if onSaveLeave}<button type="button" class="btn-ghost" disabled={busy} onclick={onSaveLeave}
-        >{saveLabel ?? m.session_save_leave()}</button
-      >{/if}
-    <button type="button" class="btn-ghost" disabled={busy} onclick={onConfirm}
-      >{confirmLabel ?? m.lesson_exit()}</button
-    >
+    {#if actions}
+      {@render actions()}
+    {:else}
+      <button type="button" class="btn-primary" disabled={busy} onclick={onCancel}
+        >{cancelLabel ?? m.lesson_resume()}</button
+      >
+      {#if onSaveLeave}<button type="button" class="btn-ghost" disabled={busy} onclick={onSaveLeave}
+          >{saveLabel ?? m.session_save_leave()}</button
+        >{/if}
+      <button type="button" class="btn-ghost" disabled={busy} onclick={onConfirm}
+        >{confirmLabel ?? m.lesson_exit()}</button
+      >
+    {/if}
   </div>
 </dialog>
 
@@ -159,9 +170,19 @@
     margin-top: var(--space-2);
   }
 
-  .dialog-actions button {
+  .dialog-actions button,
+  .dialog-actions :global(a) {
     flex: 1 1 auto;
     min-height: var(--answer-target-min);
+  }
+  .dialog-actions :global(a) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    text-align: center;
+    text-decoration: none;
   }
   @container (width < 16rem) {
     .dialog-actions {
@@ -169,7 +190,8 @@
       grid-template-columns: minmax(0, 1fr);
       justify-content: stretch;
     }
-    .dialog-actions button {
+    .dialog-actions button,
+    .dialog-actions :global(a) {
       white-space: normal;
       overflow-wrap: anywhere;
     }

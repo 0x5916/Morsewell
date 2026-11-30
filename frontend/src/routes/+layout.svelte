@@ -42,6 +42,7 @@
   import ThemeButton from '#lib/components/ThemeButton.svelte';
   import SiteFooter from '#lib/components/SiteFooter.svelte';
   import MigrationBanner from '#lib/components/migration/MigrationBanner.svelte';
+  import TestEnvironmentNotice from '#lib/components/TestEnvironmentNotice.svelte';
   import { restoreAppearance } from '#lib/theme.svelte.ts';
   import { navigationDestination } from '#lib/navigation.ts';
   import { ProfileIcon, ProgressIcon } from '#lib/navigation-icons.ts';
@@ -350,6 +351,7 @@
         {@render children()}
       {/if}
     {/key}
+    <TestEnvironmentNotice />
   </main>
 
   {#if !isTrainingSession}

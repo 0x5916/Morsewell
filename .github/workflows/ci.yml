@@ -178,6 +178,9 @@ jobs:
         timeout-minutes: 40
         # The sandboxed acceptance app needs headroom for page loads on the 4-vCPU runner.
         run: npm run test:e2e -- --project="*-${{ matrix.browser }}" --workers=2
+      - name: Test-environment notice (enabled build)
+        if: matrix.browser == 'chromium'
+        run: npm run test:e2e:test-environment
       - name: Test login and registration with Google sign-in disabled
         if: matrix.browser == 'chromium'
         env:

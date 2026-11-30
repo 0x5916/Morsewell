@@ -73,6 +73,8 @@ services:
         PUBLIC_API_BASE: ${PUBLIC_API_BASE}
         PRERENDER_ORIGIN: ${PRERENDER_ORIGIN:-https://morsewell.com}
         PUBLIC_GOOGLE_CLIENT_ID: ${PUBLIC_GOOGLE_CLIENT_ID:-}
+        PUBLIC_TEST_ENVIRONMENT: ${PUBLIC_TEST_ENVIRONMENT:-false}
+        PUBLIC_OFFICIAL_URL: ${PUBLIC_OFFICIAL_URL:-https://morsewell.com}
     restart: unless-stopped
     # Keep host probes on loopback; Cloudflare Tunnel reaches the service over
     # the Compose network. Direct LAN access requires an explicit binding change.

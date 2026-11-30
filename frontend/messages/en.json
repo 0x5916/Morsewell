@@ -912,5 +912,11 @@
   "session_resume_coaching": "Resume practice round",
   "saved_prompt_position": "Prompt {current} of {total} · Saved on this device",
   "lesson_listen_group": "Listen for {count} characters",
-  "training_use_system": "Use system keyboard"
+  "training_use_system": "Use system keyboard",
+  "test_notice_title": "You're on the test site",
+  "test_notice_message": "This version of Morsewell is used for development and testing. Features may be unstable, and accounts or learning progress may be reset. For regular learning, visit the official Morsewell website.",
+  "test_notice_primary": "Go to {domain}",
+  "test_notice_continue": "Continue testing",
+  "test_notice_indicator": "Test site",
+  "test_notice_indicator_label": "You are on the Morsewell test site"
 }

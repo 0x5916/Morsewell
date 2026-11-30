@@ -110,6 +110,15 @@ for (const path of pages) {
   checks += 2;
 }
 
+// The production image must never inherit the test-environment noindex header.
+const productionHome = await expectStatus('/en', 200);
+assert.equal(
+  productionHome.headers['x-robots-tag'],
+  undefined,
+  'production frontend must not send a test-environment X-Robots-Tag header'
+);
+checks += 1;
+
 for (const [path, location] of [
   ['/en/', `${publicOrigin}/en`],
   ['/ja/', `${publicOrigin}/ja`],
