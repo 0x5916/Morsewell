@@ -71,7 +71,7 @@ if [[ ${DRY_RUN} == 0 ]]; then
   db_state="$(container_state db)"
   case ${db_state} in
     running*) ;;
-    *) die "the 'db' service is ${db_state}; start it first with: docker compose up -d db" ;;
+    *) die "the 'db' service is ${db_state}; verify the enrolled database and arrange an approved restart" ;;
   esac
 fi
 
@@ -114,7 +114,7 @@ compress_sql() {
 }
 
 if [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "lock ${BACKUP_DIR}/.backup.lock; stage and validate nonempty SQL/gzip before publishing ${target}"
+  dry_pipe "acquire the shared deployment operation locks; stage and validate nonempty SQL/gzip before publishing ${target}"
   dry_pipe "compose exec -T db sh -c 'pg_dump -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"' > ${partial}"
   if (( WITH_GLOBALS )); then
     dry_pipe "stage and validate pg_dumpall --globals-only before publishing $(companion_globals_for "${target}")"

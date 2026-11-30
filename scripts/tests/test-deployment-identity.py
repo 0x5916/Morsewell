@@ -22,6 +22,88 @@ def run(*args, check=True, **kwargs):
     return subprocess.run(args, text=True, capture_output=True, check=check, timeout=90, **kwargs)
 
 
+def checkout_regression(root, compose_file, docker, psql, canary):
+    def git(*args):
+        return run("git", "-C", str(root), *args).stdout.strip()
+
+    def commit(branch, text):
+        git("checkout", "-b", branch)
+        compose_file.write_text(text)
+        git("commit", "-am", branch)
+        git("checkout", "main")
+
+    git("init", "-b", "main")
+    git("config", "user.name", "Disposable fixture")
+    git("config", "user.email", "fixture@example.invalid")
+    validator = root/"scripts/check-env.sh"
+    validator.write_text("#!/bin/sh\nexit 0\n")
+    helper = root/"scripts/lib/deployment.py"
+    content = helper.read_bytes()
+    # The legacy commit models the executable file absent from pre-Phase-A history.
+    helper.unlink()
+    git("add", "--", "scripts", compose_file.name)
+    git("commit", "-m", "legacy operational tree")
+    git("branch", "legacy")
+    git("tag", "legacy-release")
+    legacy = git("rev-parse", "HEAD")
+    helper.write_bytes(content)
+    git("add", "--", str(helper))
+    git("commit", "-m", "enrolled operational tree")
+    original = git("rev-parse", "HEAD")
+    config = compose_file.read_text()
+    commit("invalid-compose", config + "\nbroken: [\n")
+    commit("wrong-endpoint", config.replace("127.0.0.1:8180/v1", "127.0.0.1:8181/v1"))
+    git("checkout", "-b", "changed-tuner")
+    (root/"db").mkdir()
+    (root/"db/tune.sh").write_text("#!/bin/sh\nexit 1\n")
+    git("add", "db/tune.sh")
+    git("commit", "-m", "incompatible tuning helper")
+    git("checkout", "main")
+
+    def resources():
+        return (run(*docker, "ps", "-aq", "--no-trunc").stdout,
+                run(*docker, "image", "ls", "-a", "--no-trunc", "--format", "{{.ID}} {{.Repository}}:{{.Tag}}").stdout,
+                run(*psql, "-c", "SELECT user_id,score FROM progress").stdout,
+                tuple(sorted(p.name for p in (root/"backups").iterdir())))
+
+    before = resources()
+    for ref, category in (
+        ("legacy", "target changes managed operational files"),
+        ("legacy-release", "target changes managed operational files"),
+        (legacy, "target changes managed operational files"),
+        ("changed-tuner", "target changes managed operational files"),
+        ("invalid-compose", "effective Compose configuration is invalid"),
+        ("wrong-endpoint", "application endpoints or test-environment setting"),
+    ):
+        attachment = "HEAD" if ref == "wrong-endpoint" else "main"
+        if attachment == "HEAD":
+            git("checkout", "--detach", original)
+        result = run("bash", str(root/"scripts/update.sh"), "--ref", ref, "--auto-rollback", "--yes", check=False)
+        assert result.returncode == 1 and category in result.stderr, f"updater should refuse {ref} for {category}"
+        assert canary not in result.stdout + result.stderr
+        assert git("rev-parse", "HEAD") == original
+        assert git("rev-parse", "refs/heads/main") == original
+        assert git("rev-parse", "--abbrev-ref", "HEAD") == attachment
+        assert helper.read_bytes() == content and git("status", "--porcelain", "-uno") == ""
+        assert resources() == before and not (root/".deploy-state").exists()
+        print(f"PASS updater refused {ref} ({category}); original {attachment} checkout, scripts and resources preserved", flush=True)
+    git("checkout", "main")
+    blocker = run(*docker, "run", "--rm", "-d", "--tmpfs", "/var/lib/postgresql",
+                  "-p", "127.0.0.1:8180:8080", IMAGE, "sleep", "60").stdout.strip()
+    try:
+        before = resources()
+        result = run("bash", str(root/"scripts/update.sh"), "--ref", original, "--yes", check=False)
+        assert result.returncode == 1 and "published host port 8180" in result.stderr, (
+            f"port fixture did not reach the expected refusal (exit {result.returncode})"
+        )
+        assert canary not in result.stdout + result.stderr
+        assert git("rev-parse", "HEAD") == original and git("rev-parse", "--abbrev-ref", "HEAD") == "main"
+        assert helper.read_bytes() == content and resources() == before and not (root/".deploy-state").exists()
+        print("PASS updater restores original attached checkout on a real published-port conflict", flush=True)
+    finally:
+        run(*docker, "rm", "-fv", blocker)
+
+
 def main():
     if not __debug__:
         raise SystemExit("run the integration checks without Python optimization")
@@ -112,11 +194,19 @@ services:
                             "INSERT INTO progress VALUES (1, 42)")
             container = run(*compose, "ps", "-q", "db").stdout.strip()
             original_image = run(*docker, "inspect", "--format", "{{.Image}}", container).stdout.strip()
-            for field, value in (("docker_id", "wrong-daemon"), ("project", "wrong-project"),
-                                 ("api_base", "http://127.0.0.1:1111/v1"), ("ports", [])):
+            print(f"PostgreSQL image ID {original_image}", flush=True)
+            enrollment_check = run("bash", str(root/"scripts/check-deployment.sh"))
+            assert "enrollment matches" in enrollment_check.stdout and canary not in enrollment_check.stdout
+            checkout_regression(root, compose_file, docker, psql, canary)
+            for field, value, category in (
+                ("docker_id", "wrong-daemon", "Docker daemon identity"),
+                ("project", "wrong-project", "existing enrolled database container"),
+                ("api_base", "http://127.0.0.1:1111/v1", "application endpoints"),
+                ("ports", [], "published endpoints"),
+            ):
                 manifest_file.write_text(json.dumps(manifest | {field: value}))
                 result = run(*backup, check=False)
-                assert result.returncode != 0 and canary not in result.stdout + result.stderr
+                assert result.returncode != 0 and category in result.stderr and canary not in result.stdout + result.stderr
                 assert not list((root/"backups").iterdir())
             manifest_file.write_text(json.dumps(manifest))
             print("PASS daemon, project and endpoint identity rejection", flush=True)
@@ -130,7 +220,8 @@ services:
             config = compose_file.read_text()
             compose_file.write_text(config + "\nbroken: [\n")
             result = run(*backup, check=False)
-            assert result.returncode != 0 and canary not in result.stdout + result.stderr
+            assert result.returncode != 0 and "effective Compose configuration is invalid" in result.stderr
+            assert canary not in result.stdout + result.stderr
             assert not list((root/"backups").iterdir())
             compose_file.write_text(config)
             print("PASS invalid effective Compose rejection", flush=True)
@@ -163,6 +254,24 @@ services:
                     result = run(*command, check=False)
                     assert result.returncode != 0 and "operation holds the lock" in result.stderr
                     assert canary not in result.stdout + result.stderr
+                other = root/"other-checkout"
+                other.mkdir()
+                shutil.copytree(root/"scripts", other/"scripts")
+                shutil.copy2(env_file, other/".env")
+                (other/"frontend").mkdir()
+                other_config = other/compose_file.name
+                other_config.write_text(config.replace("./data:", f"{root}/data:"))
+                other_manifest = other/manifest_file.name
+                other_manifest.write_text(json.dumps(manifest | {
+                    "repository": str(other), "deployment_root": str(other), "project": "different_project",
+                    "env_file": str(other/".env"), "compose_files": [str(other_config)],
+                }))
+                other_manifest.chmod(0o600)
+                result = run("bash", str(other/"scripts/backup.sh"), "--no-globals", check=False,
+                             env=os.environ | {"BACKUP_DIR": str(root/"backups")})
+                assert result.returncode != 0 and "operation holds the lock" in result.stderr
+                assert canary not in result.stdout + result.stderr
+                print("PASS two physical checkouts, different projects and shared storage contend", flush=True)
                 assert not list((root/"backups").glob("*.sql.gz"))
                 os.killpg(blocked.pid, signal.SIGKILL)
                 stdout, stderr = blocked.communicate(timeout=10)

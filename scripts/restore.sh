@@ -147,7 +147,7 @@ if [[ ${DRY_RUN} == 0 ]]; then
   db_state="$(container_state db)"
   case ${db_state} in
     running*) ;;
-    *) die "the 'db' service is ${db_state}; start it first with: docker compose up -d db" ;;
+    *) die "the 'db' service is ${db_state}; verify the enrolled database and arrange an approved restart" ;;
   esac
   db_name="$(compose exec -T db sh -c 'printf "%s\n" "$POSTGRES_DB"')" || die "cannot read the running database name"
   [[ -n ${db_name} ]] || die "the running db service has no POSTGRES_DB"
@@ -194,7 +194,7 @@ fi
 if [[ ${DRY_RUN} == 1 ]]; then
   [[ -z ${GLOBALS_FILE} ]] || dry_pipe "apply staged globals, ignoring only duplicate-role errors, before restoring data"
   if [[ ${MODE} == 'recreate' ]]; then
-    dry_pipe "(cd ${ROOT_DIR} && docker compose -f ${COMPOSE_FILE} exec -T db sh -c 'dropdb -U \"\$POSTGRES_USER\" --if-exists --force \"\$POSTGRES_DB\" && createdb -U \"\$POSTGRES_USER\" -O \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"')"
+    dry_pipe "recreate the enrolled database under the shared deployment operation locks"
   fi
   extra=''
   [[ ${MODE} == 'recreate' ]] && extra=' --single-transaction'
@@ -249,4 +249,4 @@ if (( NO_BACKUP == 0 )); then
   rm -f -- "${recovery_pin}"
   prune_backups "${KEEP}"
 fi
-info "restart the backend so it reconnects with a fresh connection pool: docker compose restart backend"
+info "verify the restored database and arrange an approved backend restart on the enrolled project"
