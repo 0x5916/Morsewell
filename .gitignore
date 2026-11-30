@@ -22,5 +22,9 @@ backups/
 /.artifacts/
 /.impeccable/critique/
 
+# Local visual-refinement evidence: screenshot galleries, deployment captures and
+# curated before/after copies. Kept on the operator machine, not in Git.
+/output/
+
 # Disposable local acceptance stack credentials and runtime configuration
 /scripts/test-stack/runtime/
