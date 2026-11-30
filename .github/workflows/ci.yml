@@ -90,6 +90,18 @@ jobs:
       - name: Build
         run: npm run build
 
+  deployment-scripts:
+    name: Deployment script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run operational regression checks
+        run: python3 scripts/tests/test-operations.py
+
   nginx-routing:
     name: Nginx SEO routing
     runs-on: ubuntu-latest

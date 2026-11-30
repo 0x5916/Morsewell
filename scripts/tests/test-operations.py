@@ -88,6 +88,9 @@ elif name == "git":
     elif args[0] == "checkout" and len(args[-1]) == 40: head.write_text(args[-1])
 elif name == "docker":
     event("docker")
+    if args[:1] == ["ps"]:
+        sys.stdout.write(os.environ.get("DOCKER_PS", ""))
+        sys.exit(0)
     if args[:1] == ["inspect"]:
         fmt, cid=args[2], args[-1]
         if ".State.Status" in fmt: print("exited" if cid.endswith("pgadmin-config") else "running")
@@ -107,7 +110,9 @@ elif name == "docker":
         while cmd and cmd[0] in ["-f", "--env-file"]: cmd=cmd[2:]
         if cmd[:1] == ["config"]:
             if os.environ.get("COMPOSE_CONFIG_FAIL"): sys.exit(6)
-            if "--environment" in cmd: print(os.environ.get("COMPOSE_ENV", ""))
+            if "--quiet" in cmd:
+                pass
+            elif "--environment" in cmd: print(os.environ.get("COMPOSE_ENV", ""))
             elif "--images" in cmd:
                 images=json.loads(os.environ.get("COMPOSE_IMAGES", '{"backend":"fixture-backend:latest","db":"postgres:18"}'))
                 selected=[arg for arg in cmd[1:] if not arg.startswith("--")]
@@ -116,7 +121,9 @@ elif name == "docker":
             else:
                 print(os.environ.get("COMPOSE_CONFIG", "name: fixture\nservices:\n  backend:\n    build:\n      context: ./backend\n  db:\n    image: postgres:18\n"))
         elif cmd[:2] == ["ps", "-aq"]:
-            print("fixture-"+cmd[2] if len(cmd)>2 else "fixture-db\nfixture-backend\nfixture-frontend\nfixture-pgadmin")
+            print(os.environ.get("COMPOSE_PS_IDS", "fixture-db\nfixture-backend\nfixture-frontend\nfixture-pgadmin"))
+        elif cmd[:2] == ["ps", "-q"]:
+            print(os.environ.get("COMPOSE_PS_IDS", "fixture-db\nfixture-backend\nfixture-frontend\nfixture-pgadmin"))
         elif cmd[:1] == ["up"] and "--build" in cmd and os.environ.get("BUILD_FAIL"): sys.exit(5)
         elif cmd[:1] == ["exec"]:
             shell=cmd[-1]
@@ -179,6 +186,32 @@ class Operations(unittest.TestCase):
         return subprocess.run([BASH, "-c", 'set -euo pipefail; source "$1"; '+command,
                                "fixture", str(self.root/"scripts/lib/common.sh")],
                               cwd=self.root, env=self.env|env, text=True, capture_output=True, timeout=12)
+
+    @staticmethod
+    def port_config():
+        return """name: fixture
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 8080
+        published: "8180"
+        protocol: tcp
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 80
+        published: "3100"
+        protocol: tcp
+  db:
+    image: postgres:18
+"""
 
     def events(self, kind=None):
         path = self.root/"events"
@@ -348,6 +381,76 @@ class Operations(unittest.TestCase):
         self.assertEqual(args[args.index("--env-file")+1], self.env["ENV_FILE"])
         result = self.shell('env_get POSTGRES_DB', POSTGRES_DB="process-value")
         self.assertEqual(result.stdout, "process-value")
+
+    def test_conventional_compose_override_is_used_by_shared_compose(self):
+        override = self.root/"docker-compose.override.yaml"
+        override.write_text("services: {}\n")
+        result = self.shell('compose config --quiet')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = self.events("docker")[-1]["args"]
+        self.assertEqual(args.count("-f"), 2)
+        self.assertIn(str(self.root/"docker-compose.yaml"), args)
+        self.assertIn(str(override), args)
+
+    def test_explicit_compose_file_list_controls_shared_compose(self):
+        extra = self.root/"deploy.compose.yaml"
+        extra.write_text("services: {}\n")
+        result = self.shell('compose config --quiet',
+                            MORSEWELL_COMPOSE_FILES=f"{self.root/'docker-compose.yaml'}:{extra}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = self.events("docker")[-1]["args"]
+        self.assertEqual(args.count("-f"), 2)
+        self.assertIn(str(extra), args)
+
+    def test_probe_ports_follow_effective_compose_configuration(self):
+        result = self.shell('compose_probe_url backend 8080 /v1/health "" 8080',
+                            COMPOSE_CONFIG=self.port_config())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "http://127.0.0.1:8180/v1/health")
+        result = self.shell('compose_probe_url frontend 80 / "" 3000',
+                            COMPOSE_CONFIG=self.port_config())
+        self.assertEqual(result.stdout, "http://127.0.0.1:3100/")
+
+    def test_effective_published_ports_are_compared_with_other_containers(self):
+        result = self.shell('assert_published_ports_available', COMPOSE_CONFIG=self.port_config(),
+                            DOCKER_PS="other123\tother-web\t0.0.0.0:8180->80/tcp\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("other-web", result.stderr)
+        self.assertIn("No services were stopped", result.stderr)
+
+    def test_own_compose_project_ports_are_not_conflicts(self):
+        result = self.shell('assert_published_ports_available', COMPOSE_CONFIG=self.port_config(),
+                            DOCKER_PS="fixture-frontend\tfixture-frontend-1\t127.0.0.1:3100->80/tcp\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_update_rejects_invalid_effective_compose_before_up(self):
+        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--yes",
+                                 COMPOSE_CONFIG_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("effective Compose configuration is invalid", result.stderr)
+        self.assertFalse(any("up" in row["args"] for row in self.events("docker")))
+
+    def test_update_rejects_published_port_conflict_before_up(self):
+        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--yes",
+                                 COMPOSE_CONFIG=self.port_config(),
+                                 DOCKER_PS="other123\tother-web\t0.0.0.0:8180->80/tcp\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("other-web", result.stderr)
+        self.assertFalse(any("up" in row["args"] for row in self.events("docker")))
+
+    def test_rollback_uses_override_and_derived_probe_ports(self):
+        override = self.root/"docker-compose.override.yaml"
+        override.write_text("services: {}\n")
+        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--auto-rollback",
+                                 "--yes", BUILD_FAIL="1", COMPOSE_CONFIG=self.port_config())
+        self.assertEqual(result.returncode, 1, result.stderr)
+        up_args = [row["args"] for row in self.events("docker")
+                   if "up" in row["args"] and "--no-build" in row["args"]]
+        self.assertTrue(up_args)
+        self.assertIn(str(override), up_args[-1])
+        probe_args = [row["args"] for row in self.events("curl")]
+        self.assertTrue(any("http://127.0.0.1:8180/v1/health" in args for args in probe_args), probe_args)
+        self.assertTrue(any("http://127.0.0.1:3100/" in args for args in probe_args), probe_args)
 
     def test_numeric_options_reject_overflow(self):
         for value in ["9999999999", "-1", "1.5"]:

@@ -106,9 +106,9 @@ probe() {
   fi
 }
 
-probe "backend API" "http://127.0.0.1:${API_PORT}/v1/health" 1
-probe "frontend" "http://127.0.0.1:${FRONTEND_PORT}/" 1
-probe "pgAdmin" "http://127.0.0.1:${PGADMIN_PORT}/misc/ping" 0
+probe "backend API" "$(compose_probe_url backend 8080 /v1/health "${API_PORT:-}" 8080)" 1
+probe "frontend" "$(compose_probe_url frontend 80 / "${FRONTEND_PORT:-}" 3000)" 1
+probe "pgAdmin" "$(compose_probe_url pgadmin 80 /misc/ping "" "${PGADMIN_PORT:-5050}")" 0
 
 if [[ ${DRY_RUN} == 0 ]]; then
   if compose exec -T db sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; then

@@ -79,6 +79,16 @@ else
   log "database data directory: ${data_path}"
 fi
 
+# Resolve and validate the same effective Compose configuration that build/up
+# will use, including any deployment-specific overrides. Fail before a predictable
+# host-port conflict can disrupt another stack.
+if ! compose_config_validate; then
+  die "the effective Compose configuration is invalid; nothing was started"
+fi
+if ! assert_published_ports_available; then
+  die "the effective Compose configuration has a published-port conflict; nothing was started"
+fi
+
 # --- 4. build and start -----------------------------------------------------
 
 info "building and starting the stack"
@@ -104,9 +114,9 @@ wait_service_healthy pgadmin "${TIMEOUT}" || failed=1
 if (( failed )); then
   warn "skipping the HTTP probes because a container did not become healthy"
 else
-  wait_http "backend API" "http://127.0.0.1:${API_PORT}/v1/health" "${TIMEOUT}" || failed=1
-  wait_http "frontend" "http://127.0.0.1:${FRONTEND_PORT}/" "${TIMEOUT}" || failed=1
-  wait_http "pgAdmin" "http://127.0.0.1:${PGADMIN_PORT}/misc/ping" "${TIMEOUT}" || true
+  wait_http "backend API" "$(compose_probe_url backend 8080 /v1/health "${API_PORT:-}" 8080)" "${TIMEOUT}" || failed=1
+  wait_http "frontend" "$(compose_probe_url frontend 80 / "${FRONTEND_PORT:-}" 3000)" "${TIMEOUT}" || failed=1
+  wait_http "pgAdmin" "$(compose_probe_url pgadmin 80 /misc/ping "" "${PGADMIN_PORT:-5050}")" "${TIMEOUT}" || true
 fi
 
 if (( failed )); then
@@ -117,13 +127,20 @@ fi
 
 # --- 6. summary -------------------------------------------------------------
 
+frontend_port="$(compose_effective_port frontend 80 || true)"
+backend_port="$(compose_effective_port backend 8080 || true)"
+pgadmin_port="$(compose_effective_port pgadmin 80 || true)"
+frontend_port="${frontend_port:-${FRONTEND_PORT:-3000}}"
+backend_port="${backend_port:-${API_PORT:-8080}}"
+pgadmin_port="${pgadmin_port:-${PGADMIN_PORT:-5050}}"
+
 printf '\n'
 ok "Morsewell is up"
 printf '\n'
-printf '  Frontend       http://localhost:%s\n' "${FRONTEND_PORT}"
-printf '  Backend API    http://localhost:%s/v1\n' "${API_PORT}"
-printf '  Health check   http://localhost:%s/v1/health\n' "${API_PORT}"
-printf '  pgAdmin        http://127.0.0.1:%s  (loopback only)\n' "${PGADMIN_PORT}"
+printf '  Frontend       http://localhost:%s\n' "${frontend_port}"
+printf '  Backend API    http://localhost:%s/v1\n' "${backend_port}"
+printf '  Health check   http://localhost:%s/v1/health\n' "${backend_port}"
+printf '  pgAdmin        http://127.0.0.1:%s  (loopback only)\n' "${pgadmin_port}"
 printf '\n'
 printf 'Next steps:\n'
 printf '  make status                       confirm health and disk usage\n'

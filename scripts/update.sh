@@ -87,14 +87,19 @@ git_step() {
 # --- rollback helpers -------------------------------------------------------
 
 verify_services() {
-  local verified=1 service
+  local verified=1 service api_url frontend_url pgadmin_url
   for service in db backend frontend pgadmin; do
     wait_service_healthy "${service}" "${TIMEOUT}" || verified=0
   done
   if (( verified )); then
-    wait_http "backend API" "http://127.0.0.1:${API_PORT}/v1/health" "${TIMEOUT}" || verified=0
-    wait_http "frontend" "http://127.0.0.1:${FRONTEND_PORT}/" "${TIMEOUT}" || verified=0
-    wait_http "pgAdmin" "http://127.0.0.1:${PGADMIN_PORT}/misc/ping" "${TIMEOUT}" || true
+    # Resolve probe ports from the same effective Compose configuration used to
+    # start the stack, so deployment-specific overrides are tested too.
+    api_url="$(compose_probe_url backend 8080 /v1/health "${API_PORT:-}" 8080)"
+    frontend_url="$(compose_probe_url frontend 80 / "${FRONTEND_PORT:-}" 3000)"
+    pgadmin_url="$(compose_probe_url pgadmin 80 /misc/ping "" "${PGADMIN_PORT:-5050}")"
+    wait_http "backend API" "${api_url}" "${TIMEOUT}" || verified=0
+    wait_http "frontend" "${frontend_url}" "${TIMEOUT}" || verified=0
+    wait_http "pgAdmin" "${pgadmin_url}" "${TIMEOUT}" || true
   else
     warn "skipping the HTTP probes because a container did not become healthy"
   fi
@@ -144,7 +149,7 @@ print_rollback_help() {
     else
       printf '  # no image snapshots were taken (no local images before the rebuild)\n'
     fi
-    printf '  %s\n\n' "$(_quote_cmd docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d --no-build)"
+    printf '  %s\n\n' "$(_quote_cmd docker compose --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" up -d --no-build)"
     if [[ -n ${PREV_BACKUP} ]]; then
       printf 'If the application is broken rather than the images, restore the pre-update dump:\n\n'
       printf '  %s\n\n' "$(_quote_cmd env "ENV_FILE=${ENV_FILE}" "${SCRIPTS_DIR}/restore.sh" --file "${PREV_BACKUP}")"
@@ -319,6 +324,18 @@ if [[ ${new_ref} == "${PREV_REF}" ]]; then
   log "already at ${new_ref:0:12}; rebuilding in case dependencies or build args changed"
 else
   ok "moving ${PREV_REF:0:12} -> ${new_ref:0:12}"
+fi
+
+# --- 3b. validate the target configuration before replacing services -------
+
+# Checkout has not touched running services. Validate the effective Compose
+# configuration (base file plus deployment-specific overrides) and predict
+# host-port conflicts before build/up can disrupt a healthy deployment.
+if ! compose_config_validate; then
+  die "the effective Compose configuration is invalid; no running services were stopped or replaced"
+fi
+if ! assert_published_ports_available; then
+  die "the effective Compose configuration has a published-port conflict; no running services were stopped or replaced"
 fi
 
 # --- 4. rebuild -------------------------------------------------------------
