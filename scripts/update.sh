@@ -35,6 +35,7 @@ usage() {
     "--keep N              retention for the pre-update backup (default ${KEEP})"
 }
 
+operation_args=("$@")
 while (( $# )); do
   case "$1" in
     --ref)
@@ -67,6 +68,7 @@ done
 
 TIMEOUT="$(parse_nonnegative_integer "${TIMEOUT}" '--timeout')"
 KEEP="$(parse_nonnegative_integer "${KEEP}" '--keep')"
+begin_operation update "${operation_args[@]+"${operation_args[@]}"}"
 require_docker
 require_compose_file
 require_git_checkout
@@ -186,6 +188,7 @@ fail_update() {
     if ! ( cd -- "${ROOT_DIR}" && git checkout --detach "${PREV_REF}" ); then
       die "could not check out ${PREV_REF}; roll back manually using the commands above"
     fi
+    operation_identity check update
     local pair
     for pair in "${SNAPSHOTS[@]}"; do
       docker tag "${pair##*|}" "${pair%%|*}" ||
@@ -337,6 +340,8 @@ fi
 if ! assert_published_ports_available; then
   die "the effective Compose configuration has a published-port conflict; no running services were stopped or replaced"
 fi
+
+operation_identity check update
 
 # --- 4. rebuild -------------------------------------------------------------
 

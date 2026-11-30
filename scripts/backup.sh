@@ -29,6 +29,7 @@ usage() {
     "--print-path          print the new dump path on stdout and nothing else"
 }
 
+operation_args=("$@")
 while (( $# )); do
   case "$1" in
     --keep)
@@ -54,6 +55,7 @@ while (( $# )); do
 done
 
 KEEP="$(parse_nonnegative_integer "${KEEP}" 'backup retention')"
+begin_operation backup "${operation_args[@]+"${operation_args[@]}"}"
 require_docker
 require_compose_file
 
@@ -75,12 +77,11 @@ fi
 
 ensure_backup_dir
 
-lock_dir='' work_dir='' unpublished_globals='' unpublished_pin=''
+work_dir='' unpublished_globals='' unpublished_pin=''
 cleanup_backup() {
   [[ -z ${unpublished_pin} ]] || rm -f -- "${unpublished_pin}"
   [[ -z ${unpublished_globals} ]] || rm -f -- "${unpublished_globals}"
   [[ -z ${work_dir} ]] || rm -rf -- "${work_dir}"
-  [[ -z ${lock_dir} ]] || rmdir -- "${lock_dir}" 2>/dev/null || true
   return 0
 }
 trap cleanup_backup EXIT
@@ -88,9 +89,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 if [[ ${DRY_RUN} == 0 ]]; then
   umask 077
-  mkdir -- "${BACKUP_DIR}/.backup.lock" 2>/dev/null ||
-    die "backup directory is locked; another backup may be running: ${BACKUP_DIR}/.backup.lock"
-  lock_dir="${BACKUP_DIR}/.backup.lock"
   work_dir="$(mktemp -d "${BACKUP_DIR}/.backup.XXXXXX")" || die "cannot create backup staging directory"
 fi
 

@@ -30,6 +30,7 @@ usage() {
     "--keep N              retention after a successful restore; 0 disables pruning (default ${KEEP})"
 }
 
+operation_args=("$@")
 while (( $# )); do
   case "$1" in
     --file)
@@ -65,6 +66,7 @@ while (( $# )); do
 done
 
 KEEP="$(parse_nonnegative_integer "${KEEP}" 'restore retention')"
+begin_operation restore "${operation_args[@]+"${operation_args[@]}"}"
 require_docker
 require_compose_file
 require_env_file
@@ -108,10 +110,9 @@ if (( WITH_GLOBALS )) && [[ -z ${GLOBALS_FILE} ]]; then
   fi
 fi
 
-stage_dir='' recovery_backup='' recovery_pin='' retention_lock=''
+stage_dir='' recovery_backup='' recovery_pin=''
 cleanup_restore() {
   [[ -z ${stage_dir} ]] || rm -rf -- "${stage_dir}"
-  [[ -z ${retention_lock} ]] || rmdir -- "${retention_lock}" 2>/dev/null || true
   [[ -z ${recovery_pin} || ! -f ${recovery_pin} ]] ||
     warn "recovery backup retained: ${recovery_backup}; remove ${recovery_pin} only after recovery"
   return 0
@@ -246,11 +247,6 @@ fi
 
 if (( NO_BACKUP == 0 )); then
   rm -f -- "${recovery_pin}"
-  if (( KEEP > 0 )) && mkdir -- "${BACKUP_DIR}/.backup.lock" 2>/dev/null; then
-    retention_lock="${BACKUP_DIR}/.backup.lock"
-    prune_backups "${KEEP}"
-  elif (( KEEP > 0 )); then
-    warn "retention deferred because another backup holds ${BACKUP_DIR}/.backup.lock"
-  fi
+  prune_backups "${KEEP}"
 fi
 info "restart the backend so it reconnects with a fresh connection pool: docker compose restart backend"

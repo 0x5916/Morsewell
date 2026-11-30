@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # First-time deployment of the Morsewell stack.
 #
-# Bootstraps .env from example.env, offers to generate the JWT secret, validates
-# the file against DEPLOYMENT.md's requirements, builds and starts the stack, and
+# Requires a prepared .env and deployment enrollment, validates inputs,
+# builds and starts the stack, and
 # waits until every service actually answers before declaring success.
 
 set -euo pipefail
@@ -15,9 +15,10 @@ usage() {
     "Build and start the Morsewell stack for the first time." \
     "scripts/deploy.sh [options]" \
     "--timeout SECONDS     how long to wait for each service (default ${TIMEOUT})" \
-    "--yes                 do not prompt; accept the .env bootstrap and JWT generation"
+    "--yes                 do not prompt; accept JWT generation"
 }
 
+operation_args=("$@")
 while (( $# )); do
   case "$1" in
     --timeout)
@@ -37,20 +38,9 @@ while (( $# )); do
 done
 
 TIMEOUT="$(parse_nonnegative_integer "${TIMEOUT}" '--timeout')"
+begin_operation deploy "${operation_args[@]+"${operation_args[@]}"}"
 require_docker
 require_compose_file
-
-# --- 1. .env bootstrap ------------------------------------------------------
-
-if [[ ! -f ${ENV_FILE} ]]; then
-  [[ -f ${EXAMPLE_ENV_FILE} ]] || die "missing ${EXAMPLE_ENV_FILE}; cannot bootstrap ${ENV_FILE}"
-  if confirm "No ${ENV_FILE} found. Copy ${EXAMPLE_ENV_FILE} to ${ENV_FILE}?"; then
-    run cp -- "${EXAMPLE_ENV_FILE}" "${ENV_FILE}"
-    ok "created ${ENV_FILE}"
-  else
-    die "refusing to continue without ${ENV_FILE}"
-  fi
-fi
 
 # --- 2. JWT secret ----------------------------------------------------------
 
