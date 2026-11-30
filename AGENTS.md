@@ -26,3 +26,9 @@ Use the [frontend guide](frontend/README.md) for individual gates and the [scrip
 ## Documentation maintenance
 
 Keep each concern in its owning guide. Link to source types, validators, and scripts instead of copying implementation or repeated examples. Separate current behavior from acceptance requirements and future work. Update links when consolidating files; do not edit generated Paraglide output, dependency documentation, or bundled skill instructions as project documentation.
+
+## Generated evidence
+
+Keep generated screenshots, before-and-after comparisons, visual audits, temporary capture scripts and acceptance evidence under the git-ignored `output/` directory.
+
+Do not commit generated evidence unless explicitly requested. Keep source code, regression tests, permanent technical documentation and reproducible testing infrastructure tracked in Git.
