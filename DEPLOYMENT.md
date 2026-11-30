@@ -113,12 +113,12 @@ Paste the generated value into `JWT_SECRET` and fill the required values below. 
 | Database       | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`; select `POSTGRES_DATA_PATH` on persistent storage. An unset path falls back to `./data/postgres`.           |
 | Access tokens  | `JWT_SECRET`: base64 bytes; `make check` requires at least 32 decoded bytes.                                                                                     |
 | Email          | `RESEND_API_KEY`, `RESEND_FROM_EMAIL`; both are required by backend startup validation.                                                                          |
-| Browser API    | `PUBLIC_API_BASE`: browser-reachable V1 URL, for example `https://api.morsewell.com/v1`. It is embedded when the frontend is built.                                |
+| Browser API    | `PUBLIC_API_BASE`: browser-reachable V1 URL, for example `https://api.morsewell.com/v1`. It is embedded when the frontend is built.                              |
 | CORS           | `CORS_ORIGINS`: comma-separated frontend origins. This is backend runtime configuration.                                                                         |
 | Auth source    | `AUTH_TRUSTED_PROXY_CIDRS`: optional comma-separated proxy CIDRs; empty by default. See [authentication source attribution](#authentication-source-attribution). |
 | Google sign-in | Optional `GOOGLE_CLIENT_ID` and matching build-time `PUBLIC_GOOGLE_CLIENT_ID`; leave both empty to disable. See [Google sign-in setup](#google-sign-in-setup).   |
 | pgAdmin        | `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD`: separate from database credentials; used to initialize its account.                                         |
-| Test notice    | `PUBLIC_TEST_ENVIRONMENT`: build-time opt-in, default `false`; `PUBLIC_OFFICIAL_URL`: official site linked from the notice, default `https://morsewell.com`.       |
+| Test notice    | `PUBLIC_TEST_ENVIRONMENT`: build-time opt-in, default `false`; `PUBLIC_OFFICIAL_URL`: official site linked from the notice, default `https://morsewell.com`.     |
 
 ### Test-environment notice
 
@@ -298,6 +298,10 @@ make update
 ```
 
 The update script requires a clean tracked working tree, snapshots locally built images, takes a database backup, fetches and fast-forwards the current branch, rebuilds, and verifies health. Use `scripts/update.sh --ref REVISION` for a branch, tag, or commit. `--auto-rollback` restores prior images on failure; otherwise the script prints rollback commands. The release record is `.deploy-state`. Return from a rollback's detached HEAD to a branch before the next ordinary update.
+
+Deployment-specific Compose overrides are part of the effective configuration. If `docker-compose.override.yaml` exists beside `docker-compose.yaml`, deploy/update/status and rollback load it automatically, matching Compose's conventional override discovery. For differently named files, set `MORSEWELL_COMPOSE_FILES` to a colon-separated list of the base file and each override; relative paths resolve from the checkout root. Do not use this to hide required application configuration: pass the same list to every operational command and keep the files deployment-owned, not tracked. This is how an installation can remap host ports and bindings without changing the repository.
+
+Before build/up replaces a healthy stack, deploy and update validate the resolved Compose configuration and compare its published host ports with other running Docker containers. A conflict, such as another stack already holding a requested host port, fails before any service is stopped. HTTP health probes and the rollback command use the same Compose file list and derive their local ports from the effective configuration, so an override cannot leave probes or rollback pointing at the wrong ports. Rehearse an update with `make update DRY_RUN=1` first.
 
 Backend startup runs GORM `AutoMigrate`. An image rollback does not undo database changes: retain the pre-update dump and restore it when returning to an older schema. `--no-backup` removes that recovery path. See [script flags](scripts/README.md#script-reference).
 

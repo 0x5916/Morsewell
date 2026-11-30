@@ -38,15 +38,42 @@ ENV_FILE="${ENV_FILE:-${ROOT_DIR}/.env}"
 [[ ${ENV_FILE} == /* ]] || ENV_FILE="${PWD}/${ENV_FILE}"
 export ENV_FILE
 EXAMPLE_ENV_FILE="${ROOT_DIR}/example.env"
-COMPOSE_FILE="${ROOT_DIR}/docker-compose.yaml"
 BACKUP_DIR="${BACKUP_DIR:-${ROOT_DIR}/backups}"
 STATE_FILE="${STATE_FILE:-${ROOT_DIR}/.deploy-state}"
 
-# Published ports and endpoints probed by deploy.sh, update.sh and status.sh.
-# API_PORT and FRONTEND_PORT mirror the fixed bindings in docker-compose.yaml;
-# PGADMIN_PORT is resolved after env_get is available, because .env can override it.
-API_PORT="${API_PORT:-8080}"
-FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+# Compose files. The scripts pass every file with -f, so a deployment-specific
+# override is not discovered by Compose on its own. Load the conventional
+# override for this checkout when present, matching what Compose auto-loads when
+# it discovers the project. MORSEWELL_COMPOSE_FILES is a colon-separated
+# deployment override for nonstandard files (relative paths resolve from the
+# repository root); it replaces the default list and must include the base file.
+COMPOSE_BASE_FILE="${ROOT_DIR}/docker-compose.yaml"
+COMPOSE_FILES=()
+if [[ -n ${MORSEWELL_COMPOSE_FILES:-} ]]; then
+  IFS=':' read -r -a COMPOSE_FILES <<< "${MORSEWELL_COMPOSE_FILES}"
+  for index in "${!COMPOSE_FILES[@]}"; do
+    [[ ${COMPOSE_FILES[$index]} == /* ]] ||
+      COMPOSE_FILES[$index]="${ROOT_DIR}/${COMPOSE_FILES[$index]}"
+  done
+else
+  COMPOSE_FILES=("${COMPOSE_BASE_FILE}")
+  if [[ -f "${ROOT_DIR}/docker-compose.override.yaml" ]]; then
+    COMPOSE_FILES+=("${ROOT_DIR}/docker-compose.override.yaml")
+  fi
+fi
+COMPOSE_FILE="${COMPOSE_FILES[0]}"
+COMPOSE_FILE_ARGS=()
+for _compose_file in "${COMPOSE_FILES[@]}"; do
+  COMPOSE_FILE_ARGS+=(-f "${_compose_file}")
+done
+unset _compose_file
+
+# Explicit probe-port overrides. When unset, deploy.sh, update.sh and status.sh
+# resolve the published host port from the effective Compose configuration, so
+# deployment-specific overrides are honored. The values remain as fallbacks for
+# a Compose configuration that does not publish the service.
+API_PORT="${API_PORT:-}"
+FRONTEND_PORT="${FRONTEND_PORT:-}"
 
 # --- logging ----------------------------------------------------------------
 
@@ -185,7 +212,10 @@ require_docker() {
 }
 
 require_compose_file() {
-  [[ -f ${COMPOSE_FILE} ]] || die "missing ${COMPOSE_FILE}; run this from a checkout of the repository"
+  local file
+  for file in "${COMPOSE_FILES[@]}"; do
+    [[ -f ${file} ]] || die "missing Compose file ${file}; check the checkout and MORSEWELL_COMPOSE_FILES"
+  done
 }
 
 require_env_file() {
@@ -213,13 +243,154 @@ compose() {
     *--shm*) shm="$(postgres_tune --shm)" || return 1 ;;
     *) shm="$(env_get POSTGRES_SHM_SIZE || true)"; shm="${shm:-2gb}" ;;
   esac
+  local compose_args=(--env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}")
   if [[ ${DRY_RUN} == 1 ]]; then
     printf '%s[dry-run]%s (cd %s && %s)\n' \
       "${C_DIM}" "${C_RESET}" "$(_quote_cmd "${ROOT_DIR}")" \
-      "$(_quote_cmd env "POSTGRES_SHM_SIZE=${shm}" docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@")" >&"${LOG_STREAM}"
+      "$(_quote_cmd env "POSTGRES_SHM_SIZE=${shm}" docker compose "${compose_args[@]}" "$@")" >&"${LOG_STREAM}"
     return 0
   fi
-  ( cd -- "${ROOT_DIR}" && POSTGRES_SHM_SIZE="${shm}" docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" "$@" )
+  ( cd -- "${ROOT_DIR}" && POSTGRES_SHM_SIZE="${shm}" docker compose "${compose_args[@]}" "$@" )
+}
+
+# Read-only effective configuration. Unlike compose(), this always runs: it is
+# used for validation and must not be suppressed by --dry-run.
+compose_config_validate() {
+  ( cd -- "${ROOT_DIR}" && docker compose --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" config --quiet )
+}
+
+# Resolve environment interpolation with the same files as every other call.
+compose_config_environment() {
+  ( cd -- "${ROOT_DIR}" && docker compose --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" config --environment )
+}
+
+# Normalized effective configuration's published endpoints, one per line:
+#   service|host_ip|published_port|target_port
+# Compose normalizes short port syntax to the long form used below.
+compose_published_ports() {
+  local config
+  config="$(compose config)" || return 1
+  printf '%s\n' "${config}" | awk '
+    function emit() {
+      if (service != "" && published ~ /^[0-9]+$/)
+        print service "|" host_ip "|" published "|" target
+      published = ""; target = ""; host_ip = "0.0.0.0"
+    }
+    /^services:[[:space:]]*$/ { in_services = 1; next }
+    in_services && /^[^[:space:]]/ { emit(); in_services = 0 }
+    !in_services { next }
+    /^  [^[:space:]].*:[[:space:]]*$/ {
+      emit()
+      service = $0
+      sub(/^  /, "", service); sub(/:.*/, "", service); gsub(/["\047]/, "", service)
+      host_ip = "0.0.0.0"; published = ""; target = ""; in_ports = 0
+      next
+    }
+    /^    ports:[[:space:]]*$/ { in_ports = 1; next }
+    in_ports && /^      - / { emit(); next }
+    in_ports && /^        host_ip:/ {
+      host_ip = $0; sub(/^        host_ip:[[:space:]]*/, "", host_ip); gsub(/["\047]/, "", host_ip); next
+    }
+    in_ports && /^        published:/ {
+      published = $0; sub(/^        published:[[:space:]]*/, "", published); gsub(/["\047]/, "", published); next
+    }
+    in_ports && /^        target:/ {
+      target = $0; sub(/^        target:[[:space:]]*/, "", target); gsub(/["\047]/, "", target); next
+    }
+    in_ports && /^    [^ ]/ { emit(); in_ports = 0 }
+    END { emit() }
+  '
+}
+
+# Published host endpoint for one service target port, as host_ip|port.
+compose_published_endpoint() {
+  local service="$1" target="$2" endpoint
+  endpoint="$(compose_published_ports | awk -F'|' -v service="${service}" -v target="${target}" \
+    '$1 == service && $4 == target { print $2 "|" $3; exit }')" || return 1
+  [[ -n ${endpoint} ]] || return 1
+  printf '%s' "${endpoint}"
+}
+
+# Effective published host port for one service target port.
+compose_effective_port() {
+  local endpoint
+  endpoint="$(compose_published_endpoint "$1" "$2")" || return 1
+  printf '%s' "${endpoint#*|}"
+}
+
+# Probe URL from the effective Compose configuration. An explicit port argument
+# wins (legacy API_PORT/FRONTEND_PORT overrides); otherwise use the published
+# bindings, falling back to the supplied default when the service has no host
+# mapping. The URL always targets loopback when the bind is wildcard/all.
+compose_probe_url() {
+  local service="$1" target="$2" path="$3" explicit_port="${4:-}" fallback_port="${5:-}"
+  local endpoint host port
+  if [[ -n ${explicit_port} ]]; then
+    host="127.0.0.1"; port="${explicit_port}"
+  elif endpoint="$(compose_published_endpoint "${service}" "${target}")"; then
+    host="${endpoint%%|*}"; port="${endpoint#*|}"
+  elif [[ -n ${fallback_port} ]]; then
+    host="127.0.0.1"; port="${fallback_port}"
+  else
+    return 1
+  fi
+  [[ -z ${host} || ${host} == 0.0.0.0 || ${host} == "::" ]] && host="127.0.0.1"
+  [[ ${host} == *:* && ${host} != \[* ]] && host="[${host}]"
+  printf 'http://%s:%s%s' "${host}" "${port}" "${path}"
+}
+
+# True when one comma-separated Docker port mapping publishes target_port on an
+# address that overlaps target_ip. Wildcard binds overlap every address.
+_port_mapping_conflicts() {
+  local target_ip="$1" target_port="$2" endpoints="$3" entry endpoint host port
+  local IFS=','
+  for entry in ${endpoints}; do
+    [[ ${entry} == *'->'* ]] || continue
+    endpoint="${entry%%->*}"
+    [[ ${endpoint} =~ ^(.*):([0-9]+)$ ]] || continue
+    host="${BASH_REMATCH[1]}"; port="${BASH_REMATCH[2]}"
+    [[ ${port} == "${target_port}" ]] || continue
+    host="${host#[}"; host="${host%]}"
+    if [[ -z ${target_ip} || ${target_ip} == 0.0.0.0 || ${target_ip} == "::" ||
+      -z ${host} || ${host} == 0.0.0.0 || ${host} == "::" || ${host} == "${target_ip}" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Fail before replacing services when the effective configuration publishes a
+# host port already held by another Docker container. Containers belonging to
+# this Compose project are expected to hold their own ports and are ignored.
+assert_published_ports_available() {
+  local own_ids service host_ip published target cid cname ports key seen=''
+  if [[ ${DRY_RUN} == 1 ]]; then
+    log "would check the effective Compose published ports against running containers"
+    return 0
+  fi
+  own_ids="$(compose ps -q 2>/dev/null || true)"
+  while IFS='|' read -r service host_ip published target; do
+    [[ -n ${service} ]] || continue
+    if [[ ! ${published} =~ ^[0-9]+$ ]]; then
+      warn "cannot inspect published port '${published}' for ${service}; skipping preflight"
+      continue
+    fi
+    key="|${host_ip}|${published}|"
+    if [[ ${seen} == *"|${host_ip}|${published}|"* ]]; then
+      die "the effective Compose configuration publishes ${host_ip}:${published} more than once; no services were stopped"
+    fi
+    seen+="${host_ip}|${published}|${service}|"
+    while IFS=$'\t' read -r cid cname ports; do
+      [[ -n ${cid} && -n ${ports} ]] || continue
+      if [[ -n ${own_ids} ]] && grep -Fxq -- "${cid}" <<< "${own_ids}"; then
+        continue
+      fi
+      if _port_mapping_conflicts "${host_ip}" "${published}" "${ports}"; then
+        die "published host port ${published} (${host_ip:-all interfaces}) required by service ${service} is already used by Docker container ${cname}; stop that container or adjust the deployment-specific Compose override before updating. No services were stopped."
+      fi
+    done < <(docker ps --no-trunc --format $'{{.ID}}\t{{.Names}}\t{{.Ports}}')
+  done < <(compose_published_ports)
+  log "published host ports are available for this Compose configuration"
 }
 
 # Image references the Compose configuration resolves, one per line. This
@@ -326,7 +497,7 @@ env_get() {
     # shell code or maintain a second interpolation implementation. No daemon
     # is needed for config; never log the resolved environment (it has secrets).
     command -v docker >/dev/null 2>&1 || { warn "resolving ${key} interpolation requires Docker Compose"; return 1; }
-    value="$(cd -- "${ROOT_DIR}" && docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" config --environment 2>/dev/null)" ||
+    value="$(compose_config_environment 2>/dev/null)" ||
       { warn "cannot resolve ${key} with Docker Compose"; return 1; }
     value="$(printf '%s\n' "${value}" | awk -v key="${key}" 'index($0, key "=") == 1 { found = 1; value = substr($0, length(key) + 2) } END { if (!found) exit 1; printf "%s", value }')" || return 1
   fi
