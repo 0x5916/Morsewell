@@ -100,8 +100,7 @@ Inside the LXC, clone the complete repository into `/opt/morsewell`; Compose bin
 ```bash
 git clone https://github.com/0x5916/Morsewell.git /opt/morsewell
 cd /opt/morsewell
-cp example.env .env
-chmod 600 .env
+install -m 600 example.env .env
 openssl rand -base64 32
 nano .env
 ```
@@ -168,13 +167,15 @@ Rebuild the frontend after changing its client ID. Backend startup adds the `use
 
 ## Build and verify
 
+Complete [deployment enrollment](#deployment-enrollment) before issuing these commands. The example selects production. Use `test` or `private` if that is the enrolled environment.
+
 ```bash
-make deploy
+MORSEWELL_EXPECT_ENV=production make deploy
 make status
-make backup
+MORSEWELL_EXPECT_ENV=production make backup
 ```
 
-Deployment can bootstrap `.env` and generate a missing JWT secret, but required credentials still need values. It builds the images, waits for database/backend/frontend/pgAdmin container health, and probes backend and frontend HTTP endpoints. A failed pgAdmin HTTP probe warns. `make status` additionally treats an unhealthy or missing pgAdmin container as a failure; its pgAdmin HTTP probe and tunnel problems are warnings.
+Deployment requires a prepared, private `.env` and [deployment enrollment](#deployment-enrollment). It can generate a missing JWT secret. It builds the images, waits for database/backend/frontend/pgAdmin container health, and probes backend and frontend HTTP endpoints. A failed pgAdmin HTTP probe warns. `make status` additionally treats an unhealthy or missing pgAdmin container as a failure; its pgAdmin HTTP probe and tunnel problems are warnings.
 
 The [frontend image](frontend/Dockerfile) installs the locked development dependencies and runs `npm run verify` before building. IndexedDB tests use `fake-indexeddb`, which is declared in [frontend/package.json](frontend/package.json) and pinned by [frontend/package-lock.json](frontend/package-lock.json). A failed verification gate stops the image build; fix the reported failure in the repository before deployment.
 
@@ -290,20 +291,70 @@ Enabling a production allowlist requires separate explicit authorization from th
 
 The [auth source resolver](backend/internal/authlimits/source.go) accepts forwarding only from approved peers, validates every element across all `X-Forwarded-For` fields, and ignores other forwarding/platform headers. Configuration is validated before database startup or listening; malformed CIDRs, empty list elements, and trust-all prefixes fail startup. This setting controls source attribution and logging for rate-limited authentication requests, including Google linking. Gin proxy behavior and quotas are configured independently. Policy and acceptance requirements are enforced by the [resolver tests](backend/internal/authlimits/source_test.go) and [limiter tests](backend/internal/authlimits/limiter_test.go).
 
+## Deployment enrollment
+
+Before running deploy, update, backup or restore, install Python 3.9+ alongside Bash and Docker Compose. Prepare the root `.env` with mode `0600`, the PostgreSQL bind directory and a private backup directory. Keep the same privileged operator account for these commands. Run on the Linux Docker host with the expected local Docker context selected. The script pins both the local socket and daemon ID.
+
+Create `.morsewell-deployment.json` in the checkout using mode `0600`. This ignored file contains paths and deployment identifiers. Keep credentials in the environment file. Use `docker context show`, `docker context inspect CONTEXT --format '{{.Endpoints.docker.Host}}'`, and `docker info --format '{{.ID}}'` to verify the expected context, local socket and daemon independently. Inspect only named fields from the existing project to confirm the working directory, config files and PostgreSQL mount before enrollment. The following values illustrate the test deployment layout. Confirm every value against the actual host and supplied override.
+
+```json
+{
+  "version": 1,
+  "environment": "test",
+  "repository": "/opt/morsewell",
+  "deployment_root": "/opt/morsewell",
+  "project": "morsewell",
+  "docker_context": "default",
+  "docker_endpoint": "unix:///var/run/docker.sock",
+  "docker_id": "REPLACE_WITH_VERIFIED_DAEMON_ID",
+  "compose_files": ["/opt/morsewell/docker-compose.yaml", "/opt/morsewell/docker-compose.override.yaml"],
+  "env_file": "/opt/morsewell/.env",
+  "backup_dir": "/opt/morsewell/backups",
+  "database": {
+    "name": "REPLACE_WITH_ENROLLED_DATABASE",
+    "role": "REPLACE_WITH_ENROLLED_ROLE",
+    "data_path": "/opt/morsewell/data/postgres",
+    "pgdata": "/var/lib/postgresql/18/docker"
+  },
+  "site_origin": "https://test.morsewell.com",
+  "api_base": "https://test-api.morsewell.com/v1",
+  "ports": [
+    ["db", "127.0.0.1", "5532", "5432", "tcp"],
+    ["backend", "127.0.0.1", "8180", "8080", "tcp"],
+    ["frontend", "127.0.0.1", "3100", "80", "tcp"],
+    ["pgadmin", "127.0.0.1", "5051", "80", "tcp"]
+  ]
+}
+```
+
+Use physical absolute paths for both the effective Compose files and PostgreSQL bind. Each port entry identifies the service, host address, published port, service port and protocol. Record all published TCP and UDP endpoints. An empty host address represents an unspecified bind. Match `site_origin` to `PRERENDER_ORIGIN` and include it in `CORS_ORIGINS`. Match `api_base` to `PUBLIC_API_BASE`. The `test` environment requires the test notice. Use `production` for public production and `private` for a deployment that uses local URLs.
+
+Supply `MORSEWELL_EXPECT_ENV` on every managed invocation, including scheduled jobs and dry runs. For example, `MORSEWELL_EXPECT_ENV=test make update DRY_RUN=1` asserts the test enrollment. Use `make deploy` only for an initial installation with an empty PostgreSQL bind directory and no containers in the enrolled Compose project. On the former test revision `3100eb9`, the loaded updater still uses default ports and one Compose file. Adopting managed scripts requires a deliberate code-only checkout change that retains the original deployment directory, Compose overrides, `.env`, data and backups. Capture the running container IDs and inspect their Compose ownership before changing files. Review bind-mounted scripts before updating the checkout because the existing containers can see those files immediately. A code-only checkout does not certify a new running release. Do not run the legacy update to adopt the new scripts.
+
+### Code-only adoption from the pve-104 test checkout
+
+This procedure is for an authorized maintenance session after review. Its endpoint is the new script checkout with the existing application still running.
+
+1. Confirm hostname and Docker context independently. Verify that the project’s working directory is `/opt/morsewell`, its Compose file label lists both expected files, and its PostgreSQL bind points to the existing data. Record nonsecret container IDs, image IDs, and the current Git SHA. Leave `opencw` and `ditpath-ui-acceptance` out of all commands.
+2. Pause scheduled legacy operations and wait for any active update, backup or restore to finish. Verify there are no tracked edits with `git status --short --untracked-files=no`. Keep the deployment override, `.env` ownership and mode, database storage, backups and old images in place. Keep protected copies of deployment configuration in the approved recovery location. Avoid printing them to the terminal.
+3. Fetch the reviewed revision directly with Git. Before switching, inspect `git diff HEAD NEW_SHA -- db/tune.sh db/pgtune.sh scripts/render-pgadmin.py` and inspect the project’s existing bind mounts for any additional checkout paths. Postpone code-only adoption if the new revision changes a bind-mounted input whose live use has not been reviewed. Confirm that checkout paths do not collide with local overrides or private files.
+4. Switch to the approved exact commit with `git switch --detach NEW_SHA`. Use Git alone for this step. Prepare the enrollment above with verified test values and the existing override. Keep the `.env` test notice, `test.morsewell.com`, `test-api.morsewell.com`, and the remapped ports.
+5. Reinspect the same container and image IDs and confirm that the test application is still healthy. Record the checkout change and the previously running release separately. Leave deployment and recovery operations for an explicitly approved follow-up with their own verification.
+
 ## Updates and rollback
 
 ```bash
-make update DRY_RUN=1
-make update
+MORSEWELL_EXPECT_ENV=production make update DRY_RUN=1
+MORSEWELL_EXPECT_ENV=production make update
 ```
 
 The update script requires a clean tracked working tree, snapshots locally built images, takes a database backup, fetches and fast-forwards the current branch, rebuilds, and verifies health. Use `scripts/update.sh --ref REVISION` for a branch, tag, or commit. `--auto-rollback` restores prior images on failure; otherwise the script prints rollback commands. The release record is `.deploy-state`. Return from a rollback's detached HEAD to a branch before the next ordinary update.
 
 Deployment-specific Compose overrides are part of the effective configuration. If `docker-compose.override.yaml` exists beside `docker-compose.yaml`, deploy/update/status and rollback load it automatically, matching Compose's conventional override discovery. For differently named files, set `MORSEWELL_COMPOSE_FILES` to a colon-separated list of the base file and each override; relative paths resolve from the checkout root. Do not use this to hide required application configuration: pass the same list to every operational command and keep the files deployment-owned, not tracked. This is how an installation can remap host ports and bindings without changing the repository.
 
-Before build/up replaces a healthy stack, deploy and update validate the resolved Compose configuration and compare its published host ports with other running Docker containers. A conflict, such as another stack already holding a requested host port, fails before any service is stopped. HTTP health probes and the rollback command use the same Compose file list and derive their local ports from the effective configuration, so an override cannot leave probes or rollback pointing at the wrong ports. Rehearse an update with `make update DRY_RUN=1` first.
+Before build/up replaces a healthy stack, deploy and update validate the resolved Compose configuration and compare its published host ports with other running Docker containers. A conflict, such as another stack already holding a requested host port, fails before any service is stopped. HTTP health probes and the rollback command use the same Compose file list and derive their local ports from the effective configuration, so an override cannot leave probes or rollback pointing at the wrong ports. Rehearse with the dry-run invocation above.
 
-Backend startup runs GORM `AutoMigrate`. An image rollback does not undo database changes: retain the pre-update dump and restore it when returning to an older schema. `--no-backup` removes that recovery path. See [script flags](scripts/README.md#script-reference).
+Backend startup runs GORM `AutoMigrate`. An image rollback does not undo database changes. Establish compatibility against a disposable database before restarting an older backend. If recovery requires restoring an older database, preserve the current database and reconcile writes made since the selected backup before approving any replacement. `--no-backup` removes the pre-update recovery copy. See [script flags](scripts/README.md#script-reference).
 
 ## Owner dashboard
 
@@ -330,16 +381,17 @@ The shared [renderer](scripts/render-pgadmin.py) writes `servers.json` and a pri
 ## Backups and recovery
 
 ```bash
-make backup
-scripts/backup.sh --dir /mnt/backups
-scripts/restore.sh --file backups/morsewell_TIMESTAMP.sql.gz
+MORSEWELL_EXPECT_ENV=production make backup
+MORSEWELL_EXPECT_ENV=production scripts/restore.sh --file backups/morsewell_TIMESTAMP.sql.gz
 ```
 
 Backups are verified gzip plain-SQL dumps, with companion globals dumps for roles and grants. Default retention is 14 dumps; `--keep 0` disables pruning. Restore stages inputs before any database recreation and pins its recovery dump until verification succeeds. Keep copies off the host and protect configuration and pgAdmin state separately. Backup frequency determines how much recent data can be lost; the scripts do not implement continuous recovery.
 
 Restore replaces the live database by default: it requires a database-name confirmation unless `--yes`, takes a pre-restore backup unless `--no-backup`, drops/recreates the database, and loads the data in one transaction. A failed load rolls back that load; the previous database was already dropped. Globals restoration is separate and best-effort. `--append` writes into the existing live schema without the single-transaction guarantee and can leave partial changes. Restart the backend after a successful restore.
 
-Rehearse dumps against a separate scratch database or isolated stack, verify tables and representative records, then remove the scratch database. `--append` against production is not a rehearsal. The restore script accepts its own `.sql` and `.sql.gz` format; pgAdmin custom dumps require `pg_restore` instead.
+For off-host recovery, keep approved encrypted copies of each selected data dump and its companion globals, plus the matching deployment configuration in separate access-controlled storage. Record the PostgreSQL version, creation time and checksums with the copies. A dump on the database filesystem only covers failures that leave that filesystem accessible. Restrict access to role dumps and retain the means to decrypt independently of the deployment host.
+
+Rehearse with the intended PostgreSQL version in an isolated stack with a new data path, separate credentials and no public ingress. Verify the copied checksums, load required roles and the data, then verify schema, constraints, representative records and application reads. Record the recovery time and the latest recoverable data timestamp. Use synthetic data for ordinary development rehearsals. Real backup transfer or restoration requires explicit approval. The current restore script accepts its own `.sql` and `.sql.gz` formats. pgAdmin custom dumps require `pg_restore`.
 
 The root database is a host bind mount at `/var/lib/postgresql`, with `PGDATA=/var/lib/postgresql/18/docker`. A live filesystem copy can be inconsistent; use a stopped or application-consistent snapshot as an additional backup and retain the matching PostgreSQL version. `docker compose down` preserves data; `down -v` removes pgAdmin's named volume but not the database bind mount. Before any deliberate data deletion, resolve the configured path and confirm the cluster under its versioned PGDATA directory.
 
