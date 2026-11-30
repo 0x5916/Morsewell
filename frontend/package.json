@@ -29,7 +29,8 @@
     "messages:validate": "node --experimental-strip-types scripts/validate-messages.ts",
     "icons": "node scripts/generate-icons.mjs",
     "lint": "prettier --check . && eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:e2e:test-environment": "playwright test --config playwright.test-environment.config.ts"
   },
   "devDependencies": {
     "@eslint/compat": "^2.1.1",
