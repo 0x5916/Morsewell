@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 spec = importlib.util.spec_from_file_location("deployment", Path(__file__).resolve().parents[1]/"lib/deployment.py")
 deployment = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deployment)

@@ -94,6 +94,12 @@ fi
 
 stamp="$(now_utc)"
 target="${BACKUP_DIR}/morsewell_${stamp}.sql.gz"
+if [[ -n ${BACKUP_RECOVERY_ID:-} ]]; then
+  [[ ${BACKUP_RECOVERY_ID} =~ ^[0-9a-f]{32}$ && ${BACKUP_PIN:-0} == 1 ]] ||
+    die "invalid pinned update recovery backup identifier"
+  target="${BACKUP_DIR}/morsewell_recovery_${BACKUP_RECOVERY_ID}.sql.gz"
+  [[ ! -e ${target} && ! -L ${target} ]] || die "planned recovery backup already exists"
+fi
 # Timestamps have one-second resolution, so two runs inside the same second would
 # otherwise silently overwrite each other. Keep both.
 if [[ -e ${target} ]]; then
@@ -136,6 +142,7 @@ else
       unpublished_globals="${globals}"
       log "wrote ${globals}"
     else
+      [[ -z ${BACKUP_RECOVERY_ID:-} ]] || die "required pre-update globals backup failed"
       warn "globals dump or validation failed; continuing without a roles/grants dump"
     fi
   fi

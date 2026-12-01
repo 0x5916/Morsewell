@@ -828,44 +828,6 @@ human_size() {
   du -sh "${path}" 2>/dev/null | cut -f1 || printf 'unavailable'
 }
 
-# --- state file -------------------------------------------------------------
-# Small "previous release" record written by update.sh, read by status.sh.
-
-state_set() {
-  local key="$1" value="$2" tmp
-  if [[ ${DRY_RUN} == 1 ]]; then
-    printf '%s[dry-run]%s record %s=%s in %s\n' "${C_DIM}" "${C_RESET}" "${key}" "${value}" "${STATE_FILE}"
-    return 0
-  fi
-  tmp="$(mktemp "${STATE_FILE}.XXXXXX")" || die "cannot create a temp file next to ${STATE_FILE}"
-  if [[ -f ${STATE_FILE} ]]; then
-    grep -vE "^${key}=" -- "${STATE_FILE}" > "${tmp}" || true
-  fi
-  printf '%s=%s\n' "${key}" "${value}" >> "${tmp}"
-  chmod 0644 "${tmp}" 2>/dev/null || true
-  mv -f -- "${tmp}" "${STATE_FILE}"
-}
-
-state_get() {
-  local key="$1"
-  [[ -f ${STATE_FILE} ]] || return 1
-  sed -n -E -e "s/^${key}=//p" "${STATE_FILE}" | tail -n 1
-}
-
 # --- misc -------------------------------------------------------------------
 
 now_utc() { date -u +%Y%m%dT%H%M%SZ; }
-
-# Retag an image reference with a new tag, e.g.
-#   tag_snapshot_ref morsewell-backend:latest pre-20260928T101500Z
-#   -> morsewell-backend:pre-20260928T101500Z
-tag_snapshot_ref() {
-  local image="$1" tag="$2" name last
-  name="${image%%@*}"
-  last="${name##*/}"
-  if [[ ${last} == *:* ]]; then
-    printf '%s:%s\n' "${name%:*}" "${tag}"
-  else
-    printf '%s:%s\n' "${name}" "${tag}"
-  fi
-}

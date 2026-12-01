@@ -61,8 +61,8 @@ def checkout_regression(root, compose_file, docker, psql, canary):
     git("checkout", "main")
 
     def resources():
-        return (run(*docker, "ps", "-aq", "--no-trunc").stdout,
-                run(*docker, "image", "ls", "-a", "--no-trunc", "--format", "{{.ID}} {{.Repository}}:{{.Tag}}").stdout,
+        return (sorted(run(*docker, "ps", "-aq", "--no-trunc").stdout.splitlines()),
+                sorted(run(*docker, "image", "ls", "-a", "--no-trunc", "--format", "{{.ID}} {{.Repository}}:{{.Tag}}").stdout.splitlines()),
                 run(*psql, "-c", "SELECT user_id,score FROM progress").stdout,
                 tuple(sorted(p.name for p in (root/"backups").iterdir())))
 
@@ -85,7 +85,10 @@ def checkout_regression(root, compose_file, docker, psql, canary):
         assert git("rev-parse", "refs/heads/main") == original
         assert git("rev-parse", "--abbrev-ref", "HEAD") == attachment
         assert helper.read_bytes() == content and git("status", "--porcelain", "-uno") == ""
-        assert resources() == before and not (root/".deploy-state").exists()
+        after = resources()
+        assert after == before, (ref, [label for label, old, new in zip(
+            ("containers", "images", "database", "backups"), before, after) if old != new])
+        assert not (root/".deploy-state").exists()
         print(f"PASS updater refused {ref} ({category}); original {attachment} checkout, scripts and resources preserved", flush=True)
     git("checkout", "main")
     blocker = run(*docker, "run", "--rm", "-d", "--tmpfs", "/var/lib/postgresql",
@@ -102,6 +105,234 @@ def checkout_regression(root, compose_file, docker, psql, canary):
         print("PASS updater restores original attached checkout on a real published-port conflict", flush=True)
     finally:
         run(*docker, "rm", "-fv", blocker)
+
+
+def release_regression(root, compose_file, docker, compose, psql, manifest, canary):
+    run(*compose, "down", "--volumes")
+    (root/"lifecycle-data").mkdir(mode=0o755)
+    manifest["database"]["data_path"] = str(root/"lifecycle-data")
+    nginx = "nginx:1.31.8-alpine"
+    manifest["ports"].append(["pgadmin", "127.0.0.1", "5050", "80", "tcp"])
+    (root/".morsewell-deployment.json").write_text(json.dumps(manifest))
+    backend = ["sh", "-c", 'sed -i "s/listen *80;/listen 8080;/" /etc/nginx/conf.d/default.conf; '
+               'mkdir -p /usr/share/nginx/html/v1; echo ready >/usr/share/nginx/html/v1/health; exec nginx -g "daemon off;"']
+    admin = ["sh", "-c", 'mkdir -p /usr/share/nginx/html/misc; echo ready >/usr/share/nginx/html/misc/ping; exec nginx -g "daemon off;"']
+    original_config = compose_file.read_text().replace(f"backend:\n    image: {IMAGE}", f"backend:\n    image: {nginx}\n    command: {json.dumps(backend)}")
+    original_config = original_config.replace(
+        "- ./data:/var/lib/postgresql",
+        "- ./lifecycle-data:/var/lib/postgresql\n    healthcheck:\n      test: [CMD, pg_isready, -U, fixture, -d, fixture]\n      interval: 1s\n      retries: 20",
+    )
+    original_config += f'  pgadmin:\n    image: {nginx}\n    command: {json.dumps(admin)}\n    ports: ["127.0.0.1:5050:80"]\n'
+    compose_file.write_text(original_config)
+
+    def git(*args):
+        return run("git", "-C", str(root), *args).stdout.strip()
+
+    dockerfile = root/"frontend/Dockerfile"
+    good_build = f"FROM {nginx}\n"
+    dockerfile.write_text(good_build)
+    git("add", "docker-compose.yaml", "frontend/Dockerfile")
+    git("commit", "-m", "full release fixture")
+    initial = git("rev-parse", "HEAD")
+    with (root/".env").open("a") as env_file:
+        env_file.write("JWT_SECRET=synthetic-fixture-only\n")
+    deploy = run("bash", str(root/"scripts/deploy.sh"), "--yes", check=False)
+    assert deploy.returncode == 0 and "initial deployment verified" in deploy.stdout, deploy.stderr
+    assert canary not in deploy.stdout + deploy.stderr
+    state = root/".deploy-state"
+    original_release = state.read_bytes()
+    assert json.loads(original_release)["revision"] == initial
+    run(*psql, "-c", "CREATE TABLE progress (user_id int PRIMARY KEY, score int CHECK (score >= 0));"
+                    "INSERT INTO progress VALUES (1, 42)")
+    print("PASS Phase B initial deployment published an observed release", flush=True)
+    original_db = run(*compose, "ps", "-q", "db").stdout.strip()
+    original_containers = run(*compose, "ps", "-aq", "--no-trunc").stdout
+    git("checkout", "-b", "failed-build")
+    dockerfile.write_text(good_build + "RUN exit 19\n")
+    git("commit", "-am", "broken image fixture")
+    git("checkout", "main")
+    git("checkout", "-b", "target")
+    dockerfile.write_text(good_build + 'RUN printf "target\\n" >/usr/share/nginx/html/index.html\n')
+    git("commit", "-am", "target image fixture")
+    target = git("rev-parse", "HEAD")
+    git("checkout", "main")
+
+    shim = root/"fault-bin"
+    shim.mkdir()
+    fault = shim/"fault"
+    fault.write_text("")
+    wrapper = shim/"docker"
+    wrapper.write_text(f'''#!/usr/bin/python3
+import os, pathlib, signal, subprocess, sys
+args = sys.argv[1:]
+real = {shutil.which("docker")!r}
+fault = pathlib.Path(__file__).with_name("fault").read_text().strip()
+if fault == "globals" and "exec" in args and "pg_dumpall" in args[-1]:
+    sys.exit(71)
+if fault == "inspect" and "image" in args and "inspect" in args:
+    sys.exit(72)
+if fault == "snapshot" and "tag" in args:
+    sys.exit(73)
+if fault == "discover" and "config" in args and "--hash" in args:
+    sys.exit(74)
+if "compose" in args and "build" in args and fault in ["SIGINT", "SIGTERM", "SIGKILL"]:
+    os.killpg(os.getpgrp(), getattr(signal, fault))
+    sys.exit(75)
+if "up" in args and fault == "partial":
+    subprocess.run([real, *args, "frontend"], check=True)
+    sys.exit(76)
+os.execv(real, [real, *args])
+''')
+    wrapper.chmod(0o755)
+    git_wrapper = shim/"git"
+    git_wrapper.write_text(f'''#!/usr/bin/python3
+import os, pathlib, signal, subprocess, sys
+args = sys.argv[1:]
+real = {shutil.which("git")!r}
+fault = pathlib.Path(__file__).with_name("fault").read_text().strip()
+if fault == "checkout-kill" and args[:1] == ["checkout"] and args[-1] == {target!r}:
+    subprocess.run([real, *args], check=True)
+    os.killpg(os.getpgrp(), signal.SIGKILL)
+os.execv(real, [real, *args])
+''')
+    git_wrapper.chmod(0o755)
+    curl = shim/"curl"
+    curl.write_text(f'#!/bin/sh\n[ "$(cat "{fault}")" != health ] || exit 22\nexec "{shutil.which("curl")}" "$@"\n')
+    curl.chmod(0o755)
+    (shim/"sitecustomize.py").write_text('''import os
+import signal
+from pathlib import Path
+original_replace = os.replace
+def replace(source, target, *args, **kwargs):
+    fault = Path(__file__).with_name("fault").read_text().strip()
+    if (Path(target).name, fault) in ((".deploy-state", "publication"), ("current.json", "journal")):
+        raise OSError("fixture publication fault")
+    original_replace(source, target, *args, **kwargs)
+    if Path(target).name == ".deploy-state" and fault == "publication-kill":
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+os.replace = replace
+''')
+    env = os.environ | {"PATH": str(shim)+":"+os.environ["PATH"], "PYTHONPATH": str(shim),
+                        "PYTHONDONTWRITEBYTECODE": "1"}
+    current = root/".morsewell-operations/current.json"
+
+    def managed(name, *args, category=None, code=None):
+        result = run("bash", str(root/"scripts"/name), *args, env=env, check=False, start_new_session=True)
+        message = result.stdout + result.stderr
+        assert canary not in message
+        if code is not None:
+            assert result.returncode == code, (name, result.returncode, code)
+        if category is not None:
+            assert category in message, (name, category, message)
+        return result
+
+    def database_intact():
+        assert run(*compose, "ps", "-q", "db").stdout.strip() == original_db
+        assert run(*psql, "-c", "SELECT score FROM progress WHERE user_id=1").stdout.strip() == "42"
+        assert run(*psql, "-c", "INSERT INTO progress VALUES (9,-1)", check=False).returncode != 0
+
+    def recovery_resources_present():
+        record = json.loads(current.read_text())
+        assert current.stat().st_mode & 0o777 == 0o600 and current.parent.stat().st_mode & 0o777 == 0o700
+        backup = Path(record["backup"])
+        assert backup.exists() and Path(str(backup)+".restore-pin").is_file()
+        assert canary not in current.read_text()
+        for tag in record.get("anchors", {}).values():
+            assert run(*docker, "image", "inspect", tag, check=False).returncode == 0
+        database_intact()
+
+    prior_journal = current.read_bytes()
+    fault.write_text("journal")
+    managed("update.sh", "--ref", target, category="could not publish a durable update plan", code=1)
+    assert current.read_bytes() == prior_journal and git("rev-parse", "HEAD") == initial
+    assert run(*compose, "ps", "-aq", "--no-trunc").stdout == original_containers
+    fault.write_text("")
+    print("PASS Phase B failed journal publication preserved existing state and prevented mutation", flush=True)
+
+    for name, category in (("globals", "required pre-update globals backup failed"),
+                           ("inspect", "required image inspection failed"),
+                           ("snapshot", "required recovery image snapshot failed"),
+                           ("discover", "cannot resolve service configuration hashes")):
+        fault.write_text(name)
+        managed("update.sh", "--ref", target, category=category, code=1)
+        assert state.read_bytes() == original_release
+        assert run(*compose, "ps", "-aq", "--no-trunc").stdout == original_containers
+        if name == "globals":
+            assert not Path(json.loads(current.read_text())["backup"]).exists()
+            assert git("rev-parse", "HEAD") == initial
+        fault.write_text("")
+        managed("recover.sh", category="previous runtime identity verified", code=0)
+        assert git("rev-parse", "HEAD") == initial
+        database_intact()
+        print(f"PASS Phase B {name} failure prevented replacement", flush=True)
+
+    managed("update.sh", "--ref", "failed-build", category="image preparation failed", code=1)
+    assert git("rev-parse", "HEAD") == initial and state.read_bytes() == original_release
+    recovery_resources_present()
+    print("PASS Phase B real failed build preserved checkout, database and snapshots", flush=True)
+
+    for sig, exit_code in (("SIGINT", 130), ("SIGTERM", 143), ("SIGKILL", -signal.SIGKILL),
+                           ("checkout-kill", -signal.SIGKILL)):
+        fault.write_text(sig)
+        managed("update.sh", "--ref", target, code=exit_code)
+        assert state.read_bytes() == original_release and git("rev-parse", "HEAD") == target
+        recovery_resources_present()
+        managed("backup.sh", category="interrupted operation requires", code=1)
+        fault.write_text("")
+        managed("recover.sh", category="original checkout restored", code=0)
+        managed("recover.sh", category="no pending release recovery", code=0)
+        assert git("rev-parse", "HEAD") == initial and git("rev-parse", "--abbrev-ref", "HEAD") == "main"
+        print(f"PASS Phase B {sig} recovered without replacing services", flush=True)
+
+    fault.write_text("health")
+    managed("update.sh", "--ref", target, "--timeout", "0", category="health check failed", code=1)
+    assert state.read_bytes() == original_release
+    fault.write_text("publication")
+    managed("recover.sh", category="publication did not finalize", code=1)
+    assert state.read_bytes() == original_release and json.loads(current.read_text())["phase"] == "replacing"
+    fault.write_text("publication-kill")
+    managed("recover.sh", code=-signal.SIGKILL)
+    assert json.loads(state.read_text())["revision"] == target
+    assert json.loads(current.read_text())["phase"] == "replacing"
+    fault.write_text("")
+    managed("recover.sh", category="observed release", code=0)
+    assert json.loads(state.read_text())["revision"] == target
+    recovery_resources_present()
+    managed("recover.sh", category="no pending release recovery", code=0)
+    print("PASS Phase B failed health and publication recovered a verified complete target", flush=True)
+
+    git("checkout", "-b", "tools")
+    status_script = root/"scripts/status.sh"
+    status_script.write_text(status_script.read_text() + "\n# Reviewed tool revision fixture\n")
+    git("commit", "-am", "code-only tools fixture")
+    tools_revision = git("rev-parse", "HEAD")
+    git("checkout", "--detach", target)
+    managed("update.sh", "--ref", tools_revision, category="target changes managed operational files", code=1)
+    unchanged = run(*compose, "ps", "-aq", "--no-trunc").stdout
+    repaired = run("python3", str(root/"scripts/adopt-operations.py"), target, tools_revision,
+                   cwd=root, check=False, env=env)
+    assert repaired.returncode == 0 and "operating tools adopted" in repaired.stdout, repaired.stderr
+    assert git("rev-parse", "HEAD") == tools_revision
+    assert run(*compose, "ps", "-aq", "--no-trunc").stdout == unchanged
+    database_intact()
+    print("PASS Phase B code-only adoption retained runtime and compatibility gate", flush=True)
+
+    dockerfile.write_text(good_build + 'RUN printf "partial\\n" >/usr/share/nginx/html/index.html\n')
+    compose_file.write_text(original_config.replace("DB_HOST: db", "DB_HOST: db\n      RELEASE_MARK: partial"))
+    git("commit", "-am", "partially replaced release fixture")
+    partial = git("rev-parse", "HEAD")
+    fault.write_text("partial")
+    managed("update.sh", "--ref", partial, "--auto-rollback", category="schema compatibility is unknown", code=1)
+    fault.write_text("")
+    mixed = run(*compose, "ps", "-aq", "--no-trunc").stdout
+    for _ in range(2):
+        managed("recover.sh", category="schema compatibility unknown", code=1)
+        assert run(*compose, "ps", "-aq", "--no-trunc").stdout == mixed
+        assert json.loads(state.read_text())["revision"] == target
+        assert json.loads(current.read_text())["phase"] == "replacing"
+        recovery_resources_present()
+    managed("status.sh", "--skip-disk", category="Running revision unknown")
+    print("PASS Phase B partial replacement fenced without unsafe database rollback", flush=True)
 
 
 def main():
@@ -297,6 +528,7 @@ services:
                 assert run(*psql, "-c", f"INSERT INTO progress VALUES {values}", check=False).returncode != 0
             assert run(*psql, "-c", "SELECT count(*) FROM progress").stdout.strip() == "1"
             print("PASS backup/update/restore contention, SIGKILL lock recovery and synthetic dump integrity", flush=True)
+            release_regression(root, compose_file, docker, compose, psql, manifest, canary)
         finally:
             run(*compose, "down", "--volumes", "--remove-orphans")
         assert not run(*docker, "ps", "-aq").stdout and not run(*docker, "volume", "ls", "-q").stdout

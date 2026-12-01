@@ -7,6 +7,8 @@
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+source "${COMMON_SH_DIR}/release.sh"
+LIFECYCLE_OPERATION=recover
 
 # Read-only report: --dry-run would suppress every docker call and make a healthy
 # stack look like it was never created, so it is deliberately not accepted.
@@ -125,7 +127,7 @@ header "Release"
 if command -v git >/dev/null 2>&1 && ( cd -- "${ROOT_DIR}" && git rev-parse --git-dir >/dev/null 2>&1 ); then
   ref="$( cd -- "${ROOT_DIR}" && git rev-parse --short=12 HEAD )"
   branch="$( cd -- "${ROOT_DIR}" && git rev-parse --abbrev-ref HEAD )"
-  info "revision: ${ref} (${branch})"
+  info "checked-out revision: ${ref} (${branch})"
   if [[ -n "$( cd -- "${ROOT_DIR}" && git status --porcelain --untracked-files=no )" ]]; then
     warn "the working tree has uncommitted changes"
   fi
@@ -133,15 +135,13 @@ else
   log "not a git checkout; revision unknown"
 fi
 
-if [[ -f ${STATE_FILE} ]]; then
-  printf '\n'
-  log "last update recorded in ${STATE_FILE}"
-  for key in UPDATED_AT NEW_REF PREV_REF PREV_BRANCH PREV_BACKUP SNAPSHOTS; do
-    value="$(state_get "${key}" || true)"
-    [[ -n ${value} ]] && printf '  %-12s %s\n' "${key}" "${value}"
-  done
+if [[ -e ${ROOT_DIR}/.morsewell-operations || -e ${STATE_FILE} ]]; then
+  if ! journal status; then
+    warn "running revision unknown; enrollment or release verification failed"
+    fail "release verification"
+  fi
 else
-  log "no ${STATE_FILE} yet; it is written by scripts/update.sh"
+  log "running revision unknown; no managed release record"
 fi
 
 # --- images -----------------------------------------------------------------
