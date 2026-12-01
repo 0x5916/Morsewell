@@ -67,14 +67,19 @@ def journal_path(root):
 
 def read(root):
     path = journal_path(root)
-    if not os.path.lexists(path.parent):
+    try:
+        private(path.parent, 0o700, stat.S_ISDIR)
+        record = read_private(path)
+    except FileNotFoundError:
         return None
-    private(path.parent, 0o700, stat.S_ISDIR)
-    if not os.path.lexists(path):
-        return None
-    record = read_private(path)
-    require(record["version"] == 1 and record["phase"] in ("planned", "prepared", "replacing", "complete", "aborted"),
+    except ValueError:
+        raise Refused("invalid deployment journal JSON; preserve the file for recovery") from None
+    require(isinstance(record, dict) and record.get("version") == 1
+            and record.get("phase") in ("planned", "prepared", "replacing", "complete", "aborted"),
             "unsupported deployment journal version or stage")
+    require(re.fullmatch(r"[0-9a-f]{32}", str(record.get("id")))
+            and re.fullmatch(r"[0-9a-f]{64}", str(record.get("enrollment"))),
+            "invalid deployment journal identity; preserve the file for recovery")
     return record
 
 
@@ -195,29 +200,51 @@ def snapshot(path, config):
         atomic_write(target, config)
 
 
+def release_revision(root, record, config, containers):
+    try:
+        release = read_private(root / ".deploy-state")
+        revision = release["revision"]
+        if (not re.fullmatch(r"[0-9a-f]{40}", revision)
+                or not re.fullmatch(r"[0-9a-f]{32}", release["id"])
+                or datetime.fromisoformat(release["verified_at"]).tzinfo is None
+                or release["enrollment"] != record["enrollment"]
+                or set(release["target"]) != set(config["services"])):
+            return None
+        if record["phase"] == "complete" and any(
+                release[key] != record[key] for key in ("id", "revision", "target_config", "target")):
+            return None
+        if healthy_target(release, containers, config):
+            return revision
+    except (OSError, ValueError, KeyError, TypeError, Refused):
+        pass
+    return None
+
+
 def run(action, args, root, config, enrollment, docker, compose, env, containers):
     path = journal_path(root)
     if action == "plan":
         begin(root, config, enrollment, containers, args[0], args[1:])
         return
     record = read(root)
-    if action == "status" and record is None:
-        print("No managed release record; running revision unknown")
-        return
+    if record is None:
+        if action == "reconcile":
+            print("done")
+            return
+        if action == "status":
+            print("Operation: no managed journal")
+            raise Refused("Running revision unknown; no managed release record can be verified")
     require(record is not None and record["enrollment"] == digest(enrollment), "operation enrollment changed")
     phase = record["phase"]
     if action == "status":
         print(f"Operation {record['id']} stage {phase}")
-        release_path = root / ".deploy-state"
-        if os.path.lexists(release_path):
-            try:
-                release = read_private(release_path)
-                if release["enrollment"] == digest(enrollment) and healthy_target(release, containers, config):
-                    print("Observed release:", release["revision"])
-                    return
-            except (ValueError, KeyError, Refused):
-                pass
-        print("Running revision unknown; no matching verified release record")
+        revision = release_revision(root, record, config, containers)
+        if revision is None:
+            print("Running revision unknown; no matching verified release record")
+        else:
+            print("Observed release:", revision)
+        require(not pending(record), "release finalization is pending; run scripts/recover.sh")
+        require(revision is not None, "running release identity could not be verified")
+        require(read(root) == record, "operation journal changed during status; recheck deployment readiness")
         return
     if action == "reconcile":
         if not pending(record):

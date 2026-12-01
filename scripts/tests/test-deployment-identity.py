@@ -241,6 +241,26 @@ os.replace = replace
             assert run(*docker, "image", "inspect", tag, check=False).returncode == 0
         database_intact()
 
+    def check_status(label, code, *expected):
+        before = (current.read_bytes(), state.read_bytes() if state.exists() else None)
+        result = managed("status.sh", "--skip-disk", code=code)
+        output = result.stdout + result.stderr
+        assert "health and environment checks passed" in result.stdout, output
+        for text in expected:
+            assert text in output, (label, text, output)
+        verdict = "ready" if code == 0 else "not ready"
+        assert f"operational readiness: {verdict}" in output, output
+        assert (current.read_bytes(), state.read_bytes() if state.exists() else None) == before
+        print(f"PASS status {label}: exit={code}, health checks passed, readiness={verdict}", flush=True)
+
+    check_status("initial finalized", 0, "stage complete", f"Observed release: {initial}")
+    state.unlink()
+    try:
+        check_status("terminal with missing release record", 1, "stage complete", "Running revision unknown")
+    finally:
+        state.write_bytes(original_release)
+        state.chmod(0o600)
+
     prior_journal = current.read_bytes()
     fault.write_text("journal")
     managed("update.sh", "--ref", target, category="could not publish a durable update plan", code=1)
@@ -279,6 +299,9 @@ os.replace = replace
         recovery_resources_present()
         managed("backup.sh", category="interrupted operation requires", code=1)
         fault.write_text("")
+        if sig == "SIGKILL":
+            check_status("prepared", 1, "stage prepared", f"Observed release: {initial}",
+                         "release finalization is pending; run scripts/recover.sh")
         managed("recover.sh", category="original checkout restored", code=0)
         managed("recover.sh", category="no pending release recovery", code=0)
         assert git("rev-parse", "HEAD") == initial and git("rev-parse", "--abbrev-ref", "HEAD") == "main"
@@ -295,7 +318,10 @@ os.replace = replace
     assert json.loads(state.read_text())["revision"] == target
     assert json.loads(current.read_text())["phase"] == "replacing"
     fault.write_text("")
+    check_status("target published but pending", 1, "stage replacing", f"Observed release: {target}",
+                 "release finalization is pending; run scripts/recover.sh")
     managed("recover.sh", category="observed release", code=0)
+    check_status("target finalized", 0, "stage complete", f"Observed release: {target}")
     assert json.loads(state.read_text())["revision"] == target
     recovery_resources_present()
     managed("recover.sh", category="no pending release recovery", code=0)
@@ -331,7 +357,8 @@ os.replace = replace
         assert json.loads(state.read_text())["revision"] == target
         assert json.loads(current.read_text())["phase"] == "replacing"
         recovery_resources_present()
-    managed("status.sh", "--skip-disk", category="Running revision unknown")
+    check_status("partial replacement", 1, "stage replacing", "Running revision unknown",
+                 "release finalization is pending; run scripts/recover.sh")
     print("PASS Phase B partial replacement fenced without unsafe database rollback", flush=True)
 
 

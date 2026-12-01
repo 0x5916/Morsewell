@@ -171,11 +171,11 @@ Complete [deployment enrollment](#deployment-enrollment) before issuing these co
 
 ```bash
 MORSEWELL_EXPECT_ENV=production make deploy
-make status
+MORSEWELL_EXPECT_ENV=production make status
 MORSEWELL_EXPECT_ENV=production make backup
 ```
 
-Deployment requires a prepared, private `.env` and [deployment enrollment](#deployment-enrollment). It can generate a missing JWT secret. It builds the images, waits for database/backend/frontend/pgAdmin container health, and probes backend and frontend HTTP endpoints. A failed pgAdmin HTTP probe warns. `make status` additionally treats an unhealthy or missing pgAdmin container as a failure; its pgAdmin HTTP probe and tunnel problems are warnings.
+Deployment requires a prepared, private `.env` and [deployment enrollment](#deployment-enrollment). It can generate a missing JWT secret. It builds the images, waits for database/backend/frontend/pgAdmin container health, and probes backend and frontend HTTP endpoints. Deployment also requires the pgAdmin HTTP probe to pass. `make status` requires healthy critical services and a verified, finalized release. Its pgAdmin HTTP probe and tunnel problems are warnings. See [the status exit contract](scripts/README.md#safety-and-exit-behavior).
 
 The [frontend image](frontend/Dockerfile) installs the locked development dependencies and runs `npm run verify` before building. IndexedDB tests use `fake-indexeddb`, which is declared in [frontend/package.json](frontend/package.json) and pinned by [frontend/package-lock.json](frontend/package-lock.json). A failed verification gate stops the image build; fix the reported failure in the repository before deployment.
 
@@ -370,7 +370,7 @@ Backend startup runs GORM `AutoMigrate`. An image rollback does not undo databas
 
 Run `MORSEWELL_EXPECT_ENV=test scripts/recover.sh` from the same physical enrolled checkout. Replace `test` with the actual enrolled environment. The command takes the Phase A resource locks, matches enrollment and Docker ownership, and compares the journal against observed resources. Managed update, deploy, backup and restore refuse entry while a journal remains pending. Leave Docker and Git idle during recovery.
 
-The operator-owned `.morsewell-operations/` directory holds `current.json`, archived terminal journals and configuration snapshots. The directory must have mode `0700` and files mode `0600`. Effective Compose snapshots can contain interpolated credentials. Keep them private and never paste them into a report or log. The journal itself records revisions, image IDs, fingerprints and recovery references. Published `.deploy-state` records the verified release separately from Git HEAD.
+The operator-owned `.morsewell-operations/` directory holds `current.json`, archived terminal journals and configuration snapshots. The directory must have mode `0700` and files mode `0600`. Effective Compose snapshots can contain interpolated credentials. Keep them private and never paste them into a report or log. The journal itself records revisions, image IDs, fingerprints and recovery references. Published `.deploy-state` is a private JSON observed-release record separate from Git HEAD. Status may observe a release while finalization is still pending. Use the journal stage and the separate operational readiness verdict to decide whether the deployment is ready.
 
 - **Planned or prepared.** Recovery requires the original containers, images and runtime states to match. It restores the recorded attached branch or detached commit and verifies the previous effective configuration. It leaves the captured images and backups intact.
 - **Replacing.** A daemon request may have been applied even if the client reported failure. Recovery accepts the prepared target only if each expected service's observed image and Compose configuration hash matches and the health checks pass. It can repeat branch finalization and release publication. It does not retry service replacement.
@@ -389,7 +389,7 @@ git show "$reviewed_target:scripts/adopt-operations.py" |
   MORSEWELL_EXPECT_ENV=test python3 - "$approved_current" "$reviewed_target"
 ```
 
-The helper loads the currently installed enrollment and lock code and holds those locks across the checkout. It refuses a dirty tracked checkout, a pending journal, and changes to enrolled Compose files or Git-backed live bind-mount inputs. The switch leaves HEAD detached. Verify the running container and image IDs and restore scheduled backups under the approved procedure before resuming jobs. If adoption is interrupted or fails post-checkout verification, keep jobs paused, inspect HEAD and the retained configuration, and perform the reviewed code-only recovery as the deployment operator. The standard update compatibility gate remains unchanged.
+The helper loads the currently installed enrollment and lock code and holds those locks across the checkout. It refuses a dirty tracked checkout, a pending journal, and changes to enrolled Compose files or Git-backed live bind-mount inputs. The switch leaves HEAD detached. Verify the running container and image IDs and restore scheduled backups under the approved procedure before resuming jobs. Record the status diagnostics and adopted SHA separately. A code-only adoption may leave healthy services with no verified release record and a nonzero readiness status. If adoption is interrupted or fails post-checkout verification, keep jobs paused, inspect HEAD and the retained configuration, and perform the reviewed code-only recovery as the deployment operator. The standard update compatibility gate remains unchanged.
 
 ## Owner dashboard
 
@@ -433,7 +433,7 @@ The root database is a host bind mount at `/var/lib/postgresql`, with `PGDATA=/v
 ## Monitoring and credential changes
 
 ```bash
-scripts/status.sh --skip-disk
+MORSEWELL_EXPECT_ENV=production scripts/status.sh --skip-disk
 docker compose logs --tail=100 backend
 docker compose logs db
 ```

@@ -29,14 +29,18 @@ MORSEWELL_EXPECT_ENV=test scripts/update.sh --ref RELEASE
 MORSEWELL_EXPECT_ENV=test scripts/recover.sh
 MORSEWELL_EXPECT_ENV=test scripts/backup.sh --keep 30
 MORSEWELL_EXPECT_ENV=test scripts/restore.sh --file backups/morsewell_TIMESTAMP.sql.gz
-scripts/status.sh --skip-disk
+MORSEWELL_EXPECT_ENV=test scripts/status.sh --skip-disk
 ```
 
 The shared [pgAdmin renderer](render-pgadmin.py) runs inside `pgadmin-config` in both stacks. It uses the image's Python runtime to publish JSON and a private per-login passfile.
 
 ## Safety and exit behavior
 
-The environment parser reads values without sourcing shell code. Dry-run prints mutating commands; read-only validation and prerequisites can still fail. `tune.sh` needs only tuning inputs; credentials and Docker are not required. It rejects `--dry-run`/`--yes` because it never mutates state. Deploy/update refuse success if database/backend/frontend/pgAdmin container checks or backend, frontend or pgAdmin HTTP probes fail. Status fails for a missing or unhealthy pgAdmin container or an invalid environment, and warns if the pgAdmin HTTP probe fails. Cloudflared issues and old/missing backups warn without changing its exit status. Success exits 0; validation or operational failure exits nonzero.
+The environment parser reads values without sourcing shell code. Dry-run prints mutating commands; read-only validation and prerequisites can still fail. `tune.sh` needs only tuning inputs; credentials and Docker are not required. It rejects `--dry-run`/`--yes` because it never mutates state. Deploy/update refuse success if database/backend/frontend/pgAdmin container checks or backend, frontend or pgAdmin HTTP probes fail.
+
+`status.sh` and `make status` report health and environment checks, the observed release, journal stage and operational readiness. Supply `MORSEWELL_EXPECT_ENV` for the enrolled environment. Exit 0 requires passing health and environment checks, a verified observed release and a terminal journal. A pending journal exits 1 even if the previous or target release matches the running services. If it remains pending after an operation exits, follow [interrupted operations](../DEPLOYMENT.md#interrupted-operations). Missing or unverifiable release state exits 1, including on a healthy legacy stack after code-only adoption and on an uninitialized deployment. Use the container and endpoint sections for health diagnostics on those stacks. Status treats a missing or unhealthy pgAdmin container as a failure. pgAdmin HTTP, Cloudflared and backup recency remain warnings.
+
+`recover.sh` validates enrollment and takes the operation locks. An absent current journal is a successful no-op. An unreadable, invalid or unsafe journal is refused.
 
 Update refuses a dirty tracked working tree and resolves one compatible commit. Changes to tracked operational inputs under `scripts/`, `db/`, `Makefile`, the root Git attributes or the conventional Compose override require separate code-only adoption. Test and guide paths are excluded. Branch updates require a fast-forward and advance the ref after health verification. An explicit tag or commit leaves HEAD detached after success. A dry run checks the currently enrolled stack and reports the locally resolved target without switching or recording a release. See [interrupted operations](../DEPLOYMENT.md#interrupted-operations) for the journal, observed release, and recovery restrictions.
 
@@ -54,10 +58,10 @@ Backups use credentials inside the database container, stage privately, validate
 | ------------------------------------ | -------------------------------------------------------------------------------------------- |
 | `backups/morsewell_TIMESTAMP.sql.gz` | Data dump; collision suffixes preserve runs in the same second                               |
 | `backups/globals/`                   | Companion globals dumps                                                                      |
-| `.deploy-state`                      | Last update revision, branch, backup, and image snapshots                                    |
+| `.deploy-state`                      | Private JSON observed-release record with revision, enrollment fingerprint, effective Compose fingerprint, service image IDs and Compose hashes, operation ID and verification time                                    |
 | `BACKUP_DIR`                         | Backup lookup/output directory; default root `backups/`                                      |
 | `BACKUP_RETENTION`                   | Retention default for backup and pre-update/pre-restore dumps                                |
-| `STATE_FILE`                         | Legacy release-record path; managed commands require the checkout's `.deploy-state`                                                                 |
+| `STATE_FILE`                         | Release-record path. Managed commands require the checkout's `.deploy-state`.                                                                 |
 | `ENV_FILE`                           | Override parsing/validation/bootstrap and Compose environment file; default root `.env`      |
 | `MORSEWELL_COMPOSE_FILES`            | Colon-separated Compose base + override files; relative paths resolve from the checkout root |
 | `docker-compose.override.yaml`       | Conventional deployment override loaded automatically beside the base file                   |
@@ -77,10 +81,10 @@ Configure the deployment host's cron PATH so Bash, Docker, gzip, and HTTP probe 
 
 ```cron
 15 3 * * * MORSEWELL_EXPECT_ENV=production /opt/morsewell/scripts/backup.sh >> /var/log/morsewell-backup.log 2>&1
-*/5 * * * * /opt/morsewell/scripts/status.sh --skip-disk >> /var/log/morsewell-status.log 2>&1
+*/5 * * * * MORSEWELL_EXPECT_ENV=production /opt/morsewell/scripts/status.sh --skip-disk >> /var/log/morsewell-status.log 2>&1
 ```
 
-A status job supplies an exit code and log, not a notification service; connect failures to your monitoring. Keep backup storage off the host, rotate cron logs separately, and [rehearse restoration](../DEPLOYMENT.md#backups-and-recovery).
+A status job supplies an exit code and log for your monitoring. Keep backup storage off the host, rotate cron logs separately, and [rehearse restoration](../DEPLOYMENT.md#backups-and-recovery).
 
 ## Troubleshooting
 

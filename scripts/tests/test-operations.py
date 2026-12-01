@@ -444,10 +444,91 @@ services:
         self.assertEqual(len(list((self.root/"backups").glob("*.sql.gz"))), 1)
         self.assertEqual(len(list((self.root/"backups/globals").glob("*.sql.gz"))), 1)
 
+    def publish_fixture_release(self):
+        result = self.run_script("update.sh", "--ref", "next", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return self.root/".morsewell-operations/current.json"
+
     def test_status_rejects_unknown_health(self):
+        self.publish_fixture_release()
         result = self.run_script("status.sh", "--skip-disk", HEALTH_FAIL="1")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("unknown", result.stdout+result.stderr)
+        self.assertIn("health: unknown", result.stderr)
+        self.assertIn("Observed release: " + "b"*40, result.stdout)
+        self.assertIn("operational readiness: not ready (health or environment checks failed)", result.stderr)
+
+    def test_status_requires_finalized_verified_release_with_healthy_services(self):
+        current = self.publish_fixture_release()
+        ready = self.run_script("status.sh", "--skip-disk")
+        self.assertEqual(ready.returncode, 0, ready.stdout+ready.stderr)
+        self.assertIn("operational readiness: ready", ready.stdout)
+        record = json.loads(current.read_bytes())
+        record["phase"] = "prepared"
+        current.write_text(json.dumps(record))
+        pending = self.run_script("status.sh", "--skip-disk")
+        self.assertEqual(pending.returncode, 1, pending.stdout+pending.stderr)
+        self.assertIn("health and environment checks passed", pending.stdout)
+        self.assertIn("stage prepared", pending.stdout)
+        self.assertIn("Observed release: " + "b"*40, pending.stdout)
+        self.assertIn("release finalization is pending; run scripts/recover.sh", pending.stderr)
+        self.assertIn("operational readiness: not ready", pending.stderr)
+        self.assertEqual(json.loads(current.read_bytes()), record)
+
+    def test_status_legacy_or_uninitialized_is_diagnostic_only(self):
+        enrolled = self.root/".morsewell-deployment.json"
+        for present, reason in [(True, "no managed journal"), (False, "no verified deployment enrollment")]:
+            with self.subTest(enrolled=present):
+                if not present:
+                    enrolled.unlink()
+                    (self.root/".deploy-state").write_text("revision=legacy\n")
+                result = self.run_script("status.sh", "--skip-disk")
+                self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
+                self.assertIn(reason, result.stdout+result.stderr)
+                self.assertIn("Running revision unknown", result.stdout+result.stderr)
+                self.assertIn("health and environment checks passed", result.stdout)
+                self.assertIn("operational readiness: not ready", result.stderr)
+
+    def test_recover_without_journal_is_noop(self):
+        directory = self.root/".morsewell-operations"
+        for directory_exists in (False, True):
+            with self.subTest(directory_exists=directory_exists):
+                if directory_exists:
+                    directory.mkdir(mode=0o700)
+                result = self.run_script("recover.sh")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("no pending release recovery", result.stdout)
+                self.assertEqual(directory.exists(), directory_exists)
+                self.assertFalse((directory/"current.json").exists())
+                self.assertFalse((self.root/".deploy-state").exists())
+        self.assertFalse(any("up" in event["args"] or "exec" in event["args"] for event in self.events("docker")))
+        self.assertFalse(any(event["args"][0] == "checkout" for event in self.events("git")))
+
+    def test_recover_refuses_invalid_or_unsafe_journal(self):
+        directory = self.root/".morsewell-operations"
+        directory.mkdir(mode=0o700)
+        current = directory/"current.json"
+        cases = [
+            ("{", 0o600, "invalid deployment journal JSON"),
+            ('{"version":2,"phase":"complete"}', 0o600, "unsupported deployment journal version or stage"),
+            ('{"version":1,"phase":"complete"}', 0o600, "invalid deployment journal identity"),
+            ("{}", 0o644, "unsafe deployment journal path or permissions"),
+        ]
+        for contents, mode, reason in cases:
+            with self.subTest(reason=reason):
+                current.write_text(contents)
+                current.chmod(mode)
+                result = self.run_script("recover.sh")
+                self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(current.read_text(), contents)
+        current.unlink()
+        current.symlink_to(directory/"missing")
+        result = self.run_script("recover.sh")
+        self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
+        self.assertIn("unsafe deployment journal path or permissions", result.stderr)
+        self.assertTrue(current.is_symlink())
+        self.assertFalse(any("up" in event["args"] or "exec" in event["args"] for event in self.events("docker")))
+        self.assertFalse(any(event["args"][0] == "checkout" for event in self.events("git")))
 
     def test_healthy_historical_restarts_are_accepted(self):
         result = self.shell('wait_service_healthy db 08')

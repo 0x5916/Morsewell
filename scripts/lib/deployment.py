@@ -275,7 +275,8 @@ def main():
     split = args.index("--")
     files = tuple(local_path(value, root) for value in args[:split])
     env_file, backup, state = (local_path(value, root) for value in (env_file, backup, state))
-    record = lifecycle.read(root)
+    # Enrollment-only checks can diagnose identity separately from journal status.
+    record = lifecycle.read(root) if action not in ("verify", "status") else None
     saved = (lifecycle.saved_config(root, record)
              if operation == "recover" and lifecycle.pending(record) and action in ("enter", "check", "fields", "reconcile") else None)
     data, docker, storage, config, compose = identity(root, env_file, backup, state, shm, files, saved)
