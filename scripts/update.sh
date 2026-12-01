@@ -3,12 +3,11 @@
 #
 # Sequence: snapshot the running images and the current commit, take a database
 # backup, move to the target revision, rebuild, and verify that every service
-# answers. If verification fails the operator gets exact rollback commands, and
-# with --auto-rollback the previous images are restored automatically.
+# answers. Optional in-process rollback retains deployment identity and locks.
 #
 # Note: the backend runs GORM AutoMigrate at startup (backend/internal/databases/db.go)
 # and those migrations are forward-only, so rolling the images back does not undo
-# schema changes. The pre-update backup is the reliable way back.
+# schema changes. Keep the pre-update backup for an approved recovery.
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
@@ -35,6 +34,7 @@ usage() {
     "--keep N              retention for the pre-update backup (default ${KEEP})"
 }
 
+operation_args=("$@")
 while (( $# )); do
   case "$1" in
     --ref)
@@ -67,6 +67,7 @@ done
 
 TIMEOUT="$(parse_nonnegative_integer "${TIMEOUT}" '--timeout')"
 KEEP="$(parse_nonnegative_integer "${KEEP}" '--keep')"
+begin_operation update "${operation_args[@]+"${operation_args[@]}"}"
 require_docker
 require_compose_file
 require_git_checkout
@@ -131,61 +132,49 @@ verify_restored_images() {
   done
 }
 
-snapshot_rollback_lines() {
-  local pair
-  for pair in "${SNAPSHOTS[@]}"; do
-    printf '  %s\n' "$(_quote_cmd docker tag "${pair##*|}" "${pair%%|*}")"
-  done
-}
-
-print_rollback_help() {
-  printf '\n' >&2
-  warn "the update did not come up cleanly"
-  {
-    printf 'Roll back with:\n\n'
-    printf '  %s\n' "$(_quote_cmd git -C "${ROOT_DIR}" checkout --detach "${PREV_REF}")"
-    if (( ${#SNAPSHOTS[@]} )); then
-      snapshot_rollback_lines
-    else
-      printf '  # no image snapshots were taken (no local images before the rebuild)\n'
-    fi
-    printf '  %s\n\n' "$(_quote_cmd docker compose --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" up -d --no-build)"
-    if [[ -n ${PREV_BACKUP} ]]; then
-      printf 'If the application is broken rather than the images, restore the pre-update dump:\n\n'
-      printf '  %s\n\n' "$(_quote_cmd env "ENV_FILE=${ENV_FILE}" "${SCRIPTS_DIR}/restore.sh" --file "${PREV_BACKUP}")"
-    fi
-    printf 'AutoMigrate runs at backend startup and is forward-only, so an image rollback does\n'
-    printf 'not undo schema changes. Re-run with --auto-rollback to do the image part for you.\n\n'
-    printf 'The rollback leaves the checkout on a detached HEAD, so before your next update\n'
-    printf 'return to a branch (and fix whatever the failure was, e.g. .env):\n\n'
-    printf '  %s\n' "$(_quote_cmd git -C "${ROOT_DIR}" checkout "$(resume_branch)")"
-  } >&2
-}
-
-# Resume this update's branch, or the last recorded branch after a detached rollback.
-resume_branch() {
-  local branch
-  if [[ -n ${PREV_BRANCH} && ${PREV_BRANCH} != HEAD ]]; then
-    printf '%s' "${PREV_BRANCH}"
-    return 0
-  fi
-  branch="$(state_get PREV_BRANCH || true)"
-  if [[ -z ${branch} || ${branch} == HEAD ]]; then
-    printf 'main'
+restore_checkout() {
+  if [[ ${PREV_BRANCH} == HEAD ]]; then
+    git_in_root checkout --no-overwrite-ignore --detach "${PREV_REF}" || return 1
   else
-    printf '%s' "${branch}"
+    [[ $(git_in_root rev-parse --verify "refs/heads/${PREV_BRANCH}") == "${PREV_REF}" ]] || return 1
+    git_in_root checkout --no-overwrite-ignore "${PREV_BRANCH}" || return 1
   fi
+  [[ $(git_in_root rev-parse HEAD) == "${PREV_REF}" ]]
+}
+
+restore_failed_preflight() {
+  local status="$1"
+  trap - EXIT
+  if ! restore_checkout; then
+    die "could not recover the original checkout at ${PREV_REF}; stop managed operations and inspect Git"
+  fi
+  warn "restored the original checkout at ${PREV_REF}; no services were replaced"
+  exit "${status}"
+}
+
+validate_target_checkout() {
+  trap 'restore_failed_preflight "$?"' EXIT
+  git_in_root checkout --no-overwrite-ignore --detach "${TARGET_COMMIT}" ||
+    die "could not check out the verified target commit"
+  [[ $(git_in_root rev-parse HEAD) == "${TARGET_COMMIT}" ]] || die "unexpected target checkout SHA"
+  require_compose_file
+  compose_config_validate ||
+    die "the effective Compose configuration is invalid; no running services were stopped or replaced"
+  operation_identity check update
+  assert_published_ports_available ||
+    die "the effective Compose configuration has a published-port conflict; no running services were stopped or replaced"
+  trap - EXIT
 }
 
 fail_update() {
-  print_rollback_help
+  warn "update failed; previous revision: ${PREV_REF}; backup: ${PREV_BACKUP:-none}"
+  warn "manual recovery requires a separately approved procedure using the enrolled target and exclusive access"
 
   if (( AUTO_ROLLBACK )) && [[ ${DRY_RUN} == 0 ]]; then
     printf '\n' >&2
     warn "--auto-rollback: restoring the previous release"
-    if ! ( cd -- "${ROOT_DIR}" && git checkout --detach "${PREV_REF}" ); then
-      die "could not check out ${PREV_REF}; roll back manually using the commands above"
-    fi
+    restore_checkout || die "could not restore the original checkout; stop managed operations and inspect Git"
+    operation_identity check update
     local pair
     for pair in "${SNAPSHOTS[@]}"; do
       docker tag "${pair##*|}" "${pair%%|*}" ||
@@ -193,9 +182,9 @@ fail_update() {
     done
     if compose up -d --no-build && verify_restored_images && verify_services; then
       ok "the previous images are running and healthy; the database may still carry newer migrations"
-      info "review 'docker compose logs --tail=100 backend' and consider scripts/restore.sh"
+      info "review the enrolled backend logs and database migration state before approving any recovery"
     else
-      warn "the automatic rollback did not complete; use the commands above"
+      warn "the automatic rollback did not complete; preserve the backup and inspect the enrolled stack"
     fi
   fi
 
@@ -205,7 +194,8 @@ fail_update() {
 # --- 1. record the current state and check the preconditions ---------------
 
 if [[ ${DRY_RUN} == 0 ]]; then
-  if [[ -n "$( cd -- "${ROOT_DIR}" && git status --porcelain --untracked-files=no )" ]]; then
+  tracked_changes="$(git_in_root status --porcelain --untracked-files=no)" || die "cannot inspect the Git working tree"
+  if [[ -n ${tracked_changes} ]]; then
     die "there are uncommitted changes in ${ROOT_DIR}; commit or stash them first (git -C ${ROOT_DIR} status)"
   fi
 fi
@@ -216,48 +206,58 @@ stamp="$(now_utc)"
 
 info "current revision: ${PREV_REF:0:12} (${PREV_BRANCH})"
 
-# Resolve where we are going before doing any work: a run that cannot move to a
-# revision should not snapshot images and take a database backup first. UPSTREAM
-# is reused by step 3.
-UPSTREAM=''
-TARGET_COMMIT=''
+# Fetch once and resolve the target before any checkout or release preparation.
 TARGET_BRANCH=''
+TARGET_BRANCH_OLD=''
 NEW_TRACKING_BRANCH=0
+git_step "fetching requested revision" fetch --all --tags --prune
 if [[ -z ${REF} ]]; then
-  # A detached HEAD has no upstream, so `git pull` cannot work. That is the state
-  # a rollback leaves behind, so name the branch to return to rather than
-  # reporting a bare missing-upstream error.
-  if [[ ${PREV_BRANCH} == HEAD ]]; then
-    die "the checkout is in a detached HEAD state (a rollback leaves it that way), which has no upstream to pull. Return to a branch first: git -C ${ROOT_DIR} checkout $(resume_branch)"
-  fi
-  UPSTREAM="$( cd -- "${ROOT_DIR}" && git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true )"
-  if [[ -z ${UPSTREAM} ]]; then
+  [[ ${PREV_BRANCH} != HEAD ]] || die "detached HEAD has no upstream; pass an explicit compatible --ref"
+  TARGET_BRANCH="${PREV_BRANCH}"
+  target_spec="$(git_in_root rev-parse --symbolic-full-name '@{u}' 2>/dev/null)" ||
     die "'${PREV_BRANCH}' has no upstream branch; pass a revision explicitly with --ref"
-  fi
 else
-  git_step "fetching requested revision" fetch --all --tags --prune
   target_spec="${REF}"
   if git_in_root show-ref --verify --quiet "refs/heads/${REF}"; then
     TARGET_BRANCH="${REF}"
-    target_spec="$(git_in_root rev-parse --abbrev-ref --symbolic-full-name "${REF}@{u}" 2>/dev/null || true)"
-    if [[ -z ${target_spec} ]]; then
+    if ! target_spec="$(git_in_root rev-parse --symbolic-full-name "${REF}@{u}" 2>/dev/null)"; then
       target_spec="refs/heads/${REF}"
       if git_in_root show-ref --verify --quiet "refs/remotes/origin/${REF}"; then
-        target_spec="origin/${REF}"
+        target_spec="refs/remotes/origin/${REF}"
       fi
     fi
-  elif git_in_root check-ref-format --branch "${REF}" >/dev/null 2>&1 &&
+  elif git_in_root check-ref-format "refs/heads/${REF}" >/dev/null 2>&1 &&
       git_in_root show-ref --verify --quiet "refs/remotes/origin/${REF}"; then
     TARGET_BRANCH="${REF}"
     NEW_TRACKING_BRANCH=1
-    target_spec="origin/${REF}"
+    target_spec="refs/remotes/origin/${REF}"
   fi
-  TARGET_COMMIT="$(git_in_root rev-parse --verify --end-of-options "${target_spec}^{commit}" 2>/dev/null)" ||
-    die "'${REF}' does not resolve to a commit"
-  if [[ -n ${TARGET_BRANCH} && ${NEW_TRACKING_BRANCH} == 0 ]]; then
-    git_in_root merge-base --is-ancestor "refs/heads/${TARGET_BRANCH}" "${TARGET_COMMIT}" ||
-      die "'${TARGET_BRANCH}' cannot fast-forward to '${target_spec}'; resolve its history before updating"
-  fi
+fi
+TARGET_COMMIT="$(git_in_root rev-parse --verify --end-of-options "${target_spec}^{commit}" 2>/dev/null)" ||
+  die "requested revision does not resolve to a commit"
+
+if [[ -n ${TARGET_BRANCH} && ${NEW_TRACKING_BRANCH} == 0 ]]; then
+  TARGET_BRANCH_OLD="$(git_in_root rev-parse --verify "refs/heads/${TARGET_BRANCH}")"
+  git_in_root merge-base --is-ancestor "${TARGET_BRANCH_OLD}" "${TARGET_COMMIT}" ||
+    die "'${TARGET_BRANCH}' cannot fast-forward to the resolved commit"
+  branch_worktree="$(git_in_root for-each-ref --format='%(worktreepath)' "refs/heads/${TARGET_BRANCH}")"
+  [[ -z ${branch_worktree} || ${branch_worktree} == "${ROOT_DIR}" ]] ||
+    die "target branch is checked out in another worktree"
+fi
+
+# Keep all executable operational inputs byte-identical to the known working
+# checkout across the update and rollback. Adopt changes to them through Git
+# separately, while operations are paused. Compose itself is validated below.
+git_in_root diff --quiet --no-ext-diff "${PREV_REF}" "${TARGET_COMMIT}" -- \
+  scripts db Makefile .gitattributes docker-compose.override.yaml \
+  ':(exclude)scripts/tests' ':(exclude)scripts/README.md' ':(exclude)db/README.md' ||
+  die "target changes managed operational files; adopt compatible scripts separately before updating"
+
+if [[ ${DRY_RUN} == 0 ]]; then
+  validate_target_checkout
+  restore_checkout || die "could not recover the original checkout at ${PREV_REF}; stop managed operations and inspect Git"
+else
+  dry_pipe "would validate Compose, deployment identity and ports at ${TARGET_COMMIT} before replacing services"
 fi
 
 # Snapshot the images that are about to be replaced so a rollback has something
@@ -299,43 +299,10 @@ else
   ok "pre-update backup: ${PREV_BACKUP}"
 fi
 
-# --- 3. move to the target revision ----------------------------------------
-
-if [[ -n ${REF} ]]; then
-  if (( NEW_TRACKING_BRANCH )); then
-    git_step "checking out ${REF}" checkout --track -b "${TARGET_BRANCH}" "origin/${TARGET_BRANCH}"
-  elif [[ -n ${TARGET_BRANCH} ]]; then
-    git_step "checking out ${REF}" checkout "${TARGET_BRANCH}"
-    git_step "fast-forwarding ${REF}" merge --ff-only "${TARGET_COMMIT}"
-  else
-    git_step "checking out ${REF}" checkout --detach "${TARGET_COMMIT}"
-  fi
-else
-  git_step "pulling ${UPSTREAM} (fast-forward only)" pull --ff-only
-fi
-
-if [[ ${DRY_RUN} == 1 ]]; then
-  new_ref="${PREV_REF}"
-else
-  new_ref="$( cd -- "${ROOT_DIR}" && git rev-parse HEAD )"
-fi
-
-if [[ ${new_ref} == "${PREV_REF}" ]]; then
-  log "already at ${new_ref:0:12}; rebuilding in case dependencies or build args changed"
-else
-  ok "moving ${PREV_REF:0:12} -> ${new_ref:0:12}"
-fi
-
-# --- 3b. validate the target configuration before replacing services -------
-
-# Checkout has not touched running services. Validate the effective Compose
-# configuration (base file plus deployment-specific overrides) and predict
-# host-port conflicts before build/up can disrupt a healthy deployment.
-if ! compose_config_validate; then
-  die "the effective Compose configuration is invalid; no running services were stopped or replaced"
-fi
-if ! assert_published_ports_available; then
-  die "the effective Compose configuration has a published-port conflict; no running services were stopped or replaced"
+# Revalidate after backup/snapshot against the same resolved commit.
+new_ref="${TARGET_COMMIT}"
+if [[ ${DRY_RUN} == 0 ]]; then
+  validate_target_checkout
 fi
 
 # --- 4. rebuild -------------------------------------------------------------
@@ -349,10 +316,23 @@ fi
 
 if [[ ${DRY_RUN} == 1 ]]; then
   dry_pipe "wait for db/backend/frontend/pgadmin, then probe /v1/health"
+  exit 0
 else
   info "verifying the stack (timeout ${TIMEOUT}s per service)"
   if ! verify_services; then
     fail_update
+  fi
+fi
+
+# Move a branch only after preflight and service verification. Use the saved
+# ref value so an unrelated Git writer cannot silently change our base.
+if [[ ${DRY_RUN} == 0 && -n ${TARGET_BRANCH} ]]; then
+  git_in_root update-ref "refs/heads/${TARGET_BRANCH}" "${TARGET_COMMIT}" "${TARGET_BRANCH_OLD}" ||
+    die "target is running but its branch changed or could not be updated; inspect the detached checkout"
+  git_in_root checkout --no-overwrite-ignore "${TARGET_BRANCH}" ||
+    die "target is running but could not reattach its branch; inspect the detached checkout"
+  if (( NEW_TRACKING_BRANCH )); then
+    git_in_root branch --set-upstream-to="origin/${TARGET_BRANCH}" "${TARGET_BRANCH}"
   fi
 fi
 
@@ -378,10 +358,9 @@ ok "update complete: ${PREV_REF:0:12} -> ${new_ref:0:12}"
 printf '\n'
 printf '  Revision    %s\n' "${new_ref}"
 printf '  Backup      %s\n' "${PREV_BACKUP:-none (--no-backup)}"
-printf '  Rollback    %s\n' "$(_quote_cmd git -C "${ROOT_DIR}" checkout --detach "${PREV_REF}")"
+printf '  Previous revision    %s\n' "${PREV_REF}"
 if (( ${#SNAPSHOTS[@]} )); then
-  printf '\nImage snapshots kept for rollback (review them with "docker images | grep pre-"):\n'
-  snapshot_rollback_lines
+  printf '  Retained image snapshots    %s\n' "${joined}"
 fi
 printf '\n'
 printf 'Check the result with: make status\n'

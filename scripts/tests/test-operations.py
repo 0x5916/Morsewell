@@ -41,7 +41,17 @@ STUB = r'''
 from pathlib import Path
 import json, os, sys, time
 name, args = Path(sys.argv[0]).name, sys.argv[1:]
-root = Path(os.environ["FIXTURE_ROOT"])
+root = Path(os.path.abspath(sys.argv[0])).parent.parent
+fixture_env = Path(os.environ.get("HOME", "/"))/"fixture-env"
+if name == "docker" and fixture_env.exists():
+    for key, value in json.loads(fixture_env.read_text()).items():
+        if key in ["DOCKER_PS", "COMPOSE_CONFIG", "COMPOSE_CONFIG_FAIL",
+                   "COMPOSE_IMAGES", "COMPOSE_ENV", "COMPOSE_PS_IDS", "BUILD_FAIL",
+                   "DUMP_FAIL", "EMPTY_DUMP", "RESTORE_FAIL", "RESTORE_ZERO",
+                   "BLOCK_dump", "BLOCK_restore", "BLOCK_globals", "DAEMON_ID",
+                   "CURRENT_CONTEXT", "IDENTITY_LIST_FAIL", "IDENTITY_INSPECT_FAIL", "LIVE_ROOT",
+                   "CONTEXT_SOCKET", "LIVE_PROJECT", "LIVE_FILES", "LIVE_MOUNT", "LIVE_DB"]:
+            os.environ.setdefault(key, value)
 def event(kind, **extra):
     with (root/"events").open("a") as out:
         out.write(json.dumps(dict(kind=kind, args=args, **extra))+"\n")
@@ -77,17 +87,44 @@ elif name == "git":
     if args[0] == "rev-parse":
         if args[1:] == ["HEAD"]: print(current)
         elif "--abbrev-ref" in args: print("origin/main" if args[-1] != "HEAD" else "main")
+        elif "--symbolic-full-name" in args: print("refs/remotes/origin/main")
         elif "--git-dir" in args: print(".git")
         elif "--verify" in args:
             ref=args[-1].replace("^{commit}", "")
-            if ref not in ["main", "origin/main", "next", "a"*40, "b"*40]: sys.exit(1)
-            print("b"*40 if ref in ["origin/main", "next", "b"*40] else current)
+            branch = root/"branch-head"
+            if ref == "refs/heads/main": print(branch.read_text() if branch.exists() else "a"*40)
+            elif ref in ["origin/main", "refs/remotes/origin/main", "next", "b"*40]: print("b"*40)
+            elif ref in ["main", "a"*40]: print("a"*40)
+            else: sys.exit(1)
         else: print(current[:12])
     elif args[0] == "show-ref": sys.exit(0 if args[-1] in ["refs/heads/main", "refs/remotes/origin/main"] else 1)
-    elif args[0] in ["merge", "pull"]: head.write_text("b"*40)
-    elif args[0] == "checkout" and len(args[-1]) == 40: head.write_text(args[-1])
+    elif args[0] == "update-ref": (root/"branch-head").write_text(args[2])
+    elif args[0] == "checkout":
+        branch = root/"branch-head"
+        head.write_text(args[-1] if len(args[-1]) == 40 else branch.read_text() if branch.exists() else "a"*40)
 elif name == "docker":
+    if args[:1] == ["--host"]: args=args[2:]
     event("docker")
+    if args[:2] == ["context", "inspect"]:
+        print(json.dumps([{"Name":"default","Endpoints":{"docker":{"Host":os.environ.get("CONTEXT_SOCKET", "unix:///fixture.sock")}}}]))
+        sys.exit(0)
+    if args[:2] == ["context", "show"]:
+        print(os.environ.get("CURRENT_CONTEXT", "default")); sys.exit(0)
+    if args[:1] == ["info"] and "--format" in args:
+        print(json.dumps(os.environ.get("DAEMON_ID", str(root)))); sys.exit(0)
+    if args[:1] == ["ps"] and "--filter" in args:
+        if os.environ.get("IDENTITY_LIST_FAIL"): sys.exit(8)
+        print("fixture-db"); sys.exit(0)
+    if args == ["inspect", "fixture-db"]:
+        if os.environ.get("IDENTITY_INSPECT_FAIL"): sys.exit(8)
+        layout=json.loads((root/".morsewell-deployment.json").read_text())
+        print(json.dumps([{"Id":"fixture-db","Config":{"Labels":{
+            "com.docker.compose.service":"db","com.docker.compose.project":os.environ.get("LIVE_PROJECT", "fixture"),
+            "com.docker.compose.project.working_dir":os.environ.get("LIVE_ROOT", str(root)),
+            "com.docker.compose.project.config_files":os.environ.get("LIVE_FILES", ",".join(layout["compose_files"]))},
+            "Env":["POSTGRES_USER=fixture","POSTGRES_DB="+os.environ.get("LIVE_DB", "fixture"),"PGDATA=/var/lib/postgresql/18/docker"]},
+            "Mounts":[{"Source":os.environ.get("LIVE_MOUNT", str(root/"data")),"Type":"bind","Destination":"/var/lib/postgresql"}]}]))
+        sys.exit(0)
     if args[:1] == ["ps"]:
         sys.stdout.write(os.environ.get("DOCKER_PS", ""))
         sys.exit(0)
@@ -107,12 +144,22 @@ elif name == "docker":
         if os.environ.get("TAG_FAIL") and ":pre-" in args[1]: sys.exit(4)
     elif args[:1] == ["compose"]:
         cmd=args[1:]
-        while cmd and cmd[0] in ["-f", "--env-file"]: cmd=cmd[2:]
+        while cmd and cmd[0] in ["-f", "--env-file", "--project-name", "--project-directory"]: cmd=cmd[2:]
         if cmd[:1] == ["config"]:
             if os.environ.get("COMPOSE_CONFIG_FAIL"): sys.exit(6)
             if "--quiet" in cmd:
                 pass
             elif "--environment" in cmd: print(os.environ.get("COMPOSE_ENV", ""))
+            elif "--format" in cmd:
+                print(json.dumps({
+                    "name":"fixture","services":{
+                        "db":{"environment":{"POSTGRES_DB":"fixture","POSTGRES_USER":"fixture",
+                                             "PGDATA":"/var/lib/postgresql/18/docker"},
+                              "volumes":[{"target":"/var/lib/postgresql","type":"bind","source":str(root/"data")}]},
+                        "backend":{"environment":{"DB_HOST":"db","DB_PORT":"5432","DB_NAME":"fixture",
+                                                  "DB_USER":"fixture","CORS_ORIGINS":"https://test.example.test"}},
+                        "frontend":{"build":{"args":{"PRERENDER_ORIGIN":"https://test.example.test",
+                            "PUBLIC_API_BASE":"https://api.example.test/v1","PUBLIC_TEST_ENVIRONMENT":"true"}}}}}))
             elif "--images" in cmd:
                 images=json.loads(os.environ.get("COMPOSE_IMAGES", '{"backend":"fixture-backend:latest","db":"postgres:18"}'))
                 selected=[arg for arg in cmd[1:] if not arg.startswith("--")]
@@ -149,10 +196,10 @@ class Operations(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="morsewell-operations-")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        for directory in ["bin", "backups", "tmp", "scripts/lib", "cgroup"]:
+        self.root = Path(self.temp.name).resolve()
+        for directory in ["bin", "backups", "tmp", "scripts/lib", "cgroup", "data"]:
             (self.root/directory).mkdir(parents=True)
-        for source in [*(REPO/"scripts").rglob("*.sh"), *(REPO/"scripts/lib").glob("*.awk"), *(REPO/"db").glob("*.sh")]:
+        for source in [*(REPO/"scripts").rglob("*.sh"), *(REPO/"scripts/lib").glob("*.awk"), *(REPO/"scripts/lib").glob("deployment.py"), *(REPO/"db").glob("*.sh")]:
             target = self.root/source.relative_to(REPO)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
@@ -162,30 +209,62 @@ class Operations(unittest.TestCase):
                                  "", common.read_text(), count=1, flags=re.S)
             self.assertEqual(count, 1)
             common.write_text(text)
+        lock_dir = self.root/"locks"
+        lock_dir.mkdir(mode=0o700)
+        helper = self.root/"scripts/lib/deployment.py"
+        text = helper.read_text().replace('Path("/run/morsewell-locks")', f"Path({str(lock_dir)!r})")
+        if sys.platform != "linux":
+            text = text.replace('sys.platform == "linux" and ', "")
+        helper.write_text(text)
         # Operation fixtures inject validation; test the real Bash4 validator separately.
         validator = self.root/"scripts/check-env.sh"
         validator.write_text('#!/usr/bin/env bash\nexit "$VALIDATION_FAIL"\n')
         validator.chmod(0o755)
         (self.root/"docker-compose.yaml").write_text("# synthetic stack\n")
         (self.root/".env").write_text("POSTGRES_DB=fixture\nPGADMIN_PORT=5051 # UI\n")
+        (self.root/".env").chmod(0o600)
+        self.manifest = {
+            "version": 1, "environment": "test", "repository": str(self.root),
+            "deployment_root": str(self.root), "env_file": str(self.root/".env"),
+            "backup_dir": str(self.root/"backups"), "docker_context": "default",
+            "docker_endpoint": "unix:///fixture.sock", "docker_id": str(self.root),
+            "project": "fixture", "database": {"name": "fixture", "role": "fixture",
+                "data_path": str(self.root/"data"), "pgdata": "/var/lib/postgresql/18/docker"},
+            "ports": [], "site_origin": "https://test.example.test", "api_base": "https://api.example.test/v1",
+        }
+        self.enroll()
         stub = self.root/"bin/stub"
         stub.write_text("#!"+sys.executable+"\n"+STUB)
         stub.chmod(0o755)
         for name in ["bash", "docker", "git", "curl", "wget", "find", "stat", "date", "sleep", "gzip", "nproc"]:
             (self.root/"bin"/name).symlink_to("stub")
+        (self.root/"bin/python3").symlink_to(sys.executable)
         self.env = dict(PATH=str(self.root/"bin")+":"+os.defpath, LC_ALL="C",
                         FIXTURE_ROOT=str(self.root), TEST_BASH=BASH, TMPDIR=str(self.root/"tmp"),
                         ENV_FILE=str(self.root/".env"), BACKUP_DIR=str(self.root/"backups"),
-                        VALIDATION_FAIL="0")
+                        VALIDATION_FAIL="0", MORSEWELL_EXPECT_ENV="test")
+
+    def enroll(self):
+        files = [self.root/"docker-compose.yaml", self.root/"docker-compose.override.yaml"]
+        self.manifest["compose_files"] = [str(path) for path in files if path.exists()]
+        path = self.root/".morsewell-deployment.json"
+        path.write_text(json.dumps(self.manifest))
+        path.chmod(0o600)
+
+    def invocation_env(self, inputs):
+        home = Path(tempfile.mkdtemp(dir=self.root))
+        (home/"fixture-env").write_text(json.dumps(inputs))
+        compose_controls = {"COMPOSE_CONFIG", "COMPOSE_CONFIG_FAIL", "COMPOSE_IMAGES", "COMPOSE_ENV", "COMPOSE_PS_IDS"}
+        return self.env | {key: value for key, value in inputs.items() if key not in compose_controls} | {"HOME": str(home)}
 
     def run_script(self, name, *args, **env):
         return subprocess.run([BASH, str(self.root/"scripts"/name), *map(str, args)],
-                              cwd=self.root, env=self.env|env, text=True, capture_output=True, timeout=12)
+                              cwd=self.root, env=self.invocation_env(env), text=True, capture_output=True, timeout=12)
 
     def shell(self, command, **env):
         return subprocess.run([BASH, "-c", 'set -euo pipefail; source "$1"; '+command,
                                "fixture", str(self.root/"scripts/lib/common.sh")],
-                              cwd=self.root, env=self.env|env, text=True, capture_output=True, timeout=12)
+                              cwd=self.root, env=self.invocation_env(env), text=True, capture_output=True, timeout=12)
 
     @staticmethod
     def port_config():
@@ -227,7 +306,7 @@ services:
 
     def background(self, script, args, **env):
         proc = subprocess.Popen([BASH, str(self.root/"scripts"/script), *map(str, args)],
-                                cwd=self.root, env=self.env|env, text=True,
+                                cwd=self.root, env=self.invocation_env(env), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         def cleanup():
             try: os.killpg(proc.pid, signal.SIGKILL)
@@ -331,12 +410,14 @@ services:
                 self.assertEqual(len(pins), index+1)
                 self.assertTrue(all(Path(str(pin).removesuffix(".restore-pin")).exists() for pin in pins))
 
-    def test_unrelated_pruning_preserves_active_recovery(self):
+    def test_backup_cannot_prune_active_restore_recovery(self):
         proc = self.background("restore.sh", [self.dump(), "--keep", "1", "--yes"], BLOCK_restore="1")
         self.ready("restore")
         pin = next((self.root/"backups").glob("*.restore-pin"))
         result = self.run_script("backup.sh", "--keep", "1", STAMP="20261006T000001Z")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("operation holds the lock", result.stderr)
+        self.assertEqual(len(self.events("data-dump")), 1)
         self.assertTrue(Path(str(pin).removesuffix(".restore-pin")).exists())
         (self.root/"release-restore").touch()
         _, stderr = proc.communicate(timeout=10)
@@ -441,6 +522,7 @@ services:
     def test_rollback_uses_override_and_derived_probe_ports(self):
         override = self.root/"docker-compose.override.yaml"
         override.write_text("services: {}\n")
+        self.enroll()
         result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--auto-rollback",
                                  "--yes", BUILD_FAIL="1", COMPOSE_CONFIG=self.port_config())
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -451,6 +533,84 @@ services:
         probe_args = [row["args"] for row in self.events("curl")]
         self.assertTrue(any("http://127.0.0.1:8180/v1/health" in args for args in probe_args), probe_args)
         self.assertTrue(any("http://127.0.0.1:3100/" in args for args in probe_args), probe_args)
+
+    def test_identity_mismatch_aborts_before_mutation(self):
+        cases = [
+            ({"DOCKER_HOST": "tcp://elsewhere:2375"}, "unset inherited Docker"),
+            ({"COMPOSE_PROJECT_NAME": "other"}, "unset inherited Docker"),
+            ({"MORSEWELL_EXPECT_ENV": "production"}, "explicitly match the enrolled environment"),
+            ({"MORSEWELL_EXPECT_ENV": ""}, "explicitly match the enrolled environment"),
+            ({"DOCKER_CONTEXT": "another"}, "unset inherited Docker"),
+            ({"CURRENT_CONTEXT": "another"}, "selected Docker context"),
+            ({"CONTEXT_SOCKET": "unix:///other.sock"}, "Docker context endpoint"),
+            ({"DAEMON_ID": "other-daemon"}, "Docker daemon identity"),
+            ({"LIVE_PROJECT": "foreign"}, "container project label"),
+            ({"LIVE_ROOT": "/other/checkout"}, "container working-directory label"),
+            ({"LIVE_FILES": "/other/compose.yaml"}, "container config-file label"),
+            ({"LIVE_MOUNT": "/other/data"}, "running database storage"),
+            ({"LIVE_DB": "different-db"}, "running database identity"),
+            ({"IDENTITY_LIST_FAIL": "1"}, "cannot enumerate deployed containers"),
+            ({"IDENTITY_INSPECT_FAIL": "1"}, "cannot inspect the enrolled containers"),
+            ({"_MORSEWELL_OPERATION_ENTERED": "1", "_MORSEWELL_LOCK_FDS": "bad"},
+             "invalid inherited operation lock descriptor"),
+        ]
+        for inputs, diagnostic in cases:
+            with self.subTest(inputs=inputs):
+                self.assert_backup_refused(self.run_script("backup.sh", **inputs), diagnostic)
+        result = self.run_script("backup.sh", "--no-globals")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.events("data-dump")), 1)
+
+    def assert_backup_refused(self, result, diagnostic):
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn(diagnostic, result.stderr)
+        self.assertFalse(self.events("data-dump"))
+        self.assertEqual(list((self.root/"backups").iterdir()), [])
+        self.assertFalse(any("exec" in row["args"] or "up" in row["args"] for row in self.events("docker")))
+
+    def test_env_and_configuration_paths_are_enrolled(self):
+        self.assert_backup_refused(self.run_script("backup.sh", "--dir", self.root/"tmp"),
+                                   "backup directory does not match enrollment")
+        self.assert_backup_refused(self.run_script("backup.sh", ENV_FILE=str(self.root/"missing.env")),
+                                   "environment file does not match enrollment")
+        (self.root/"docker-compose.override.yaml").touch()
+        self.assert_backup_refused(self.run_script("backup.sh"), "effective Compose file list does not match enrollment")
+
+    def test_private_inputs_reject_bad_modes_and_symlinks(self):
+        for filename, label in [(".env", "environment file"), (".morsewell-deployment.json", "deployment enrollment")]:
+            path = self.root/filename
+            path.chmod(0o640)
+            self.assert_backup_refused(self.run_script("backup.sh"), f"{label} must be an operator-owned 0600")
+            path.chmod(0o600)
+            original = path.with_suffix(".original")
+            path.rename(original)
+            path.symlink_to(original)
+            diagnostic = "symlinked deployment path" if filename == ".env" else "deployment enrollment must"
+            self.assert_backup_refused(self.run_script("backup.sh"), diagnostic)
+            original.replace(path)
+
+    def test_verify_enrollment_and_backup_preview_are_read_only(self):
+        result = self.run_script("check-deployment.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("enrollment matches", result.stdout)
+        result = self.run_script("backup.sh", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("shared deployment operation locks", result.stdout)
+        self.assertNotIn(".backup.lock", result.stdout)
+        self.assertFalse(list((self.root/"locks").iterdir()))
+        self.assertFalse(list((self.root/"backups").iterdir()))
+        self.assertFalse(self.events("data-dump"))
+
+    def test_process_group_kill_releases_operation_lock(self):
+        proc = self.background("backup.sh", ["--no-globals"], BLOCK_dump="1")
+        self.ready("dump")
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate(timeout=3)
+        self.assertEqual(proc.returncode, -signal.SIGKILL)
+        self.assertFalse(list((self.root/"backups").glob("*.sql.gz")))
+        result = self.run_script("backup.sh", "--no-globals", "--print-path")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(Path(result.stdout.strip()).is_file())
 
     def test_numeric_options_reject_overflow(self):
         for value in ["9999999999", "-1", "1.5"]:

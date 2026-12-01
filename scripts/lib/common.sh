@@ -30,9 +30,9 @@ fi
 
 # --- paths ------------------------------------------------------------------
 
-COMMON_SH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPTS_DIR="$(cd -- "${COMMON_SH_DIR}/.." && pwd)"
-ROOT_DIR="$(cd -- "${SCRIPTS_DIR}/.." && pwd)"
+COMMON_SH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SCRIPTS_DIR="$(cd -- "${COMMON_SH_DIR}/.." && pwd -P)"
+ROOT_DIR="$(cd -- "${SCRIPTS_DIR}/.." && pwd -P)"
 
 ENV_FILE="${ENV_FILE:-${ROOT_DIR}/.env}"
 [[ ${ENV_FILE} == /* ]] || ENV_FILE="${PWD}/${ENV_FILE}"
@@ -219,7 +219,7 @@ require_compose_file() {
 }
 
 require_env_file() {
-  [[ -f ${ENV_FILE} ]] || die "missing ${ENV_FILE}; create it with: cp ${EXAMPLE_ENV_FILE} ${ENV_FILE}"
+  [[ -f ${ENV_FILE} ]] || die "missing ${ENV_FILE}; create it with: install -m 600 ${EXAMPLE_ENV_FILE} ${ENV_FILE}"
 }
 
 require_git_checkout() {
@@ -230,38 +230,85 @@ require_git_checkout() {
 
 # --- compose ----------------------------------------------------------------
 
-# Run docker compose against the root stack. The subshell `cd` keeps the
-# directory-derived project name stable no matter where the caller
-# was invoked from. Use the same environment file the scripts validate.
-compose() {
-  local shm tuning_help=''
-  # update --ref can check out a revision predating --shm while this function stays loaded.
+# Render validation and mutations with the same identity and environment.
+compose_shm() {
+  local tuning_help='' shm
   if [[ -f ${ROOT_DIR}/db/tune.sh ]]; then
     tuning_help="$(/bin/sh "${ROOT_DIR}/db/tune.sh" --help)" || return 1
   fi
   case ${tuning_help} in
-    *--shm*) shm="$(postgres_tune --shm)" || return 1 ;;
-    *) shm="$(env_get POSTGRES_SHM_SIZE || true)"; shm="${shm:-2gb}" ;;
+    *--shm*) postgres_tune --shm ;;
+    *) shm="$(env_get POSTGRES_SHM_SIZE || true)"; printf '%s' "${shm:-2gb}" ;;
   esac
-  local compose_args=(--env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}")
+}
+
+operation_identity() {
+  local action="$1" operation="$2" shm
+  shift 2
+  shm="$(compose_shm)" || die "cannot resolve PostgreSQL shared memory"
+  if [[ ${action} == enter ]]; then
+    exec python3 "${COMMON_SH_DIR}/deployment.py" enter "${operation}" "${DRY_RUN}" "${shm}" \
+      "${ROOT_DIR}" "${ENV_FILE}" "${BACKUP_DIR}" "${STATE_FILE}" "${COMPOSE_FILES[@]}" -- "$@"
+  fi
+  local identity
+  [[ ${action} == verify || ${DRY_RUN} == 1 || -n ${_MORSEWELL_LOCK_FDS:-} ]] || die "operation lock missing"
+  identity="$(python3 "${COMMON_SH_DIR}/deployment.py" "${action}" "${operation}" "${DRY_RUN}" "${shm}" \
+    "${ROOT_DIR}" "${ENV_FILE}" "${BACKUP_DIR}" "${STATE_FILE}" "${COMPOSE_FILES[@]}" --)" ||
+    die "deployment identity verification failed"
+  DEPLOY_PROJECT="${identity%%$'\n'*}"
+  DEPLOY_SOCKET="${identity#*$'\n'}"
+}
+
+begin_operation() {
+  require_cmd python3 docker
+  [[ ${BACKUP_DIR} == /* ]] || BACKUP_DIR="${ROOT_DIR}/${BACKUP_DIR}"
+  if [[ ${_MORSEWELL_OPERATION_ENTERED:-} != 1 ]]; then
+    operation_identity enter "$@"
+  fi
+  operation_identity check "$1"
+}
+
+docker() {
+  if [[ -n ${DEPLOY_SOCKET:-} ]]; then
+    command docker --host "${DEPLOY_SOCKET}" "$@"
+  else
+    command docker "$@"
+  fi
+}
+
+compose_read() {
+  local shm="$1"
+  shift
+  if [[ -n ${DEPLOY_PROJECT:-} ]]; then
+    local clean_env=(env -i "PATH=${PATH}" "HOME=${HOME:-}")
+    [[ -z ${shm} ]] || clean_env+=("POSTGRES_SHM_SIZE=${shm}")
+    [[ -z ${DOCKER_CONFIG:-} ]] || clean_env+=("DOCKER_CONFIG=${DOCKER_CONFIG}")
+    ( cd -- "${ROOT_DIR}" && "${clean_env[@]}" docker --host "${DEPLOY_SOCKET}" compose \
+      --project-name "${DEPLOY_PROJECT}" --project-directory "${ROOT_DIR}" \
+      --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" "$@" )
+  else
+    ( cd -- "${ROOT_DIR}" && POSTGRES_SHM_SIZE="${shm}" docker compose --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" "$@" )
+  fi
+}
+
+compose() {
+  local shm
+  shm="$(compose_shm)" || return 1
   if [[ ${DRY_RUN} == 1 ]]; then
-    printf '%s[dry-run]%s (cd %s && %s)\n' \
-      "${C_DIM}" "${C_RESET}" "$(_quote_cmd "${ROOT_DIR}")" \
-      "$(_quote_cmd env "POSTGRES_SHM_SIZE=${shm}" docker compose "${compose_args[@]}" "$@")" >&"${LOG_STREAM}"
+    dry_pipe "compose (project ${DEPLOY_PROJECT:-default}): $(_quote_cmd "$@")"
     return 0
   fi
-  ( cd -- "${ROOT_DIR}" && POSTGRES_SHM_SIZE="${shm}" docker compose "${compose_args[@]}" "$@" )
+  compose_read "${shm}" "$@"
 }
 
-# Read-only effective configuration. Unlike compose(), this always runs: it is
-# used for validation and must not be suppressed by --dry-run.
 compose_config_validate() {
-  ( cd -- "${ROOT_DIR}" && docker compose --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" config --quiet )
+  local shm
+  shm="$(compose_shm)" || return 1
+  compose_read "${shm}" config --quiet >/dev/null 2>&1
 }
 
-# Resolve environment interpolation with the same files as every other call.
 compose_config_environment() {
-  ( cd -- "${ROOT_DIR}" && docker compose --env-file "${ENV_FILE}" "${COMPOSE_FILE_ARGS[@]}" config --environment )
+  compose_read '' config --environment 2>/dev/null
 }
 
 # Normalized effective configuration's published endpoints, one per line:
@@ -345,6 +392,7 @@ _port_mapping_conflicts() {
   local target_ip="$1" target_port="$2" endpoints="$3" entry endpoint host port
   local IFS=','
   for entry in ${endpoints}; do
+    entry="${entry#"${entry%%[![:space:]]*}"}"
     [[ ${entry} == *'->'* ]] || continue
     endpoint="${entry%%->*}"
     [[ ${endpoint} =~ ^(.*):([0-9]+)$ ]] || continue
@@ -363,19 +411,21 @@ _port_mapping_conflicts() {
 # host port already held by another Docker container. Containers belonging to
 # this Compose project are expected to hold their own ports and are ignored.
 assert_published_ports_available() {
-  local own_ids service host_ip published target cid cname ports key seen=''
+  local own_ids published_ports docker_ports service host_ip published target cid cname ports seen=''
   if [[ ${DRY_RUN} == 1 ]]; then
     log "would check the effective Compose published ports against running containers"
     return 0
   fi
-  own_ids="$(compose ps -q 2>/dev/null || true)"
+  own_ids="$(compose ps -q 2>/dev/null)" || die "cannot enumerate the enrolled project's running containers"
+  published_ports="$(compose_published_ports 2>/dev/null)" || die "cannot read effective published ports"
+  docker_ports="$(docker ps --no-trunc --format $'{{.ID}}\t{{.Names}}\t{{.Ports}}' 2>/dev/null)" ||
+    die "cannot read running Docker port mappings"
   while IFS='|' read -r service host_ip published target; do
     [[ -n ${service} ]] || continue
     if [[ ! ${published} =~ ^[0-9]+$ ]]; then
       warn "cannot inspect published port '${published}' for ${service}; skipping preflight"
       continue
     fi
-    key="|${host_ip}|${published}|"
     if [[ ${seen} == *"|${host_ip}|${published}|"* ]]; then
       die "the effective Compose configuration publishes ${host_ip}:${published} more than once; no services were stopped"
     fi
@@ -388,8 +438,8 @@ assert_published_ports_available() {
       if _port_mapping_conflicts "${host_ip}" "${published}" "${ports}"; then
         die "published host port ${published} (${host_ip:-all interfaces}) required by service ${service} is already used by Docker container ${cname}; stop that container or adjust the deployment-specific Compose override before updating. No services were stopped."
       fi
-    done < <(docker ps --no-trunc --format $'{{.ID}}\t{{.Names}}\t{{.Ports}}')
-  done < <(compose_published_ports)
+    done <<< "${docker_ports}"
+  done <<< "${published_ports}"
   log "published host ports are available for this Compose configuration"
 }
 
