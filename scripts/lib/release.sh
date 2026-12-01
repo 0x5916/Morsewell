@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the managed release entry points after common.sh.
 
 journal() {
