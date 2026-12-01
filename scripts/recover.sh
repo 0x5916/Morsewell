@@ -2,6 +2,7 @@
 # Reconcile an interrupted managed release without reverting database state.
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+# shellcheck source=lib/release.sh
 source "${COMMON_SH_DIR}/release.sh"
 LIFECYCLE_OPERATION=recover
 
@@ -10,7 +11,7 @@ begin_operation recover
 require_git_checkout
 release_signal_handlers
 mode="$(journal reconcile)" || die "automatic recovery refused; preserve the journal, images and pinned backup"
-if [[ ${mode} == done ]]; then
+if [[ ${mode} == "done" ]]; then
   ok "no pending release recovery"
   exit 0
 fi

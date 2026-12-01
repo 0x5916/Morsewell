@@ -3,6 +3,7 @@
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+# shellcheck source=lib/release.sh
 source "${COMMON_SH_DIR}/release.sh"
 LIFECYCLE_OPERATION=update
 
