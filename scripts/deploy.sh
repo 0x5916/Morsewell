@@ -7,6 +7,9 @@
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+# shellcheck source=lib/release.sh
+source "${COMMON_SH_DIR}/release.sh"
+LIFECYCLE_OPERATION=deploy
 
 TIMEOUT=240
 
@@ -62,13 +65,6 @@ fi
 info "validating ${ENV_FILE}"
 "${SCRIPTS_DIR}/check-env.sh" || die "fix the problems above, then re-run scripts/deploy.sh"
 
-data_path="$(env_get POSTGRES_DATA_PATH || true)"
-if [[ -z ${data_path} ]]; then
-  warn "POSTGRES_DATA_PATH is unset; Compose will use ${ROOT_DIR}/data/postgres for the database"
-else
-  log "database data directory: ${data_path}"
-fi
-
 # Resolve and validate the same effective Compose configuration that build/up
 # will use, including any deployment-specific overrides. Fail before a predictable
 # host-port conflict can disrupt another stack.
@@ -79,60 +75,24 @@ if ! assert_published_ports_available; then
   die "the effective Compose configuration has a published-port conflict; nothing was started"
 fi
 
-# --- 4. build and start -----------------------------------------------------
-
-info "building and starting the stack"
-if ! compose up -d --build; then
-  die "'docker compose up -d --build' failed; read the output above, then check 'docker compose ps' and 'docker compose logs'"
-fi
-
-# --- 5. verify --------------------------------------------------------------
-
 if [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "wait for db/backend/frontend/pgadmin to become healthy"
+  dry_pipe "would journal the initial deployment, prepare images and verify the resulting release"
   exit 0
 fi
 
-info "waiting for services to become healthy (timeout ${TIMEOUT}s each)"
-failed=0
-wait_service_healthy db "${TIMEOUT}" || failed=1
-wait_service_healthy backend "${TIMEOUT}" || failed=1
-wait_service_healthy frontend "${TIMEOUT}" || failed=1
-wait_service_healthy pgadmin "${TIMEOUT}" || failed=1
-# Only probe over HTTP once the containers themselves are up. Probing an endpoint
-# whose container has already failed just burns the full timeout.
-if (( failed )); then
-  warn "skipping the HTTP probes because a container did not become healthy"
-else
-  wait_http "backend API" "$(compose_probe_url backend 8080 /v1/health "${API_PORT:-}" 8080)" "${TIMEOUT}" || failed=1
-  wait_http "frontend" "$(compose_probe_url frontend 80 / "${FRONTEND_PORT:-}" 3000)" "${TIMEOUT}" || failed=1
-  wait_http "pgAdmin" "$(compose_probe_url pgadmin 80 /misc/ping "" "${PGADMIN_PORT:-5050}")" "${TIMEOUT}" || true
+require_git_checkout
+tracked_changes="$(git_in_root status --porcelain --untracked-files=no)" || die "cannot inspect git status"
+[[ -z ${tracked_changes} ]] || die "initial deploy requires a clean tracked checkout"
+TARGET_COMMIT="$(git_in_root rev-parse HEAD)"
+PREV_BRANCH="$(git_in_root rev-parse --abbrev-ref HEAD)"
+TARGET_BRANCH=''
+release_signal_handlers
+journal plan deploy "${TARGET_COMMIT}" "${PREV_BRANCH}" "${TARGET_COMMIT}" '' '' 0 "${TIMEOUT}" ||
+  die "could not publish a durable deployment plan"
+journal retain '' && journal seal || die "could not prepare initial deployment; run scripts/recover.sh"
+if ! prepare_images; then
+  journal abort || die "image preparation failed; run scripts/recover.sh"
+  die "image preparation failed; no services were started"
 fi
-
-if (( failed )); then
-  warn "some services did not come up cleanly"
-  printf '\nInspect the current state with:\n  docker compose ps\n  docker compose logs --tail=50\n' >&2
-  exit 1
-fi
-
-# --- 6. summary -------------------------------------------------------------
-
-frontend_port="$(compose_effective_port frontend 80 || true)"
-backend_port="$(compose_effective_port backend 8080 || true)"
-pgadmin_port="$(compose_effective_port pgadmin 80 || true)"
-frontend_port="${frontend_port:-${FRONTEND_PORT:-3000}}"
-backend_port="${backend_port:-${API_PORT:-8080}}"
-pgadmin_port="${pgadmin_port:-${PGADMIN_PORT:-5050}}"
-
-printf '\n'
-ok "Morsewell is up"
-printf '\n'
-printf '  Frontend       http://localhost:%s\n' "${frontend_port}"
-printf '  Backend API    http://localhost:%s/v1\n' "${backend_port}"
-printf '  Health check   http://localhost:%s/v1/health\n' "${backend_port}"
-printf '  pgAdmin        http://127.0.0.1:%s  (loopback only)\n' "${pgadmin_port}"
-printf '\n'
-printf 'Next steps:\n'
-printf '  make status                       confirm health and disk usage\n'
-printf '  make backup                       take a first backup\n'
-printf '  scripts/update.sh --help          see how updates work\n'
+replace_services
+ok "initial deployment verified at ${TARGET_COMMIT}"

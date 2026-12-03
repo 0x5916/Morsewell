@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Report the health of a deployed Morsewell stack.
 #
-# Read-only: safe to run at any time, and safe to run from cron. Exits non-zero
-# when a critical service (db, backend, frontend) is unhealthy, so a monitoring
-# check or a post-deploy gate can use the exit code directly.
+# Read-only. Success requires healthy critical services and a verified release
+# with no pending operation.
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+# shellcheck source=lib/release.sh
+source "${COMMON_SH_DIR}/release.sh"
+LIFECYCLE_OPERATION=recover
 
 # Read-only report: --dry-run would suppress every docker call and make a healthy
 # stack look like it was never created, so it is deliberately not accepted.
@@ -35,6 +37,14 @@ done
 
 require_docker
 require_compose_file
+
+enrollment="${ROOT_DIR}/.morsewell-deployment.json"
+enrolled=0
+if [[ -e ${enrollment} || -L ${enrollment} ]]; then
+  # Probe health against the same project and daemon used for release identity.
+  operation_identity verify recover
+  enrolled=1
+fi
 
 failures=()
 fail() { failures+=("$1"); }
@@ -119,31 +129,6 @@ if [[ ${DRY_RUN} == 0 ]]; then
   fi
 fi
 
-# --- release -----------------------------------------------------------------
-
-header "Release"
-if command -v git >/dev/null 2>&1 && ( cd -- "${ROOT_DIR}" && git rev-parse --git-dir >/dev/null 2>&1 ); then
-  ref="$( cd -- "${ROOT_DIR}" && git rev-parse --short=12 HEAD )"
-  branch="$( cd -- "${ROOT_DIR}" && git rev-parse --abbrev-ref HEAD )"
-  info "revision: ${ref} (${branch})"
-  if [[ -n "$( cd -- "${ROOT_DIR}" && git status --porcelain --untracked-files=no )" ]]; then
-    warn "the working tree has uncommitted changes"
-  fi
-else
-  log "not a git checkout; revision unknown"
-fi
-
-if [[ -f ${STATE_FILE} ]]; then
-  printf '\n'
-  log "last update recorded in ${STATE_FILE}"
-  for key in UPDATED_AT NEW_REF PREV_REF PREV_BRANCH PREV_BACKUP SNAPSHOTS; do
-    value="$(state_get "${key}" || true)"
-    [[ -n ${value} ]] && printf '  %-12s %s\n' "${key}" "${value}"
-  done
-else
-  log "no ${STATE_FILE} yet; it is written by scripts/update.sh"
-fi
-
 # --- images -----------------------------------------------------------------
 
 header "Images"
@@ -182,13 +167,46 @@ if (( SKIP_DISK == 0 )); then
   docker system df || true
 fi
 
+# --- release -----------------------------------------------------------------
+
+header "Release"
+if command -v git >/dev/null 2>&1 && ( cd -- "${ROOT_DIR}" && git rev-parse --git-dir >/dev/null 2>&1 ); then
+  ref="$( cd -- "${ROOT_DIR}" && git rev-parse --short=12 HEAD )"
+  branch="$( cd -- "${ROOT_DIR}" && git rev-parse --abbrev-ref HEAD )"
+  info "checked-out revision: ${ref} (${branch})"
+  if [[ -n "$( cd -- "${ROOT_DIR}" && git status --porcelain --untracked-files=no )" ]]; then
+    warn "the working tree has uncommitted changes"
+  fi
+else
+  log "not a git checkout; revision unknown"
+fi
+
+release_ready=0
+if (( enrolled )); then
+  if journal status; then
+    release_ready=1
+  fi
+else
+  log "Operation: no verified deployment enrollment"
+  warn "Running revision unknown; unenrolled deployment"
+fi
+
 # --- verdict ----------------------------------------------------------------
 
 printf '\n'
 if (( ${#failures[@]} )); then
-  warn "unhealthy: ${failures[*]}"
+  warn "health and environment checks failed: ${failures[*]}"
+else
+  ok "health and environment checks passed"
+fi
+
+if (( ! release_ready )); then
+  warn "operational readiness: not ready (release verification or finalization outstanding)"
+  exit 1
+fi
+if (( ${#failures[@]} )); then
+  warn "operational readiness: not ready (health or environment checks failed)"
   exit 1
 fi
 
-ok "all critical services are healthy"
-exit 0
+ok "operational readiness: ready"

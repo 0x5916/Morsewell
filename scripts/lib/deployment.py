@@ -11,6 +11,9 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
+sys.dont_write_bytecode = True
+import lifecycle
+
 
 LOCK_DIRECTORY = Path("/run/morsewell-locks")
 
@@ -55,7 +58,7 @@ def docker_env(shm=None):
     return env
 
 
-def identity(root, env_file, backup, state_file, shm, files):
+def identity(root, env_file, backup, state_file, shm, files, config=None):
     manifest = root / ".morsewell-deployment.json"
     require(manifest.exists(), "enroll this checkout with .morsewell-deployment.json before operating it")
     private_file(manifest, "deployment enrollment")
@@ -73,7 +76,8 @@ def identity(root, env_file, backup, state_file, shm, files):
     require(state_file == root / ".deploy-state" and not state_file.is_symlink(), "unexpected release-state path")
     require(data["compose_files"] == list(map(str, files)) and root / "docker-compose.yaml" in files,
             "effective Compose file list does not match enrollment")
-    require(all(path.is_file() for path in files), "enrolled Compose file is missing")
+    if config is None:
+        require(all(path.is_file() for path in files), "enrolled Compose file is missing")
     project, context, endpoint = (data[key] for key in ("project", "docker_context", "docker_endpoint"))
     require(isinstance(project, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project), "invalid Compose project")
     require(isinstance(context, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", context), "invalid Docker context")
@@ -95,7 +99,8 @@ def identity(root, env_file, backup, state_file, shm, files):
                        "--env-file", str(env_file)]
     for path in files:
         compose.extend(["-f", str(path)])
-    config = read_json(compose + ["config", "--format", "json"], docker_env(shm), "effective Compose configuration is invalid")
+    if config is None:
+        config = read_json(compose + ["config", "--format", "json"], docker_env(shm), "effective Compose configuration is invalid")
     require(config["name"] == project, "effective Compose project does not match enrollment")
     services = config["services"]
     db, backend, frontend = (services[name] for name in ("db", "backend", "frontend"))
@@ -123,7 +128,7 @@ def identity(root, env_file, backup, state_file, shm, files):
             and str(args["PUBLIC_TEST_ENVIRONMENT"]).lower() == ("true" if data["environment"] == "test" else "false")
             and (data["environment"] == "private" or (site.startswith("https://") and api.startswith("https://"))),
             "application endpoints or test-environment setting do not match enrollment")
-    return data, docker, storage, services
+    return data, docker, storage, config, compose
 
 
 def verify_containers(data, docker, storage, services, root, files, operation):
@@ -134,7 +139,10 @@ def verify_containers(data, docker, storage, services, root, files, operation):
     ids = listed.stdout.decode().split()
     if operation == "deploy":
         require(not ids and not any(storage.iterdir()), "initial deploy requires no containers and empty database storage")
+        return []
     else:
+        if not ids and operation == "recover":
+            return []
         require(ids, "an existing enrolled database container is required")
         containers = read_json(docker + ["inspect", *ids], docker_env(), "cannot inspect the enrolled containers")
         require(isinstance(containers, list) and sorted(c["Id"] for c in containers) == sorted(ids),
@@ -160,7 +168,9 @@ def verify_containers(data, docker, storage, services, root, files, operation):
                 db = data["database"]
                 require(variables.get("POSTGRES_DB") == db["name"] and variables.get("POSTGRES_USER") == db["role"]
                         and variables.get("PGDATA") == db["pgdata"], "running database identity does not match enrollment")
-        require(database_containers == 1, "exactly one enrolled database container is required")
+        require(database_containers <= 1 if operation == "recover" else database_containers == 1,
+                "exactly one enrolled database container is required")
+        return containers
 
 
 def open_lock_directory():
@@ -229,7 +239,7 @@ def open_locks(keys, operation, inherited=()):
                             raise Refused("invalid inherited operation lock ownership") from None
                     else:
                         owner = owner_file.read(200).decode("ascii", errors="replace").strip()
-                        detail = f" ({owner})" if re.fullmatch(r"pid=[0-9]+ operation=(deploy|update|backup|restore)", owner) else ""
+                        detail = f" ({owner})" if re.fullmatch(r"pid=[0-9]+ operation=(deploy|update|backup|restore|recover)", owner) else ""
                         raise Refused(f"another deployment operation holds the lock{detail}") from None
                 else:
                     require(not inherited, "inherited operation lock is not active")
@@ -265,9 +275,15 @@ def main():
     split = args.index("--")
     files = tuple(local_path(value, root) for value in args[:split])
     env_file, backup, state = (local_path(value, root) for value in (env_file, backup, state))
-    data, docker, storage, services = identity(root, env_file, backup, state, shm, files)
+    # Enrollment-only checks can diagnose identity separately from journal status.
+    record = lifecycle.read(root) if action not in ("verify", "status") else None
+    saved = (lifecycle.saved_config(root, record)
+             if operation == "recover" and lifecycle.pending(record) and action in ("enter", "check", "fields", "reconcile") else None)
+    data, docker, storage, config, compose = identity(root, env_file, backup, state, shm, files, saved)
+    if saved is not None:
+        require(lifecycle.digest(data) == record["enrollment"], "operation enrollment changed")
     keys = (f'project:{data["docker_id"]}:{data["project"]}', f"database:{storage}", f"backup:{backup}")
-    if action == "verify" or dry_run == "1":
+    if action in ("verify", "status") or dry_run == "1":
         os.close(open_lock_directory())
         descriptors = ()
     else:
@@ -276,7 +292,22 @@ def main():
         except ValueError:
             raise Refused("invalid inherited operation lock descriptor") from None
         descriptors = open_locks(keys, operation, inherited)
-    verify_containers(data, docker, storage, services, root, files, operation)
+    if action == "enter" and operation != "recover":
+        require(not lifecycle.pending(lifecycle.read(root)), "interrupted operation requires scripts/recover.sh")
+    containers = verify_containers(data, docker, storage, config["services"], root, files,
+                                   "recover" if action in ("reconcile", "publish") else operation)
+    if action == "preview":
+        revision = args[split + 1]
+        lifecycle.unchanged_live_binds(root, revision, containers)
+        preview = lifecycle.preview_config(root, revision, files, compose, docker_env(shm))
+        identity(root, env_file, backup, state, shm, files, preview)
+        verify_containers(data, docker, storage, preview["services"], root, files, operation)
+        return
+    if action not in ("enter", "check", "verify"):
+        if saved is not None and action == "reconcile" and record["phase"] == "replacing":
+            _, _, _, config, _ = identity(root, env_file, backup, state, shm, files)
+        lifecycle.run(action, args[split + 1:], root, config, data, docker, compose, docker_env(shm), containers)
+        return
     if action == "enter":
         env = os.environ | {"_MORSEWELL_LOCK_FDS": " ".join(map(str, descriptors)),
                             "_MORSEWELL_OPERATION_ENTERED": "1"}
@@ -289,7 +320,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Refused as error:
+    except (Refused, lifecycle.Refused) as error:
         sys.exit(f"deployment refused: {error}")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
         sys.exit("deployment refused: invalid enrollment fields or inaccessible paths; check the enrollment guide")

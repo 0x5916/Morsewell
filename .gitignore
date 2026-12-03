@@ -29,3 +29,5 @@ backups/
 
 # Disposable local acceptance stack credentials and runtime configuration
 /scripts/test-stack/runtime/
+
+/.morsewell-operations/

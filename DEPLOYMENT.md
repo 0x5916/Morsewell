@@ -171,11 +171,11 @@ Complete [deployment enrollment](#deployment-enrollment) before issuing these co
 
 ```bash
 MORSEWELL_EXPECT_ENV=production make deploy
-make status
+MORSEWELL_EXPECT_ENV=production make status
 MORSEWELL_EXPECT_ENV=production make backup
 ```
 
-Deployment requires a prepared, private `.env` and [deployment enrollment](#deployment-enrollment). It can generate a missing JWT secret. It builds the images, waits for database/backend/frontend/pgAdmin container health, and probes backend and frontend HTTP endpoints. A failed pgAdmin HTTP probe warns. `make status` additionally treats an unhealthy or missing pgAdmin container as a failure; its pgAdmin HTTP probe and tunnel problems are warnings.
+Deployment requires a prepared, private `.env` and [deployment enrollment](#deployment-enrollment). It can generate a missing JWT secret. It builds the images, waits for database/backend/frontend/pgAdmin container health, and probes backend and frontend HTTP endpoints. Deployment also requires the pgAdmin HTTP probe to pass. `make status` requires healthy critical services and a verified, finalized release. Its pgAdmin HTTP probe and tunnel problems are warnings. See [the status exit contract](scripts/README.md#safety-and-exit-behavior).
 
 The [frontend image](frontend/Dockerfile) installs the locked development dependencies and runs `npm run verify` before building. IndexedDB tests use `fake-indexeddb`, which is declared in [frontend/package.json](frontend/package.json) and pinned by [frontend/package-lock.json](frontend/package-lock.json). A failed verification gate stops the image build; fix the reported failure in the repository before deployment.
 
@@ -358,13 +358,38 @@ MORSEWELL_EXPECT_ENV=production make update DRY_RUN=1
 MORSEWELL_EXPECT_ENV=production make update
 ```
 
-The updater requires a clean tracked working tree and resolves a branch, tag or commit to one SHA. Managed targets must retain the current tracked operational inputs. Deploy changes to those inputs using a separately reviewed code-only switch. The updater validates the target checkout and ports before backup and image snapshots, restores the original checkout during that preparation, and revalidates before replacing services. On ordinary preflight failure it checks out the original attached branch or detached SHA. Branch updates advance only after health verification. This checkout recovery does not cover power loss, SIGKILL or failure after service replacement. Automatic rollback is in-process under the original operation locks. Manual recovery and durable transaction state require the later recovery work.
+The updater requires a clean tracked working tree and resolves a branch, tag or commit to one SHA. The compatibility gate rejects changes to managed operational files. The updater renders the target Compose inputs before checkout and checks ports. It records the original checkout and enrolled runtime, retains a pinned database backup, snapshots every observed service image and revalidates the target after checkout. Pulls and builds finish before service replacement. Health and runtime identity must match the prepared target before the branch can advance and the verified release is published. See [Interrupted operations](#interrupted-operations).
 
-Deployment-specific Compose overrides are part of the effective configuration. If `docker-compose.override.yaml` exists beside `docker-compose.yaml`, deploy/update/status and rollback load it automatically, matching Compose's conventional override discovery. For differently named files, set `MORSEWELL_COMPOSE_FILES` to a colon-separated list of the base file and each override; relative paths resolve from the checkout root. Do not use this to hide required application configuration: pass the same list to every operational command and keep the files deployment-owned, not tracked. This is how an installation can remap host ports and bindings without changing the repository.
+Deployment-specific Compose overrides are part of the effective configuration. If `docker-compose.override.yaml` exists beside `docker-compose.yaml`, deploy, update, status and recovery load it automatically, matching Compose's conventional override discovery. For differently named files, set `MORSEWELL_COMPOSE_FILES` to a colon-separated list of the base file and each override; relative paths resolve from the checkout root. Do not use this to hide required application configuration: pass the same list to every operational command and keep the files deployment-owned, not tracked. This is how an installation can remap host ports and bindings without changing the repository.
 
-Before build/up replaces a healthy stack, deploy and update validate the resolved Compose configuration and compare its published host ports with other running Docker containers. A conflict, such as another stack already holding a requested host port, fails before any service is stopped. HTTP health probes and the rollback command use the same Compose file list and derive their local ports from the effective configuration, so an override cannot leave probes or rollback pointing at the wrong ports. Rehearse with the dry-run invocation above.
+Before build/up replaces a healthy stack, deploy and update validate the resolved Compose configuration and compare its published host ports with other running Docker containers. A conflict, such as another stack already holding a requested host port, fails before any service is stopped. Health probes during deployment and recovery use the same Compose file list and derive their local ports from the effective configuration. Rehearse with the dry-run invocation above.
 
-Backend startup runs GORM `AutoMigrate`. An image rollback does not undo database changes. Establish compatibility against a disposable database before restarting an older backend. If recovery requires restoring an older database, preserve the current database and reconcile writes made since the selected backup before approving any replacement. `--no-backup` removes the pre-update recovery copy. See [script flags](scripts/README.md#script-reference).
+Backend startup runs GORM `AutoMigrate`. An image rollback does not undo database changes. Establish compatibility against a disposable database before restarting an older backend. If recovery requires restoring an older database, preserve the current database and reconcile writes made since the selected backup before approving any replacement. Managed updates require a pinned data and globals backup. See [script flags](scripts/README.md#script-reference).
+
+### Interrupted operations
+
+Run `MORSEWELL_EXPECT_ENV=test scripts/recover.sh` from the same physical enrolled checkout. Replace `test` with the actual enrolled environment. The command takes the Phase A resource locks, matches enrollment and Docker ownership, and compares the journal against observed resources. Managed update, deploy, backup and restore refuse entry while a journal remains pending. Leave Docker and Git idle during recovery.
+
+The operator-owned `.morsewell-operations/` directory holds `current.json`, archived terminal journals and configuration snapshots. The directory must have mode `0700` and files mode `0600`. Effective Compose snapshots can contain interpolated credentials. Keep them private and never paste them into a report or log. The journal itself records revisions, image IDs, fingerprints and recovery references. Published `.deploy-state` is a private JSON observed-release record separate from Git HEAD. Status may observe a release while finalization is still pending. Use the journal stage and the separate operational readiness verdict to decide whether the deployment is ready.
+
+- **Planned or prepared.** Recovery requires the original containers, images and runtime states to match. It restores the recorded attached branch or detached commit and verifies the previous effective configuration. It leaves the captured images and backups intact.
+- **Replacing.** A daemon request may have been applied even if the client reported failure. Recovery accepts the prepared target only if each expected service's observed image and Compose configuration hash matches and the health checks pass. It can repeat branch finalization and release publication. It does not retry service replacement.
+- **Mixed resources, drift or incompatible schema.** Keep the journal, private snapshots, Docker anchors and pinned backups. Record the current container and image IDs through the enrolled context and compare them to the private journal. Review configuration differences without printing secrets. Obtain an approved forward-recovery or database-compatibility decision before modifying the stack. Once the actual runtime matches the approved target again, the locked recovery command can recheck and finalize. Preserve any database writes since the backup. The operation stays fenced until safely resolved.
+- **Complete or aborted.** Running recovery again does not change the stack. Retain images, pinned backups and journals according to the approved recovery policy. This phase has no automated snapshot-forgetting or deletion command.
+
+The journal recovers shell and host interruption by reconciling actual state. Filesystem loss, manual Docker actions and incompatible database migrations require separate recovery. Git-only adoption of new tools does not publish a running release.
+
+### Adopt reviewed operational tools under Phase A locks
+
+A host still on pre-enrollment tools must follow the [code-only Phase A adoption](#code-only-adoption-from-the-pve-104-test-checkout) before running this helper. For an enrolled Phase A checkout, pause jobs and verify the existing backup and read-only enrollment. From the physical deployment root, obtain both reviewed commits through the separately approved Git procedure. Use their full SHAs and inspect the exact helper from the reviewed target before running it.
+
+```bash
+set -o pipefail
+git show "$reviewed_target:scripts/adopt-operations.py" |
+  MORSEWELL_EXPECT_ENV=test python3 - "$approved_current" "$reviewed_target"
+```
+
+The helper loads the currently installed enrollment and lock code and holds those locks across the checkout. It refuses a dirty tracked checkout, a pending journal, and changes to enrolled Compose files or Git-backed live bind-mount inputs. The switch leaves HEAD detached. Verify the running container and image IDs and restore scheduled backups under the approved procedure before resuming jobs. Record the status diagnostics and adopted SHA separately. A code-only adoption may leave healthy services with no verified release record and a nonzero readiness status. If adoption is interrupted or fails post-checkout verification, keep jobs paused, inspect HEAD and the retained configuration, and perform the reviewed code-only recovery as the deployment operator. The standard update compatibility gate remains unchanged.
 
 ## Owner dashboard
 
@@ -408,7 +433,7 @@ The root database is a host bind mount at `/var/lib/postgresql`, with `PGDATA=/v
 ## Monitoring and credential changes
 
 ```bash
-scripts/status.sh --skip-disk
+MORSEWELL_EXPECT_ENV=production scripts/status.sh --skip-disk
 docker compose logs --tail=100 backend
 docker compose logs db
 ```

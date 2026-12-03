@@ -65,7 +65,7 @@ help:
 	  '  KEEP=N                   backup retention (default 14, or $$BACKUP_RETENTION)' \
 	  '  FILE=path                dump to restore (default: newest in backups/)' \
 	  '  REF=revision             git branch, tag or commit to update to' \
-	  '  NO_BACKUP=1              skip the pre-update backup' \
+	  '  NO_BACKUP=1              rejected by durable updates' \
 	  '  TIMEOUT=seconds          service wait budget for deploy/update (default 240)' \
 	  '' \
 	  'Run any script directly for its full option list, e.g. scripts/restore.sh --help'

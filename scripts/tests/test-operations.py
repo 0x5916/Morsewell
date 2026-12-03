@@ -48,7 +48,8 @@ if name == "docker" and fixture_env.exists():
         if key in ["DOCKER_PS", "COMPOSE_CONFIG", "COMPOSE_CONFIG_FAIL",
                    "COMPOSE_IMAGES", "COMPOSE_ENV", "COMPOSE_PS_IDS", "BUILD_FAIL",
                    "DUMP_FAIL", "EMPTY_DUMP", "RESTORE_FAIL", "RESTORE_ZERO",
-                   "BLOCK_dump", "BLOCK_restore", "BLOCK_globals", "DAEMON_ID",
+                   "BLOCK_dump", "BLOCK_restore", "BLOCK_globals", "DAEMON_ID", "TAG_FAIL", "INSPECT_IMAGE_FAIL",
+                   "REPLACE_FAIL", "IMAGE_MISMATCH", "HASH_FAIL",
                    "CURRENT_CONTEXT", "IDENTITY_LIST_FAIL", "IDENTITY_INSPECT_FAIL", "LIVE_ROOT",
                    "CONTEXT_SOCKET", "LIVE_PROJECT", "LIVE_FILES", "LIVE_MOUNT", "LIVE_DB"]:
             os.environ.setdefault(key, value)
@@ -83,6 +84,7 @@ elif name == "gzip":
         sys.stdout.write("invalid prefix"); sys.exit(7)
     os.execv("/usr/bin/gzip", ["/usr/bin/gzip"]+args)
 elif name == "git":
+    if args[:2] == ["-C", str(root)]: args = args[2:]
     event("git"); head=root/"head"; current=head.read_text() if head.exists() else "a"*40
     if args[0] == "rev-parse":
         if args[1:] == ["HEAD"]: print(current)
@@ -114,16 +116,20 @@ elif name == "docker":
         print(json.dumps(os.environ.get("DAEMON_ID", str(root)))); sys.exit(0)
     if args[:1] == ["ps"] and "--filter" in args:
         if os.environ.get("IDENTITY_LIST_FAIL"): sys.exit(8)
-        print("fixture-db"); sys.exit(0)
-    if args == ["inspect", "fixture-db"]:
+        print("fixture-db\nfixture-backend\nfixture-frontend"); sys.exit(0)
+    if args[:1] == ["inspect"] and args[1] != "-f":
         if os.environ.get("IDENTITY_INSPECT_FAIL"): sys.exit(8)
         layout=json.loads((root/".morsewell-deployment.json").read_text())
-        print(json.dumps([{"Id":"fixture-db","Config":{"Labels":{
-            "com.docker.compose.service":"db","com.docker.compose.project":os.environ.get("LIVE_PROJECT", "fixture"),
+        deployed = (root/"replaced").exists()
+        print(json.dumps([{"Id":cid, "Image":"sha256:" + ("b" if deployed and os.environ.get("IMAGE_MISMATCH") else "a")*64,
+            "State":{"Status":"running","ExitCode":0}, "Config":{"Labels":{
+            "com.docker.compose.service":cid.removeprefix("fixture-"),
+            "com.docker.compose.config-hash":"cfg", "com.docker.compose.project":os.environ.get("LIVE_PROJECT", "fixture"),
             "com.docker.compose.project.working_dir":os.environ.get("LIVE_ROOT", str(root)),
             "com.docker.compose.project.config_files":os.environ.get("LIVE_FILES", ",".join(layout["compose_files"]))},
             "Env":["POSTGRES_USER=fixture","POSTGRES_DB="+os.environ.get("LIVE_DB", "fixture"),"PGDATA=/var/lib/postgresql/18/docker"]},
-            "Mounts":[{"Source":os.environ.get("LIVE_MOUNT", str(root/"data")),"Type":"bind","Destination":"/var/lib/postgresql"}]}]))
+            "Mounts":[{"Source":os.environ.get("LIVE_MOUNT", str(root/"data")),"Type":"bind","Destination":"/var/lib/postgresql"}]}
+            for cid in args[1:]]))
         sys.exit(0)
     if args[:1] == ["ps"]:
         sys.stdout.write(os.environ.get("DOCKER_PS", ""))
@@ -138,10 +144,12 @@ elif name == "docker":
         elif ".Config.Image" in fmt: print("fixture-backend:latest" if cid.endswith("backend") else cid)
         elif ".Image" in fmt: print("sha256:new" if os.environ.get("IMAGE_MISMATCH") else "sha256:old")
     elif args[:2] == ["image", "inspect"]:
-        if ".Id" in " ".join(args): print("sha256:old")
+        if os.environ.get("INSPECT_IMAGE_FAIL"): sys.exit(4)
+        if "{{json .Id}}" in args: print(json.dumps("sha256:"+"a"*64))
+        elif ".Id" in " ".join(args): print("sha256:old")
         elif ".RepoDigests" in " ".join(args): print(os.environ.get("IMAGE_DIGESTS", ""))
     elif args[:1] == ["tag"]:
-        if os.environ.get("TAG_FAIL") and ":pre-" in args[1]: sys.exit(4)
+        if os.environ.get("TAG_FAIL"): sys.exit(4)
     elif args[:1] == ["compose"]:
         cmd=args[1:]
         while cmd and cmd[0] in ["-f", "--env-file", "--project-name", "--project-directory"]: cmd=cmd[2:]
@@ -150,6 +158,9 @@ elif name == "docker":
             if "--quiet" in cmd:
                 pass
             elif "--environment" in cmd: print(os.environ.get("COMPOSE_ENV", ""))
+            elif "--hash" in cmd:
+                if os.environ.get("HASH_FAIL"): sys.exit(6)
+                print("db cfg\nbackend cfg\nfrontend cfg")
             elif "--format" in cmd:
                 print(json.dumps({
                     "name":"fixture","services":{
@@ -171,7 +182,10 @@ elif name == "docker":
             print(os.environ.get("COMPOSE_PS_IDS", "fixture-db\nfixture-backend\nfixture-frontend\nfixture-pgadmin"))
         elif cmd[:2] == ["ps", "-q"]:
             print(os.environ.get("COMPOSE_PS_IDS", "fixture-db\nfixture-backend\nfixture-frontend\nfixture-pgadmin"))
-        elif cmd[:1] == ["up"] and "--build" in cmd and os.environ.get("BUILD_FAIL"): sys.exit(5)
+        elif cmd[:1] == ["build"] and os.environ.get("BUILD_FAIL"): sys.exit(5)
+        elif cmd[:1] == ["up"]:
+            (root/"replaced").touch()
+            if os.environ.get("REPLACE_FAIL"): sys.exit(5)
         elif cmd[:1] == ["exec"]:
             shell=cmd[-1]
             if "pg_dumpall" in shell: event("globals-dump"); print("CREATE ROLE fixture_role;")
@@ -199,7 +213,7 @@ class Operations(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         for directory in ["bin", "backups", "tmp", "scripts/lib", "cgroup", "data"]:
             (self.root/directory).mkdir(parents=True)
-        for source in [*(REPO/"scripts").rglob("*.sh"), *(REPO/"scripts/lib").glob("*.awk"), *(REPO/"scripts/lib").glob("deployment.py"), *(REPO/"db").glob("*.sh")]:
+        for source in [*(REPO/"scripts").rglob("*.sh"), *(REPO/"scripts/lib").glob("*.awk"), *(REPO/"scripts/lib").glob("*.py"), *(REPO/"db").glob("*.sh")]:
             target = self.root/source.relative_to(REPO)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
@@ -430,10 +444,91 @@ services:
         self.assertEqual(len(list((self.root/"backups").glob("*.sql.gz"))), 1)
         self.assertEqual(len(list((self.root/"backups/globals").glob("*.sql.gz"))), 1)
 
+    def publish_fixture_release(self):
+        result = self.run_script("update.sh", "--ref", "next", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return self.root/".morsewell-operations/current.json"
+
     def test_status_rejects_unknown_health(self):
+        self.publish_fixture_release()
         result = self.run_script("status.sh", "--skip-disk", HEALTH_FAIL="1")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("unknown", result.stdout+result.stderr)
+        self.assertIn("health: unknown", result.stderr)
+        self.assertIn("Observed release: " + "b"*40, result.stdout)
+        self.assertIn("operational readiness: not ready (health or environment checks failed)", result.stderr)
+
+    def test_status_requires_finalized_verified_release_with_healthy_services(self):
+        current = self.publish_fixture_release()
+        ready = self.run_script("status.sh", "--skip-disk")
+        self.assertEqual(ready.returncode, 0, ready.stdout+ready.stderr)
+        self.assertIn("operational readiness: ready", ready.stdout)
+        record = json.loads(current.read_bytes())
+        record["phase"] = "prepared"
+        current.write_text(json.dumps(record))
+        pending = self.run_script("status.sh", "--skip-disk")
+        self.assertEqual(pending.returncode, 1, pending.stdout+pending.stderr)
+        self.assertIn("health and environment checks passed", pending.stdout)
+        self.assertIn("stage prepared", pending.stdout)
+        self.assertIn("Observed release: " + "b"*40, pending.stdout)
+        self.assertIn("release finalization is pending; run scripts/recover.sh", pending.stderr)
+        self.assertIn("operational readiness: not ready", pending.stderr)
+        self.assertEqual(json.loads(current.read_bytes()), record)
+
+    def test_status_legacy_or_uninitialized_is_diagnostic_only(self):
+        enrolled = self.root/".morsewell-deployment.json"
+        for present, reason in [(True, "no managed journal"), (False, "no verified deployment enrollment")]:
+            with self.subTest(enrolled=present):
+                if not present:
+                    enrolled.unlink()
+                    (self.root/".deploy-state").write_text("revision=legacy\n")
+                result = self.run_script("status.sh", "--skip-disk")
+                self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
+                self.assertIn(reason, result.stdout+result.stderr)
+                self.assertIn("Running revision unknown", result.stdout+result.stderr)
+                self.assertIn("health and environment checks passed", result.stdout)
+                self.assertIn("operational readiness: not ready", result.stderr)
+
+    def test_recover_without_journal_is_noop(self):
+        directory = self.root/".morsewell-operations"
+        for directory_exists in (False, True):
+            with self.subTest(directory_exists=directory_exists):
+                if directory_exists:
+                    directory.mkdir(mode=0o700)
+                result = self.run_script("recover.sh")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("no pending release recovery", result.stdout)
+                self.assertEqual(directory.exists(), directory_exists)
+                self.assertFalse((directory/"current.json").exists())
+                self.assertFalse((self.root/".deploy-state").exists())
+        self.assertFalse(any("up" in event["args"] or "exec" in event["args"] for event in self.events("docker")))
+        self.assertFalse(any(event["args"][0] == "checkout" for event in self.events("git")))
+
+    def test_recover_refuses_invalid_or_unsafe_journal(self):
+        directory = self.root/".morsewell-operations"
+        directory.mkdir(mode=0o700)
+        current = directory/"current.json"
+        cases = [
+            ("{", 0o600, "invalid deployment journal JSON"),
+            ('{"version":2,"phase":"complete"}', 0o600, "unsupported deployment journal version or stage"),
+            ('{"version":1,"phase":"complete"}', 0o600, "invalid deployment journal identity"),
+            ("{}", 0o644, "unsafe deployment journal path or permissions"),
+        ]
+        for contents, mode, reason in cases:
+            with self.subTest(reason=reason):
+                current.write_text(contents)
+                current.chmod(mode)
+                result = self.run_script("recover.sh")
+                self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(current.read_text(), contents)
+        current.unlink()
+        current.symlink_to(directory/"missing")
+        result = self.run_script("recover.sh")
+        self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
+        self.assertIn("unsafe deployment journal path or permissions", result.stderr)
+        self.assertTrue(current.is_symlink())
+        self.assertFalse(any("up" in event["args"] or "exec" in event["args"] for event in self.events("docker")))
+        self.assertFalse(any(event["args"][0] == "checkout" for event in self.events("git")))
 
     def test_healthy_historical_restarts_are_accepted(self):
         result = self.shell('wait_service_healthy db 08')
@@ -505,31 +600,30 @@ services:
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_update_rejects_invalid_effective_compose_before_up(self):
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--yes",
+        result = self.run_script("update.sh", "--ref", "next", "--yes",
                                  COMPOSE_CONFIG_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("effective Compose configuration is invalid", result.stderr)
         self.assertFalse(any("up" in row["args"] for row in self.events("docker")))
 
     def test_update_rejects_published_port_conflict_before_up(self):
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--yes",
+        result = self.run_script("update.sh", "--ref", "next", "--yes",
                                  COMPOSE_CONFIG=self.port_config(),
                                  DOCKER_PS="other123\tother-web\t0.0.0.0:8180->80/tcp\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("other-web", result.stderr)
         self.assertFalse(any("up" in row["args"] for row in self.events("docker")))
 
-    def test_rollback_uses_override_and_derived_probe_ports(self):
+    def test_release_uses_override_and_derived_probe_ports(self):
         override = self.root/"docker-compose.override.yaml"
         override.write_text("services: {}\n")
         self.enroll()
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--auto-rollback",
-                                 "--yes", BUILD_FAIL="1", COMPOSE_CONFIG=self.port_config())
-        self.assertEqual(result.returncode, 1, result.stderr)
-        up_args = [row["args"] for row in self.events("docker")
-                   if "up" in row["args"] and "--no-build" in row["args"]]
-        self.assertTrue(up_args)
-        self.assertIn(str(override), up_args[-1])
+        result = self.run_script("update.sh", "--ref", "next", "--yes", COMPOSE_CONFIG=self.port_config())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        up_args = [row["args"] for row in self.events("docker") if "up" in row["args"]]
+        self.assertEqual(len(up_args), 1)
+        self.assertIn("--no-build", up_args[0])
+        self.assertIn(str(override), up_args[0])
         probe_args = [row["args"] for row in self.events("curl")]
         self.assertTrue(any("http://127.0.0.1:8180/v1/health" in args for args in probe_args), probe_args)
         self.assertTrue(any("http://127.0.0.1:3100/" in args for args in probe_args), probe_args)
@@ -619,12 +713,12 @@ services:
 
     def test_update_ref_cannot_name_a_file(self):
         (self.root/"version").write_text("tracked path\n")
-        result = self.run_script("update.sh", "--ref", "version", "--no-backup", "--yes")
+        result = self.run_script("update.sh", "--ref", "version", "--yes")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any(row["args"][0] == "checkout" for row in self.events("git")))
 
     def test_update_advances_existing_branch(self):
-        result = self.run_script("update.sh", "--ref", "main", "--no-backup", "--yes")
+        result = self.run_script("update.sh", "--ref", "main", "--yes")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root/"head").read_text(), "b"*40)
 
@@ -643,47 +737,54 @@ services:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(), [images["backend"], images["frontend"]])
 
-    def test_digest_present_built_image_is_snapshotted_for_rollback(self):
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--auto-rollback",
-                                 "--yes", BUILD_FAIL="1", IMAGE_DIGESTS="fixture-backend@sha256:old")
-        self.assertEqual(result.returncode, 1, result.stderr)
+    def test_update_anchors_all_observed_images_including_pulled_db(self):
+        result = self.run_script("update.sh", "--ref", "next", "--yes",
+                                 IMAGE_DIGESTS="fixture-backend@sha256:old")
+        self.assertEqual(result.returncode, 0, result.stderr)
         tags = [row["args"][1:] for row in self.events("docker") if row["args"][0] == "tag"]
-        self.assertEqual(tags, [["fixture-backend:latest", "fixture-backend:pre-20261006T000000Z"],
-                                ["fixture-backend:pre-20261006T000000Z", "fixture-backend:latest"]])
-        self.assertIn("previous images are running and healthy", result.stdout)
+        self.assertEqual({tag.split(":")[-1] for _, tag in tags}, {"db", "backend", "frontend"})
+        self.assertTrue(all(source == "sha256:"+"a"*64 for source, _ in tags))
+        record = json.loads((self.root/".morsewell-operations/current.json").read_text())
+        self.assertEqual(record["phase"], "complete")
+        self.assertTrue(Path(record["backup"]+".restore-pin").exists())
 
     def test_built_image_selection_propagates_config_failure(self):
         result = self.shell('built_stack_images', COMPOSE_CONFIG_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
 
-    def test_rollback_stops_on_retag_failure(self):
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--auto-rollback",
-                                 "--yes", BUILD_FAIL="1", TAG_FAIL="1")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertFalse(any("--no-build" in row["args"] for row in self.events("docker")))
-        self.assertNotIn("previous images are running and healthy", result.stdout)
+    def test_snapshot_failure_stops_before_replacement(self):
+        result = self.run_script("update.sh", "--ref", "next", "--yes", TAG_FAIL="1")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("required recovery image snapshot failed", result.stderr)
+        self.assertFalse((self.root/"replaced").exists())
+        self.assertFalse((self.root/".deploy-state").exists())
 
-    def test_rollback_verifies_image_identity(self):
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--auto-rollback",
-                                 "--yes", BUILD_FAIL="1", IMAGE_MISMATCH="1")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("not running the restored image", result.stderr)
-        self.assertNotIn("previous images are running and healthy", result.stdout)
+    def test_recovery_refuses_image_drift_and_never_rolls_back_schema(self):
+        result = self.run_script("update.sh", "--ref", "next", "--auto-rollback", "--yes", IMAGE_MISMATCH="1")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("running resources do not match the prepared target", result.stderr)
+        self.assertFalse((self.root/".deploy-state").exists())
+        recovery = self.run_script("recover.sh", IMAGE_MISMATCH="1")
+        self.assertNotEqual(recovery.returncode, 0, recovery.stderr)
+        self.assertIn("schema compatibility unknown", recovery.stderr)
+        self.assertEqual(sum("up" in row["args"] for row in self.events("docker")), 1)
 
     def test_update_validation_precedes_mutations(self):
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", VALIDATION_FAIL="1")
+        result = self.run_script("update.sh", "--ref", "next", VALIDATION_FAIL="1")
         self.assertEqual(result.returncode, 1)
         self.assertTrue(all(row["args"] == ["rev-parse", "--git-dir"] for row in self.events("git")))
         self.assertFalse(any("up" in row["args"] or "tag" in row["args"] for row in self.events("docker")))
 
-    def test_rollback_success_verifies_old_images_and_head(self):
-        result = self.run_script("update.sh", "--ref", "next", "--no-backup", "--auto-rollback",
-                                 "--yes", BUILD_FAIL="1")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("previous images are running and healthy", result.stdout)
+    def test_failed_build_restores_head_and_verifies_previous_runtime(self):
+        result = self.run_script("update.sh", "--ref", "next", "--yes", BUILD_FAIL="1")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("original checkout and runtime preserved", result.stderr)
         self.assertEqual((self.root/"head").read_text(), "a"*40)
-        self.assertTrue(any("{{.Image}}" in row["args"] for row in self.events("docker")))
+        self.assertFalse((self.root/"replaced").exists())
+        record = json.loads((self.root/".morsewell-operations/current.json").read_text())
+        self.assertEqual(record["phase"], "aborted")
+        self.assertEqual(set(record["anchors"]), {"db", "backend", "frontend"})
 
     def test_env_quotes_literals_interpolation_and_relative_path(self):
         (self.root/".env").write_text("BARE=#literal\r\nQUOTED='value # literal' # comment\r\n"
