@@ -1,105 +1,69 @@
 #!/usr/bin/env bash
-# Report the health of a deployed Morsewell stack.
+# Report the health, schema and release state of a deployed Morsewell stack.
 #
-# Read-only. Success requires healthy critical services and a verified release
-# with no pending operation.
+# Read-only. Exit 0 requires a valid environment, healthy critical services,
+# a database schema matching this checkout, a recorded release matching the
+# checked-out revision, and no pending operation.
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
-# shellcheck source=lib/release.sh
-source "${COMMON_SH_DIR}/release.sh"
-LIFECYCLE_OPERATION=recover
-
-# Read-only report: --dry-run would suppress every docker call and make a healthy
-# stack look like it was never created, so it is deliberately not accepted.
 COMMON_OPTS=()
+
+failures=()
+fail() { failures+=("$1"); }
 
 usage() {
   print_help \
-    "Report service health, versions, and disk usage for the Morsewell stack." \
-    "scripts/status.sh [options]" \
-    "--skip-disk           omit the slower disk and Docker storage sections"
+    "Report service health, schema, release and backup state." \
+    "scripts/status.sh [--skip-disk]" \
+    "--skip-disk           omit disk and Docker storage details"
 }
-
 SKIP_DISK=0
-
 while (( $# )); do
   case "$1" in
     --skip-disk) SKIP_DISK=1 ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
+    -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
   shift
 done
 
+require_linux
 require_docker
 require_compose_file
-
-enrollment="${ROOT_DIR}/.morsewell-deployment.json"
-enrolled=0
-if [[ -e ${enrollment} || -L ${enrollment} ]]; then
-  # Probe health against the same project and daemon used for release identity.
-  operation_identity verify recover
-  enrolled=1
+if [[ ! -f ${MANIFEST_FILE} ]]; then
+  warn "no deployment enrollment (${MANIFEST_FILE}); this checkout is not enrolled, so status cannot verify the target"
+  warn "create the enrollment described in DEPLOYMENT.md, then run make status"
+  exit 1
+fi
+if ! validate_deployment; then
+  warn "deployment enrollment validation failed"
+  exit 1
 fi
 
-failures=()
-fail() { failures+=("$1"); }
-
-# --- environment ------------------------------------------------------------
+header "Deployment"
+info "environment: ${DEPLOYMENT_ENV} (project ${PROJECT})"
+info "checkout:    ${ROOT_DIR}"
+info "database:    ${COMPOSE_DB_NAME} on ${DATA_PATH}"
 
 header "Environment"
-if [[ -f ${ENV_FILE} ]]; then
-  if env_output="$("${SCRIPTS_DIR}/check-env.sh" --quiet 2>&1)"; then
-    ok "${ENV_FILE} is valid"
-  else
-    warn "${ENV_FILE} has problems"
-    printf '%s\n' "${env_output}" | sed 's/^/    /' >&2
-    fail "environment"
-  fi
+if env_output="$("${SCRIPTS_DIR}/check-env.sh" --quiet 2>&1)"; then
+  ok "${ENV_FILE} is valid"
 else
-  warn "${ENV_FILE} is missing"
+  warn "${ENV_FILE} has problems"
+  printf '%s\n' "${env_output}" | sed 's/^/    /' >&2
   fail "environment"
 fi
 
-data_path="$(env_get POSTGRES_DATA_PATH || true)"
-[[ -n ${data_path} ]] || data_path="${ROOT_DIR}/data/postgres"
-info "database data directory: ${data_path}"
-
-# --- containers -------------------------------------------------------------
-
 header "Containers"
 compose ps -a || true
-
 for service in db backend frontend pgadmin; do
   state="$(container_state "${service}")"
   case ${state} in
     running\ \(health:\ healthy\)|running\ \(health:\ -\)) ok "${service}: ${state}" ;;
-    not\ created)
-      warn "${service}: ${state}"
-      fail "${service}"
-      ;;
     *) warn "${service}: ${state}"; fail "${service}" ;;
   esac
 done
-
-cloudflared_state="$(container_state cloudflared)"
-case ${cloudflared_state} in
-  running*) log "cloudflared: ${cloudflared_state}" ;;
-  not\ created) log "cloudflared: not created" ;;
-  *) warn "cloudflared: ${cloudflared_state}" ;;
-esac
-
-pgadmin_config_state="$(container_state pgadmin-config)"
-case ${pgadmin_config_state} in
-  exited*) log "pgadmin-config: ${pgadmin_config_state} (expected: it is a one-shot renderer)" ;;
-  *) log "pgadmin-config: ${pgadmin_config_state}" ;;
-esac
-
-# --- endpoints --------------------------------------------------------------
 
 header "Endpoints"
 probe() {
@@ -107,106 +71,75 @@ probe() {
   if http_ok "${url}" 5; then
     ok "${name}: ${url}"
   else
-    if (( critical )); then
-      warn "${name}: no response from ${url}"
-      fail "${name}"
-    else
-      warn "${name}: no response from ${url}"
-    fi
+    warn "${name}: no response from ${url}"
+    (( critical )) && fail "${name}"
   fi
 }
-
-probe "backend API" "$(compose_probe_url backend 8080 /v1/health "${API_PORT:-}" 8080)" 1
-probe "frontend" "$(compose_probe_url frontend 80 / "${FRONTEND_PORT:-}" 3000)" 1
-probe "pgAdmin" "$(compose_probe_url pgadmin 80 /misc/ping "" "${PGADMIN_PORT:-5050}")" 0
-
-if [[ ${DRY_RUN} == 0 ]]; then
-  if compose exec -T db sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; then
-    ok "database: accepting connections"
-  else
-    warn "database: pg_isready failed"
-    fail "database"
-  fi
+probe "backend API" "$(compose_probe_url backend 8080 /v1/health || printf 'http://127.0.0.1:8080/v1/health')" 1
+probe "frontend" "$(compose_probe_url frontend 80 / || printf 'http://127.0.0.1:3000/')" 1
+if pgadmin_url="$(compose_probe_url pgadmin 80 /misc/ping)"; then
+  probe "pgAdmin" "${pgadmin_url}" 0
+else
+  log "pgAdmin: no published port; skipped"
+fi
+if compose exec -T db sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; then
+  ok "database: accepting connections"
+else
+  warn "database: pg_isready failed"; fail "database"
 fi
 
-# --- images -----------------------------------------------------------------
+header "Schema"
+if schema_status; then
+  ok "database schema version ${SCHEMA_DB_VERSION} matches this checkout"
+else
+  warn "database schema version ${SCHEMA_DB_VERSION:-unknown} does not match required ${SCHEMA_REQUIRED_VERSION:-unknown}"
+  [[ -n ${SCHEMA_PENDING:-} ]] && info "pending migrations: ${SCHEMA_PENDING}"
+  fail "schema"
+fi
 
-header "Images"
-compose images || true
+header "Release"
+head_revision="$(git_in_root rev-parse HEAD 2>/dev/null || true)"
+recorded_revision="$(release_field revision 2>/dev/null || true)"
+if [[ -z ${recorded_revision} ]]; then
+  warn "no recorded release; deploy or update this installation"
+  fail "release"
+elif [[ -n ${head_revision} && ${recorded_revision} != "${head_revision}" ]]; then
+  warn "recorded release ${recorded_revision:0:12} does not match the checked-out revision ${head_revision:0:12}"
+  fail "release"
+else
+  ok "recorded release ${recorded_revision:0:12} (${DEPLOYMENT_ENV})"
+fi
+if operation_pending; then
+  warn "interrupted operation recorded: $(operation_field operation) at phase $(operation_field phase)"
+  warn "run scripts/recover.sh"
+  fail "operation"
+else
+  ok "no interrupted operation"
+fi
 
-# --- backups and disk -------------------------------------------------------
+header "Backups"
+newest="$(latest_backup)"
+pinned_count="$(find "${PINNED_DIR}" -maxdepth 1 -type f -name 'morsewell_*.sql.gz' 2>/dev/null | wc -l | tr -d '[:space:]')"
+if [[ -n ${newest} ]]; then
+  info "newest rotating backup: $(basename -- "${newest}") ($(human_size "${newest}"))"
+  mtime="$(stat -c %Y -- "${newest}" 2>/dev/null || date +%s)"
+  age_days=$(( ( $(date +%s) - mtime ) / 86400 ))
+  (( age_days < 7 )) || warn "the newest rotating backup is ${age_days} day(s) old; schedule 'make backup'"
+else
+  warn "no verified rotating backup found in ${BACKUP_DIR}; run make backup"
+fi
+info "pinned backups: ${pinned_count} in ${PINNED_DIR} (never pruned automatically)"
 
 if (( SKIP_DISK == 0 )); then
-  header "Backups"
-  newest="$(latest_backup)"
-  if [[ -n ${newest} ]]; then
-    count="$(list_backups | wc -l | tr -d '[:space:]')"
-    info "${count} dump(s) in ${BACKUP_DIR}, total $(human_size "${BACKUP_DIR}")"
-    info "newest: $(basename -- "${newest}") ($(human_size "${newest}"))"
-    mtime="$(stat -c %Y -- "${newest}" 2>/dev/null || date +%s)"
-    age_days=$(( ( $(date +%s) - mtime ) / 86400 ))
-    if (( age_days >= 7 )); then
-      warn "the newest backup is ${age_days} day(s) old; schedule 'make backup' (see DEPLOYMENT.md)"
-    fi
-  else
-    warn "no dumps found in ${BACKUP_DIR}; run 'make backup'"
-  fi
-
-  header "Storage"
-  if [[ -e ${data_path} ]]; then
-    info "database data: $(human_size "${data_path}") (${data_path})"
-  else
-    warn "database data directory ${data_path} does not exist"
-  fi
-  if df -h --output=source,size,used,avail,pcent -- "${data_path}" 2>/dev/null; then
-    :
-  else
-    log "df is unavailable for ${data_path}"
-  fi
+  header "Disk"
+  df -h -- "${ROOT_DIR}" "${BACKUP_DIR}" "$(dirname -- "${DATA_PATH}")" 2>/dev/null || log "df unavailable"
   printf '\n'
   docker system df || true
 fi
 
-# --- release -----------------------------------------------------------------
-
-header "Release"
-if command -v git >/dev/null 2>&1 && ( cd -- "${ROOT_DIR}" && git rev-parse --git-dir >/dev/null 2>&1 ); then
-  ref="$( cd -- "${ROOT_DIR}" && git rev-parse --short=12 HEAD )"
-  branch="$( cd -- "${ROOT_DIR}" && git rev-parse --abbrev-ref HEAD )"
-  info "checked-out revision: ${ref} (${branch})"
-  if [[ -n "$( cd -- "${ROOT_DIR}" && git status --porcelain --untracked-files=no )" ]]; then
-    warn "the working tree has uncommitted changes"
-  fi
-else
-  log "not a git checkout; revision unknown"
-fi
-
-release_ready=0
-if (( enrolled )); then
-  if journal status; then
-    release_ready=1
-  fi
-else
-  log "Operation: no verified deployment enrollment"
-  warn "Running revision unknown; unenrolled deployment"
-fi
-
-# --- verdict ----------------------------------------------------------------
-
-printf '\n'
+header "Verdict"
 if (( ${#failures[@]} )); then
-  warn "health and environment checks failed: ${failures[*]}"
-else
-  ok "health and environment checks passed"
-fi
-
-if (( ! release_ready )); then
-  warn "operational readiness: not ready (release verification or finalization outstanding)"
+  warn "not ready: ${failures[*]}"
   exit 1
 fi
-if (( ${#failures[@]} )); then
-  warn "operational readiness: not ready (health or environment checks failed)"
-  exit 1
-fi
-
-ok "operational readiness: ready"
+ok "ready"

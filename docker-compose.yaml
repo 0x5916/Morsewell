@@ -49,7 +49,8 @@ services:
     # Keep shm_size below the memory limit: /dev/shm is charged to the memory limit.
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-0}
     cpus: ${POSTGRES_CPU_LIMIT:-0}
-    # Operational scripts calculate the PGTune-mode capacity before creation.
+    # The operational scripts pass the tuner-derived capacity before creation;
+    # the value below is the fallback for direct `docker compose` use.
     shm_size: ${POSTGRES_SHM_SIZE:-${OPENCW_POSTGRES_SHM_SIZE:-2gb}}
     # Cap the log files. Nothing else truncates them and they live in Docker's data root,
     # so an unattended host would otherwise fill its disk. 10 MB x 3 per container.
@@ -104,8 +105,12 @@ services:
       PORT: "8080"
       DB_HOST: db
       DB_PORT: 5432
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      # Runtime role: DML only. The migration role is used only by the one-shot
+      # `migrate` commands (scripts/migrate.sh) and never by the running API.
+      DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
+      DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      DB_MIGRATION_USER: ${DB_MIGRATION_USER:-}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:-}
       DB_NAME: ${POSTGRES_DB}
       OWNER_EMAIL_ENABLED: ${OWNER_EMAIL_ENABLED:-false}
       OWNER_EMAIL_REPLY_TO: ${OWNER_EMAIL_REPLY_TO:-}
