@@ -25,6 +25,30 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # One-shot explicit migration step: applies the embedded versioned migrations
+  # before the API starts. The schema is never migrated implicitly by the server.
+  migrate:
+    image: morsewell-final-acceptance-backend:${SOURCE_REVISION:-local}
+    restart: "no"
+    build:
+      context: ../../backend
+      labels:
+        com.morsewell.test-stack: "true"
+    command: ["migrate", "up"]
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: ${POSTGRES_DB}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
   backend:
     image: morsewell-final-acceptance-backend:${SOURCE_REVISION:-local}
     container_name: ${COMPOSE_PROJECT_NAME}-backend
@@ -41,6 +65,11 @@ services:
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_NAME: ${POSTGRES_DB}
+      # Disposable acceptance stack only: it deliberately runs the bootstrap
+      # administrator as its runtime role instead of provisioning the
+      # least-privilege roles. Production deployment configuration must never
+      # set this (scripts/check-env.sh rejects it for a deployment).
+      DB_ALLOW_ADMIN_RUNTIME: "1"
       ADMIN_USER_ID: ${ADMIN_USER_ID:-}
       JWT_SECRET: ${JWT_SECRET}
       RESEND_API_KEY: morsewell-test-disabled
@@ -53,6 +82,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks: [internal, edge]
     logging:
       driver: json-file

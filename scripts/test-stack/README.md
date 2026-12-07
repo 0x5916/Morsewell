@@ -9,7 +9,7 @@ This directory runs the real Morsewell application locally for manual acceptance
 | Health     | Backend and same-origin nginx proxy                                     | `http://127.0.0.1:18080/v1/health` |
 | PostgreSQL | Dedicated `postgres:18.7-alpine3.24` container and named project volume | `127.0.0.1:15432`                  |
 
-The frontend uses `PUBLIC_API_BASE=/v1`, so browser requests stay same-origin and nginx proxies them to the private Compose network. This makes the production service-worker/offline behavior meaningful. Database migrations run through the backend's existing startup `AutoMigrate` path; no production endpoint or database is used.
+The frontend uses `PUBLIC_API_BASE=/v1`, so browser requests stay same-origin and nginx proxies them to the private Compose network. This makes the production service-worker/offline behavior meaningful. The schema is applied by a one-shot `migrate` Compose service (`backend migrate up`, the same explicit migration command used for a deployment) before the `backend` service starts; the server itself verifies the schema and refuses to serve an incompatible one. The disposable stack runs the bootstrap administrator as its runtime role (`DB_ALLOW_ADMIN_RUNTIME=1`) for convenience, which a real deployment configuration never does. No production endpoint or database is used.
 
 ## Commands
 
@@ -31,6 +31,8 @@ scripts/test-stack/manage.sh smoke          # cross-browser navigation/login/off
 ```
 
 After a Mac restart, start Docker Desktop and run `manage.sh start`. The named volume and mode-600 runtime credentials remain on disk until `reset --yes` or `clean --yes`.
+
+The schema is applied by the one-shot `migrate` service on every `start`; a stack created before the explicit-migration change must be recreated once with `scripts/test-stack/manage.sh reset --yes` (its AutoMigrate-created database has no migration history, so `migrate up` would refuse to overwrite it).
 
 ## Test accounts
 
