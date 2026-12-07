@@ -4,6 +4,17 @@
 
 Configuration defaults live in [example.env](../example.env); deployment steps live in [DEPLOYMENT.md](../DEPLOYMENT.md#postgresql-resource-tuning). Validate values with `make check` before recreating the container.
 
+## Database roles
+
+[roles.sql](roles.sql) creates or refreshes the database roles. [scripts/migrate.sh](../scripts/migrate.sh) runs it as `roles` during `make deploy` and during adoption of an existing installation, and operators re-run it after a role password rotation; the wrapper supplies the psql variables and runs the file once, so it is idempotent. Do not run it directly with shell-substituted credentials.
+
+| Role                     | Purpose                                                                                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_DB_USER`            | Least-privilege runtime role for the Go API. It owns nothing, cannot create objects, and receives DML on tables and sequences plus read-only access to the migration history.                                                              |
+| `DB_MIGRATION_USER`      | Schema owner used only by explicit migration commands. It owns schema `public` and existing tables/sequences so migrations need no database-admin rights; the Go migration runner also grants the runtime role its least privilege after applying. |
+
+`POSTGRES_USER` remains the bootstrap administrator for database creation, role provisioning and pgAdmin; the API never connects as it. `scripts/check-env.sh` requires `APP_DB_*` and `DB_MIGRATION_*`, rejects duplicate roles or passwords, and rejects `DB_ALLOW_ADMIN_RUNTIME=1` in a deployment.
+
 ## Choose a calculator
 
 New installations select `POSTGRES_TUNE_MODE=pgtune` in the template. Set `POSTGRES_MEMORY_LIMIT` to the RAM allocated to PostgreSQL alone, not total LXC RAM; leave other tuning lines commented. Remove the leading `#` from an optional line to enable its value (`//` is not an environment-file comment).
@@ -70,7 +81,7 @@ The script also supplies fixed `checkpoint_completion_target=0.9`, `default_stat
 | `POSTGRES_TUNE_EXTRA`                         | Extra server arguments appended last, such as `-c work_mem=8MB`                                                                                                                                                   |
 | `POSTGRES_TUNE_DISABLE=1`                     | Legacy image-default selection when mode is absent or `off`; conflicts with explicit `pgtune`/`legacy`                                                                                                            |
 
-Prefer adjusting the budget when several settings should scale together. Docker's [`shm_size`](https://docs.docker.com/reference/compose-file/services/#shm_size) controls `/dev/shm`, separate from PostgreSQL's `shared_buffers`. In PGTune mode, the operational scripts calculate capacity as RAM / 8, bounded to 64 MiB–2 GiB, before creating the container. A 2-GiB budget gives 256 MiB under this policy. An enabled `POSTGRES_SHM_SIZE` overrides it; `legacy`/`off` modes retain the 2-GiB fallback when omitted. Keep shared memory below the container memory limit: allocated `/dev/shm` counts toward it. Keep the connection ceiling above the backend pool plus administration and backup connections.
+Prefer adjusting the budget when several settings should scale together. Docker's [`shm_size`](https://docs.docker.com/reference/compose-file/services/#shm_size) controls `/dev/shm`, separate from PostgreSQL's `shared_buffers`. In PGTune mode the tuner derives a recommended capacity as RAM / 8, bounded to 64 MiB–2 GiB (a 2-GiB budget gives 256 MiB), and `db/tune.sh --shm` prints it for the current inputs. Set `POSTGRES_SHM_SIZE` explicitly to apply a size; otherwise Compose uses its static fallback, and `legacy`/`off` modes keep the 2-GiB fallback when omitted. Keep shared memory below the container memory limit: allocated `/dev/shm` counts toward it. Keep the connection ceiling above the backend pool plus administration and backup connections.
 
 Command-line settings override configuration-file values, including `ALTER SYSTEM`. Persistent overrides belong in the environment, not edits to `PGDATA`. Apply changes with `make deploy`/`make update`; a plain restart does not reload Compose configuration. Direct Compose commands use the static `2gb` shared-memory fallback unless a size is explicitly supplied: after reviewing a 256-MiB preview, for example, `POSTGRES_SHM_SIZE=256mb docker compose up -d db` recreates just the database with that capacity. Invalid inputs fail validation; a missing image entrypoint is fatal.
 

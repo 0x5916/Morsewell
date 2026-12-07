@@ -19,9 +19,9 @@ Run frontend commands from `frontend/` with Node 26 on `PATH` (for example, `exp
 | ---------- | ---------------------------------------------------------------------------------------- |
 | Frontend   | `npm run verify`, `npm run lint`, `npm run build`; focused `npm run test -- <test-path>` |
 | Backend    | `go test ./...`, `go vet ./...`                                                          |
-| Operations | `make check` validates `.env`; `make status` reports service health and disk usage       |
+| Operations | `make check` validates `.env`; `make status` reports health, schema and release state    |
 
-Use the [frontend guide](frontend/README.md) for individual gates and the [script reference](scripts/README.md) for operational options. Do not run deploy, update, restore, or database-changing commands as documentation checks.
+Use the [frontend guide](frontend/README.md) for individual gates and the [script reference](scripts/README.md) for operational options. Do not run deploy, update, rollback, restore, recovery or database-changing commands as documentation checks.
 
 ## Documentation maintenance
 

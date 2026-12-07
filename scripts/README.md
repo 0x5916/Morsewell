@@ -1,119 +1,80 @@
 # Operational scripts
 
-The root [Makefile](../Makefile) delegates deployment tasks to these Bash scripts. Run them on the Linux deployment host with Bash 4 or newer, Docker Compose v2 or newer, Python 3.9 or newer, Git, gzip, GNU utilities, and curl or wget. The pgAdmin renderer uses Python already included in its image. OpenSSL supports initial JWT generation. The scripts resolve repository paths from their own location and always operate on the root stack.
+The root [Makefile](../Makefile) delegates to these Bash scripts; the scripts are the source of truth, so `make` is never required. Run them on the Linux deployment host with Docker Compose v2, Bash 4+, Git, GNU coreutils and findutils, `flock`, `gzip`, `openssl`, and `curl` or `wget`. Python is not required. [DEPLOYMENT.md](../DEPLOYMENT.md) owns installation, configuration, adoption, exposure and recovery; [example.env](../example.env) owns configuration defaults; [db/README.md](../db/README.md) owns PostgreSQL tuning.
 
-[DEPLOYMENT.md](../DEPLOYMENT.md) owns installation, public access, credentials, and recovery. [example.env](../example.env) owns Compose configuration defaults; [db/README.md](../db/README.md) owns database tuning. The separate [local test stack](test-stack/README.md) is a loopback-only, disposable environment for full-stack manual acceptance; it is not a deployment script and never uses the production Compose project.
+Every script supports `--help`. Mutating commands accept `--dry-run` (print the commands instead of running them) and, where they prompt, `--yes` (assume yes); `recover.sh` accepts only `--abort`, and the read-only `check-env.sh`, `tune.sh` and `status.sh` take neither flag.
 
-## Script reference
+## Command reference
 
-Every operational Bash script accepts `--help`. Options below supplement that help. Use `--dry-run` to inspect mutations before a deployment operation; read-only scripts reject it.
+| Script / make target        | Options                                                                                          | Behavior                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `check-env.sh` / `make check` | `--quiet`, `--env-file PATH`                                                                   | Validate `.env` and report every problem in one pass; no mutations. Exit 1 on problems, 0 with warnings.                            |
+| `tune.sh` / `make tune`     | `--env-file PATH`                                                                                | Read-only PostgreSQL tuning and shared-memory preview; no Docker or database access.                                                 |
+| `deploy.sh` / `make deploy` | `--timeout SECONDS`, `--dry-run`, `--yes`                                                        | First installation: validate, build, start db, provision roles, migrate, start services, verify, record release.                      |
+| `update.sh` / `make update` | `--ref REF`, `--timeout SECONDS`, `--dry-run`, `--yes`                                          | Clean-tree target resolution, build, pinned backup, migrate, replace services, verify, advance branch and record release.           |
+| `rollback.sh` / `make rollback` | `--to REVISION`, `--timeout SECONDS`, `--dry-run`, `--yes`                                   | Application-only rollback when the live schema matches the target; never changes the database; leaves the checkout detached.         |
+| `backup.sh` / `make backup` | `--keep N`, `--pinned`, `--print-path`, `--encrypt-to RECIPIENT`, `--dry-run`                    | Verified `pg_dump` archive plus JSON manifest; rotating retention, optional `age` copy. No prompts and no `--yes`.                    |
+| `restore.sh` / `make restore` | `[FILE]`, `--file PATH`, `--legacy`, `--check`, `--dry-run`, `--yes`                             | Restore into a separate database, verify, confirm, cut over, keep the previous database; `--check` only rehearses and removes the staging database. |
+| `recover.sh` / `make recover` | `--abort`                                                                                     | Reconcile an interrupted operation; `--abort` marks the record aborted without touching services.                                    |
+| `status.sh` / `make status` | `--skip-disk`                                                                                    | Read-only health, schema, release, backup and (optionally) disk verdict. Exit 0 only when everything passes.                         |
+| `migrate.sh`                | `status`, `up`, `adopt`, `roles`, `verify`; `--yes`, `--dry-run`                                 | Explicit schema management through the backend image. `adopt` requires `--yes`; `status`/`verify` are read-only.                     |
 
-| Script and Make target        | Options                                                                                                                         | Behavior                                                                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `check-env.sh` / `make check` | `--quiet`, `--env-file PATH`                                                                                                    | Validates required values, formats, and optional tuning values; reports all errors; no mutations                                    |
-| `tune.sh` / `make tune`       | `--env-file PATH`                                                                                                               | Previews database tuning and shared-memory capacity; no Docker or database changes                                                  |
-| `deploy.sh` / `make deploy`   | `--timeout SECONDS`, `--dry-run`, `--yes`                                                                                       | Requires enrollment, refuses existing databases and containers, validates config/ports, builds/starts, verifies health                                                       |
-| `update.sh` / `make update`   | `--ref REF`, `--timeout SECONDS`, `--keep N`, `--dry-run`, `--yes`                            | Journals the update, retains recovery resources, builds before replacing services, and verifies the observed release |
-| `backup.sh` / `make backup`   | `--keep N`, `--dir PATH`, `--no-globals`, `--print-path`, `--dry-run`                                                           | Writes verified gzip plain-SQL dump and optional globals dump; rotates retained dumps; never prompts                                |
-| `restore.sh` / `make restore` | Positional file or `--file PATH`, `--globals PATH`, `--no-globals`, `--append`, `--no-backup`, `--keep N`, `--dry-run`, `--yes` | Defaults to newest dump and replaces live database; accepts `.sql` and `.sql.gz`                                                    |
-| `status.sh` / `make status`   | `--skip-disk`                                                                                                                   | Reads environment, containers, endpoints, database readiness, release record, images, backups, and disk                             |
+`make` passes variables through: `DRY_RUN=1`, `YES=1`, `KEEP=N`, `FILE=path`, `REF=revision`, `TO=revision`, `TIMEOUT=seconds`. `make status` has no `--skip-disk`; call `scripts/status.sh --skip-disk` for the compact form. `make recover` has no `--abort`; call `scripts/recover.sh --abort`. Service waits default to 240 seconds; backup retention defaults to 14 archives.
 
-Timeout defaults to 240 seconds per service; retention defaults to 14 dumps. `--keep 0` disables pruning. Restore, status, and retention recognize both `morsewell_*.sql.gz` and historical `opencw_*.sql.gz` dumps. Positive retention removes data dumps together with their companion globals; pinned recovery dumps can temporarily exceed the limit. Numeric options accept leading zeros as decimal and reject overflow. `backup.sh` rejects `--yes`; `check-env.sh` and `status.sh` reject both `--yes` and `--dry-run`. Managed updates require a pre-update backup. The former automatic image rollback cannot run after replacement has been attempted because database compatibility is unknown.
+## Common invocations
 
 ```bash
-make check
-make tune
-scripts/tune.sh --env-file /opt/morsewell/.env
-MORSEWELL_EXPECT_ENV=test make update DRY_RUN=1
-MORSEWELL_EXPECT_ENV=test scripts/update.sh --ref RELEASE
-MORSEWELL_EXPECT_ENV=test scripts/recover.sh
-MORSEWELL_EXPECT_ENV=test scripts/backup.sh --keep 30
-MORSEWELL_EXPECT_ENV=test scripts/restore.sh --file backups/morsewell_TIMESTAMP.sql.gz
-MORSEWELL_EXPECT_ENV=test scripts/status.sh --skip-disk
+MORSEWELL_EXPECT_ENV=production make check
+MORSEWELL_EXPECT_ENV=production scripts/restore.sh --check   # rehearse a restore without a cutover
+MORSEWELL_EXPECT_ENV=production make deploy
+MORSEWELL_EXPECT_ENV=production make update REF=main DRY_RUN=1
+MORSEWELL_EXPECT_ENV=production scripts/backup.sh --keep 30 --encrypt-to <age-recipient>
+MORSEWELL_EXPECT_ENV=production scripts/restore.sh --file backups/morsewell_<stamp>.sql.gz
+MORSEWELL_EXPECT_ENV=production scripts/migrate.sh status
+MORSEWELL_EXPECT_ENV=production make recover
 ```
 
-The shared [pgAdmin renderer](render-pgadmin.py) runs inside `pgadmin-config` in both stacks. It uses the image's Python runtime to publish JSON and a private per-login passfile.
+## Environment overrides
+
+| Variable                                    | Meaning                                                                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `MORSEWELL_EXPECT_ENV`                      | Required by every managed command (`test`, `production` or `private`); must equal the enrollment's `environment`.                   |
+| `ENV_FILE`                                  | Configuration path; must resolve to the enrolled `env_file`.                                                                         |
+| `BACKUP_DIR`                                | Backup lookup/output directory; must match the enrolled `backup_dir`.                                                                |
+| `MORSEWELL_COMPOSE_FILES`                   | Colon-separated Compose files replacing the default base plus `docker-compose.override.yaml`; must include the base file.             |
+| `BACKUP_RETENTION`                          | Default rotating retention for `backup.sh`, overridden by `--keep N`; pinned pre-update/pre-cutover backups are never pruned.       |
+| `DRY_RUN=1`, `ASSUME_YES=1`                 | Environment equivalents of `--dry-run`/`--yes` for scripts that support them.                                                       |
+| `MIN_FREE_MB`, `MIN_FREE_INODES`            | Free-space and inode gates for deploy/update/restore (defaults 1024 MiB and 1000 inodes).                                           |
+
+These are process environment variables; never pass deployment secrets on the command line. The scripts use whichever Docker daemon the host's `docker` command targets, so run them from the same host and mount namespace as scheduled jobs.
 
 ## Safety and exit behavior
 
-The environment parser reads values without sourcing shell code. Dry-run prints mutating commands; read-only validation and prerequisites can still fail. `tune.sh` needs only tuning inputs; credentials and Docker are not required. It rejects `--dry-run`/`--yes` because it never mutates state. Deploy/update refuse success if database/backend/frontend/pgAdmin container checks or backend, frontend or pgAdmin HTTP probes fail.
+Mutating operations take one `flock` on `.morsewell-operation.lock`, so a second deploy, update, rollback, backup, restore, recovery or `migrate up|adopt|roles` fails with "another operation is already running". The nested backup inside update/restore inherits the lock; `migrate status|verify` and `status.sh` are lock-free reads.
 
-`status.sh` and `make status` report health and environment checks, the observed release, journal stage and operational readiness. Supply `MORSEWELL_EXPECT_ENV` for the enrolled environment. Exit 0 requires passing health and environment checks, a verified observed release and a terminal journal. A pending journal exits 1 even if the previous or target release matches the running services. If it remains pending after an operation exits, follow [interrupted operations](../DEPLOYMENT.md#interrupted-operations). Missing or unverifiable release state exits 1, including on a healthy legacy stack after code-only adoption and on an uninitialized deployment. Use the container and endpoint sections for health diagnostics on those stacks. Status treats a missing or unhealthy pgAdmin container as a failure. pgAdmin HTTP, Cloudflared and backup recency remain warnings.
+A recorded operation in a non-terminal phase makes deploy, update, rollback, restore and standalone `migrate up|adopt` refuse to start until `scripts/recover.sh` runs; `backup.sh` and `status.sh` are allowed. `--dry-run` validates the target and prints mutations, but can still fail on prerequisites, and no state, backup or release record is written. `status.sh` needs the enrollment file and `MORSEWELL_EXPECT_ENV`; an unenrolled checkout exits 1.
 
-`recover.sh` validates enrollment and takes the operation locks. An absent current journal is a successful no-op. An unreadable, invalid or unsafe journal is refused.
-
-Update refuses a dirty tracked working tree and resolves one compatible commit. Changes to tracked operational inputs under `scripts/`, `db/`, `Makefile`, the root Git attributes or the conventional Compose override require separate code-only adoption. Test and guide paths are excluded. Branch updates require a fast-forward and advance the ref after health verification. An explicit tag or commit leaves HEAD detached after success. A dry run checks the currently enrolled stack and reports the locally resolved target without switching or recording a release. See [interrupted operations](../DEPLOYMENT.md#interrupted-operations) for the journal, observed release, and recovery restrictions.
-
-Restore normally requires typing the target database name; `--yes` or `ASSUME_YES=1` bypasses prompts. It stages and decompresses both inputs before confirmation, confirms the running container's database name, and takes a pinned recovery backup before database recreation. Pruning runs after successful verification. On failure the pin protects recovery from scheduled retention; remove the reported `.restore-pin` marker only after recovery. The data load into the recreated database uses `ON_ERROR_STOP` and one transaction, but the old database has already been dropped. `--append` writes into the live schema without one transaction and can leave partial changes on failure. Globals run before database recreation with `ON_ERROR_STOP`; only duplicate `CREATE ROLE` errors are ignored. Other globals errors stop the restore before the database is dropped. Restart the backend after restoring. Use a separate scratch database to rehearse recovery.
-
-Deploy, update, backup and restore use the same [identity and lock helper](lib/deployment.py). A single deployment operator and shared Linux host mount namespace must use the same physical `/run/morsewell-locks` directory. Provision it as operator-owned mode `0700` under the trusted `/run` parent. Each resource directory is a kernel lock anchor keyed by daemon/project, database storage or backup directory. Nested backups inherit the locks, and recovery takes the same locks. Contention reports the operation and PID when available. Keep the directory, resource directories and owner files in place while any operation can run. Owner-file replacement cannot split a held directory lock. A privileged actor can still replace the directory anchor or mount namespace. Direct Docker and legacy commands remain outside this admission control.
-
-Run `MORSEWELL_EXPECT_ENV=test scripts/check-deployment.sh` for read-only enrollment validation. It performs the same identity checks against an existing stack and inspects the lock directory without acquiring or creating locks. It requires Linux and Python 3.9+. See the [adoption runbook](../DEPLOYMENT.md#code-only-adoption-from-the-pve-104-test-checkout) for mismatch handling and backup coverage.
-
-Backups use credentials inside the database container, stage privately, validate nonempty SQL and gzip, and atomically publish complete files. Failed staging files are cleaned after catchable exits. `--print-path` puts only the new dump path on stdout and logs on stderr. Dumps made in pgAdmin custom format are outside this script format and require `pg_restore`.
-
-## Files and environment overrides
-
-| Path or variable                     | Meaning                                                                                      |
-| ------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `backups/morsewell_TIMESTAMP.sql.gz` | Data dump; collision suffixes preserve runs in the same second                               |
-| `backups/globals/`                   | Companion globals dumps                                                                      |
-| `.deploy-state`                      | Private JSON observed-release record with revision, enrollment fingerprint, effective Compose fingerprint, service image IDs and Compose hashes, operation ID and verification time                                    |
-| `BACKUP_DIR`                         | Backup lookup/output directory; default root `backups/`                                      |
-| `BACKUP_RETENTION`                   | Retention default for backup and pre-update/pre-restore dumps                                |
-| `STATE_FILE`                         | Release-record path. Managed commands require the checkout's `.deploy-state`.                                                                 |
-| `ENV_FILE`                           | Override parsing/validation/bootstrap and Compose environment file; default root `.env`      |
-| `MORSEWELL_COMPOSE_FILES`            | Colon-separated Compose base + override files; relative paths resolve from the checkout root |
-| `docker-compose.override.yaml`       | Conventional deployment override loaded automatically beside the base file                   |
-| `API_PORT`, `FRONTEND_PORT`          | Explicit host probe overrides; otherwise derived from effective Compose published ports      |
-| `PGADMIN_PORT`                       | pgAdmin probe fallback; the effective Compose published port wins when present               |
-| `DRY_RUN=1`, `ASSUME_YES=1`          | Environment equivalents for scripts that support the corresponding operation                 |
-
-These overrides are process environment variables. Managed commands require paths to match enrollment and an explicit `MORSEWELL_EXPECT_ENV` of `test`, `production` or `private`. Compose receives the enrolled `--env-file` with a minimal process environment. Unset inherited Docker, Compose and host probe overrides before running a managed command. Parsing handles quoted values, whitespace, inline comments, and CRLF without executing shell code. Tuning inputs must be literal and reject `$` interpolation, keeping their preview independent of Docker. For other inputs, dollar-containing unquoted/double-quoted values are resolved by Compose's read-only `config --environment` command; single-quoted values stay literal. `check-env.sh --env-file PATH` is a validation-only override.
-
-The scripts pass every Compose file explicitly, so `docker-compose.override.yaml` is included when present even though Compose cannot auto-discover it through `-f`. `MORSEWELL_COMPOSE_FILES` replaces that default list; include the base file and pass the same value to deploy, update, status and recovery. Before build/up, deploy/update run `docker compose config --quiet` against that list and reject published host ports already held by other containers, while ignoring the current project's own containers. Health probes use the same files and resolve host ports from their published mappings; keep `API_PORT`/`FRONTEND_PORT`/`PGADMIN_PORT` only as explicit fallbacks.
-
-In PGTune mode, the wrapper supplies calculated `POSTGRES_SHM_SIZE` before Compose creates the database; an explicit value wins. Use `make tune` to preview and `make deploy`/`make update` to apply. Direct `docker compose` commands do not calculate shared memory and use their static `2gb` fallback unless the size is explicit; see [database tuning](../db/README.md#overrides-and-shared-memory).
+Deploy, update, rollback, restore and recovery report failures on stderr and exit nonzero, leaving the operation record for diagnosis. Update and rollback refuse a dirty tracked tree; update also refuses a target revision that changes operational tooling (`scripts/`, `db/roles.sql`, `db/tune.sh`, `db/pgtune.sh`, `db/README.md`, `Makefile`, `docker-compose.yaml`, `example.env`). Restore asks you to type the staging database name unless `--yes`; it never drops or overwrites the live database. `backup.sh --print-path` writes only the archive path to stdout and logs to stderr.
 
 ## Scheduled runs
 
-Configure the deployment host's cron PATH so Bash, Docker, gzip, and HTTP probe tools are available. For a checkout at `/opt/morsewell`, example entries are:
+Configure the deployment host's cron `PATH` with Bash, Docker, gzip and curl/wget, and set `MORSEWELL_EXPECT_ENV` in every job. For a checkout at `/opt/morsewell`:
 
 ```cron
 15 3 * * * MORSEWELL_EXPECT_ENV=production /opt/morsewell/scripts/backup.sh >> /var/log/morsewell-backup.log 2>&1
 */5 * * * * MORSEWELL_EXPECT_ENV=production /opt/morsewell/scripts/status.sh --skip-disk >> /var/log/morsewell-status.log 2>&1
 ```
 
-A status job supplies an exit code and log for your monitoring. Keep backup storage off the host, rotate cron logs separately, and [rehearse restoration](../DEPLOYMENT.md#backups-and-recovery).
+Status provides the exit code and log for your monitoring; a backup log records each published archive and retention result. Keep backup storage off the host and rotate cron logs separately.
 
 ## Troubleshooting
 
-Read `docker compose logs --tail=100 SERVICE` after failed deployment verification. A repeated container restart is detected early; backend failures commonly need the required email/token/database configuration checked. A missing tuner entrypoint needs the complete checkout and correct bind mount. Unexpected database budgets are covered by the [tuning guide](../db/README.md).
+- A failed deploy/update leaves the stack and database untouched before service replacement; after replacement, run `scripts/recover.sh` before anything else.
+- `status.sh` exits 1 on unhealthy containers, unmatched schema or release, or a pending operation; read its sections in order (Deployment, Environment, Containers, Endpoints, Schema, Release, Backups).
+- A port-conflict or invalid Compose error happens before any service is replaced; compare the effective configuration with `docker compose config`.
+- An update refusing a revision that changes operational tooling is expected: perform that change as a reviewed manual checkout, then update again.
+- A restore refused before cutover reports the reason (missing manifest unless `--legacy`, checksum mismatch, incompatible schema, no space); the live database remains untouched.
 
-For a missing upstream, configure branch tracking or pass `--ref`. A detached checkout still requires an explicit compatible `--ref`. pgAdmin's initialized account ignores later edits to `PGADMIN_DEFAULT_*`; reset it through pgAdmin as described in [administration](../DEPLOYMENT.md#pgadmin-administration). Diagnose its web login separately from a failed database connection.
+## Checks
 
-## Regression checks
-
-The opt-in [UI acceptance stack](../DEPLOYMENT.md#isolated-ui-acceptance-stack)
-has a separate Compose project, source snapshot, disposable database and private
-runtime files. Its `check-api.py` exercises the actual V1 contracts through SSH
-forwarding. It never substitutes for native-browser or screen-reader acceptance.
-`acceptance-stack/preview.py` serves a local static build through that private API
-for Android USB preview setup.
-
-Run `python3 scripts/tests/test-operations.py` from the root; CI runs the same suite in the **Deployment script tests** job. Fixtures copy scripts into temporary directories and stub Docker, Git network operations, and host utilities; they never use the live database or project `.env`. The runner prefers Bash 4 or newer. A macOS Bash 3 compatibility run removes only the version guard in copied scripts and reports the unavailable native Bash 4 gate. Run shell syntax checks separately and rehearse recovery on an isolated Linux stack before production use.
-
-The [deployment identity integration test](tests/test-deployment-identity.py) requires an empty dedicated Linux VM, a local default Docker context, Compose, and a root-owned `/run/morsewell-disposable-test` containing the verified guest daemon ID. On GitHub-hosted CI the dedicated job creates this marker. For a local rehearsal, check the guest hostname, mounts, Docker context, and empty container and volume listings before creating the marker **inside the guest** with `docker info --format '{{.ID}}' | sudo tee /run/morsewell-disposable-test`. Provision the root-owned `0700` lock directory described above, then run `sudo -H python3 scripts/tests/test-deployment-identity.py` in the guest checkout. It seeds synthetic PostgreSQL progress, runs the updater against disposable Git history, tests cross-checkout contention and process-group kill, then removes its fixture stack. Run `python3 scripts/tests/test-deployment-locks.py` for focused lock unit tests. A custom `DOCKER_CONFIG` is permitted and used consistently for context verification and Docker calls.
-
-Run `node --test scripts/validate-messages.test.mjs` from `frontend/` for nine catalogue-validation regression cases.
-
-After building the patched pgAdmin image, run its native/Python Brotli and HTTP-decoding compatibility checks in an isolated container. These use no application volumes, credentials, or network:
-
-```bash
-docker run --rm -i --network none --read-only --cap-drop ALL \
-  --security-opt no-new-privileges --memory 128m --pids-limit 32 \
-  --entrypoint /venv/bin/python3 morsewell-pgadmin:9.19.0-brotli1.2.1 \
-  -B - < scripts/tests/test-brotli-runtime.py
-```
-
-The checks verify the upstream block-switch fix, patched versions, valid single/streamed/HTTP decoding, and malformed/truncated input rejection. They are compatibility and patch-presence checks; they do not attempt code execution against a running service. See the [approved remediation contract](../docs/http2shell-remediation.md).
+CI runs `bash -n` over `scripts/*.sh` and `scripts/lib/*.sh`, then `python3 scripts/tests/test-scripts.py` (pure helper and validation checks) in the **Deployment script unit checks** job, and the disposable Docker/Linux suite `python3 scripts/tests/integration.py --verbose` in the **Disposable deployment integration** job. Run the latter on a dedicated Linux Docker host, never against a live deployment. Backup archives are PostgreSQL 18 plain-SQL dumps; restore them with the same pinned image (its `psql` understands the dump trailer), not an older client. [db/README.md](../db/README.md) owns the PostgreSQL tuner tests; the pgAdmin image has [its own runtime check](tests/test-brotli-runtime.py).
