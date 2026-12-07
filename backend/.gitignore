@@ -62,6 +62,8 @@ morsewell-backend
 opencw-backend
 *.sql
 *.sql.gz
+# Versioned schema migrations are source, not database dumps.
+!internal/databases/migrations/*.sql
 backups/
 logs/
 *.log

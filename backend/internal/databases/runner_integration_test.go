@@ -1,0 +1,487 @@
+package databases
+
+import (
+	"context"
+	"database/sql"
+	"io"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"morsewell/internal/testdb"
+
+	"github.com/google/uuid"
+)
+
+// These integration tests run against a disposable PostgreSQL server named by
+// MORSEWELL_TEST_DATABASE_DSN and create/drop their own uniquely named
+// databases. They never touch a shared application database.
+
+func boolPointer(value bool) *bool { return &value }
+
+func openTestDB(t *testing.T, dsn string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open disposable database: %v", err)
+	}
+	db.SetMaxOpenConns(4)
+	if err := db.PingContext(t.Context()); err != nil {
+		_ = db.Close()
+		t.Fatalf("connect to disposable database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func mustExec(t *testing.T, db *sql.DB, statement string, args ...any) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(), statement, args...); err != nil {
+		t.Fatalf("exec %q: %v", statement, err)
+	}
+}
+
+func querySingle[T any](t *testing.T, db *sql.DB, statement string, args ...any) T {
+	t.Helper()
+	var value T
+	if err := db.QueryRowContext(t.Context(), statement, args...).Scan(&value); err != nil {
+		t.Fatalf("query %q: %v", statement, err)
+	}
+	return value
+}
+
+// dsnWithDatabase rewrites the database name of a keyword-string or URL DSN.
+func dsnWithDatabase(t *testing.T, dsn, database string) string {
+	t.Helper()
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		parsed, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatalf("parse test DSN: %v", err)
+		}
+		parsed.Path = "/" + database
+		return parsed.String()
+	}
+	fields := strings.Fields(dsn)
+	replaced := false
+	for index, field := range fields {
+		if strings.HasPrefix(field, "dbname=") {
+			fields[index] = "dbname=" + database
+			replaced = true
+		}
+	}
+	if !replaced {
+		fields = append(fields, "dbname="+database)
+	}
+	return strings.Join(fields, " ")
+}
+
+// dsnWithCredentials rewrites the role and password of a keyword-string or URL
+// DSN for least-privilege runtime verification.
+func dsnWithCredentials(t *testing.T, dsn, user, password string) string {
+	t.Helper()
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		parsed, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatalf("parse test DSN: %v", err)
+		}
+		parsed.User = url.UserPassword(user, password)
+		return parsed.String()
+	}
+	fields := strings.Fields(dsn)
+	var filtered []string
+	for _, field := range fields {
+		if strings.HasPrefix(field, "user=") || strings.HasPrefix(field, "password=") {
+			continue
+		}
+		filtered = append(filtered, field)
+	}
+	filtered = append(filtered, "user="+user, "password="+password)
+	return strings.Join(filtered, " ")
+}
+
+// newTestDatabase creates an isolated database on the disposable server and
+// removes it (and all of its data) when the test finishes.
+func newTestDatabase(t *testing.T) string {
+	t.Helper()
+	adminDSN := testdb.DSN(t)
+	admin := openTestDB(t, dsnWithDatabase(t, adminDSN, "postgres"))
+	database := "morsewell_mig_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	mustExec(t, admin, `CREATE DATABASE "`+database+`"`)
+	t.Cleanup(func() {
+		cleanup, err := sql.Open("pgx", dsnWithDatabase(t, adminDSN, "postgres"))
+		if err != nil {
+			t.Logf("open cleanup connection: %v", err)
+			return
+		}
+		defer func() { _ = cleanup.Close() }()
+		if _, err := cleanup.Exec(`DROP DATABASE IF EXISTS "` + database + `" WITH (FORCE)`); err != nil {
+			t.Logf("drop disposable database %q: %v", database, err)
+		}
+	})
+	return dsnWithDatabase(t, adminDSN, database)
+}
+
+func embeddedMigrations(t *testing.T) []Migration {
+	t.Helper()
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return migrations
+}
+
+func applyEmbedded(t *testing.T, dsn string, options ApplyOptions) {
+	t.Helper()
+	if options.Output == nil {
+		options.Output = io.Discard
+	}
+	if err := ApplyMigrations(t.Context(), dsn, options); err != nil {
+		t.Fatalf("apply embedded migrations: %v", err)
+	}
+}
+
+func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
+	dsn := newTestDatabase(t)
+	ctx := t.Context()
+	var output strings.Builder
+	applyEmbedded(t, dsn, ApplyOptions{Output: &output})
+	for _, want := range []string{"applied_version=1 name=baseline", "applied_version=2 name=normalize_legacy_indexes"} {
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("migrate output %q missing %q", output.String(), want)
+		}
+	}
+
+	status, err := SchemaStatus(ctx, dsn)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if want := [3]string{"database_version=2", "required_version=2", "pending=none"}; status.Lines() != want {
+		t.Fatalf("status lines = %v, want %v", status.Lines(), want)
+	}
+	if err := status.Err(); err != nil {
+		t.Fatalf("status problems: %v", err)
+	}
+	if err := VerifySchema(ctx, dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+
+	db := openTestDB(t, dsn)
+	applicationTables := querySingle[int](t, db, `
+		SELECT count(*) FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_name <> 'schema_migrations'`)
+	if applicationTables != 20 {
+		t.Fatalf("application tables = %d, want 20", applicationTables)
+	}
+	historyTable := querySingle[bool](t, db, "SELECT to_regclass('public.schema_migrations') IS NOT NULL")
+	if !historyTable {
+		t.Fatal("schema_migrations table missing")
+	}
+	rows, err := db.QueryContext(ctx, "SELECT version, name, checksum, applied_by, execution_ms FROM schema_migrations ORDER BY version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	migrations := embeddedMigrations(t)
+	index := 0
+	for rows.Next() {
+		var version int64
+		var name, checksum, appliedBy string
+		var executionMS int
+		if err := rows.Scan(&version, &name, &checksum, &appliedBy, &executionMS); err != nil {
+			t.Fatal(err)
+		}
+		if index >= len(migrations) {
+			t.Fatalf("unexpected extra history row version %d", version)
+		}
+		want := migrations[index]
+		if version != want.Version || name != want.Name || checksum != want.Checksum {
+			t.Fatalf("history row %d = %d/%s/%s, want %d/%s/%s", index, version, name, checksum, want.Version, want.Name, want.Checksum)
+		}
+		if strings.TrimSpace(appliedBy) == "" {
+			t.Fatalf("history row %d has no applied_by", index)
+		}
+		if executionMS < 0 {
+			t.Fatalf("history row %d has negative execution_ms %d", index, executionMS)
+		}
+		index++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if index != 2 {
+		t.Fatalf("history rows = %d, want 2", index)
+	}
+}
+
+func TestApplyMigrationsIsIdempotentAndPreservesData(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	db := openTestDB(t, dsn)
+	mustExec(t, db, `INSERT INTO users (id, username, email, password) VALUES (gen_random_uuid(), 'existing-user', 'existing@example.invalid', 'unused')`)
+
+	var second strings.Builder
+	applyEmbedded(t, dsn, ApplyOptions{Output: &second})
+	if second.Len() != 0 {
+		t.Fatalf("second migrate run applied versions: %q", second.String())
+	}
+	if users := querySingle[int](t, db, "SELECT count(*) FROM users WHERE username = 'existing-user'"); users != 1 {
+		t.Fatalf("seeded user count = %d, want 1", users)
+	}
+	if history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); history != 2 {
+		t.Fatalf("history rows = %d, want 2", history)
+	}
+}
+
+func TestApplyMigrationsRollsBackFailingMigration(t *testing.T) {
+	dsn := newTestDatabase(t)
+	failing := []Migration{
+		{Version: 1, Name: "first", Filename: "0001_first.sql", SQL: `CREATE TABLE migration_probe_one (id bigint PRIMARY KEY);`},
+		{Version: 2, Name: "second", Filename: "0002_second.sql", SQL: `CREATE TABLE migration_probe_two (id bigint PRIMARY KEY);
+SELECT morsewell_missing_function();`},
+	}
+	err := ApplyMigrations(t.Context(), dsn, ApplyOptions{Migrations: failing, Output: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "0002_second") {
+		t.Fatalf("ApplyMigrations error = %v, want failure naming migration 0002_second", err)
+	}
+	db := openTestDB(t, dsn)
+	if !querySingle[bool](t, db, "SELECT to_regclass('public.migration_probe_one') IS NOT NULL") {
+		t.Fatal("successful first migration was not applied")
+	}
+	if querySingle[bool](t, db, "SELECT to_regclass('public.migration_probe_two') IS NOT NULL") {
+		t.Fatal("failing migration left a partial table behind")
+	}
+	history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations WHERE version = 2")
+	if history != 0 {
+		t.Fatalf("failing migration left %d history row(s)", history)
+	}
+	if applied := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); applied != 1 {
+		t.Fatalf("history rows = %d, want only version 1", applied)
+	}
+}
+
+func TestChecksumDriftIsRefused(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	db := openTestDB(t, dsn)
+	mustExec(t, db, `UPDATE schema_migrations SET checksum = 'tampered' WHERE version = 2`)
+
+	status, err := SchemaStatus(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "migration 2 (normalize_legacy_indexes) checksum mismatch") {
+		t.Fatalf("status problems = %v, want checksum drift naming version 2", err)
+	}
+	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("verify error = %v, want checksum mismatch", err)
+	}
+}
+
+func TestNewerDatabaseSchemaIsRefused(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	db := openTestDB(t, dsn)
+	mustExec(t, db, `INSERT INTO schema_migrations (version, name, checksum, applied_by, execution_ms) VALUES (99, 'future', 'x', 'test', 0)`)
+
+	status, err := SchemaStatus(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "newer than this build supports (2)") {
+		t.Fatalf("status problems = %v, want newer-than-build message", err)
+	}
+	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "newer than this build supports (2)") {
+		t.Fatalf("verify error = %v, want newer-than-build message", err)
+	}
+}
+
+func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
+	dsn := newTestDatabase(t)
+	ctx := t.Context()
+	baseline := embeddedMigrations(t)[0]
+	mustExec(t, openTestDB(t, dsn), baseline.SQL)
+
+	status, err := SchemaStatus(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := [3]string{"database_version=none", "required_version=2", "pending=1,2"}; status.Lines() != want {
+		t.Fatalf("pre-adopt status lines = %v, want %v", status.Lines(), want)
+	}
+	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "schema_migrations table is missing") {
+		t.Fatalf("pre-adopt status problems = %v", err)
+	}
+
+	if err := Adopt(ctx, dsn, AdoptOptions{}); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("Adopt without confirmation = %v, want --yes refusal", err)
+	}
+	db := openTestDB(t, dsn)
+	if querySingle[bool](t, db, "SELECT to_regclass('public.schema_migrations') IS NOT NULL") {
+		t.Fatal("refused adopt created the history table")
+	}
+
+	var output strings.Builder
+	if err := Adopt(ctx, dsn, AdoptOptions{Confirmed: true, Output: &output}); err != nil {
+		t.Fatalf("Adopt: %v", err)
+	}
+	if !strings.Contains(output.String(), "adopted_version=1 name=baseline") || !strings.Contains(output.String(), "applied_version=2 name=normalize_legacy_indexes") {
+		t.Fatalf("adopt output = %q", output.String())
+	}
+	status, err = SchemaStatus(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := [3]string{"database_version=2", "required_version=2", "pending=none"}; status.Lines() != want {
+		t.Fatalf("post-adopt status lines = %v, want %v", status.Lines(), want)
+	}
+	if err := status.Err(); err != nil {
+		t.Fatalf("post-adopt problems: %v", err)
+	}
+	if err := VerifySchema(ctx, dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err != nil {
+		t.Fatalf("post-adopt verify: %v", err)
+	}
+	if rows := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); rows != 2 {
+		t.Fatalf("history rows = %d, want 2", rows)
+	}
+	// The pending normalisation migration must have run after adoption.
+	if unique := querySingle[bool](t, db, `
+		SELECT EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname = 'public' AND indexname = 'idx_users_email'
+			  AND indexdef NOT LIKE 'CREATE UNIQUE INDEX%'
+		)`); !unique {
+		t.Fatal("adopt did not apply the index normalisation migration")
+	}
+}
+
+func TestAdoptRefusesEmptyDatabase(t *testing.T) {
+	dsn := newTestDatabase(t)
+	err := Adopt(t.Context(), dsn, AdoptOptions{Confirmed: true, Output: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("Adopt on empty database = %v, want schema mismatch refusal", err)
+	}
+	if querySingle[bool](t, openTestDB(t, dsn), "SELECT to_regclass('public.schema_migrations') IS NOT NULL") {
+		t.Fatal("refused adopt created the history table")
+	}
+}
+
+func TestAdoptRefusesManagedDatabase(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	err := Adopt(t.Context(), dsn, AdoptOptions{Confirmed: true, Output: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "already has") {
+		t.Fatalf("Adopt on managed database = %v, want already-managed refusal", err)
+	}
+}
+
+func TestVerifyRefusesAdminRuntimeAndAcceptsExplicitEscapeHatch(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	ctx := t.Context()
+	t.Setenv("DB_ALLOW_ADMIN_RUNTIME", "")
+	err := VerifySchema(ctx, dsn, VerifyOptions{})
+	if err == nil || !strings.Contains(err.Error(), "DB_ALLOW_ADMIN_RUNTIME") || !strings.Contains(err.Error(), "superuser") {
+		t.Fatalf("verify as admin = %v, want superuser refusal mentioning DB_ALLOW_ADMIN_RUNTIME", err)
+	}
+	t.Setenv("DB_ALLOW_ADMIN_RUNTIME", "1")
+	if err := VerifySchema(ctx, dsn, VerifyOptions{}); err != nil {
+		t.Fatalf("verify as admin with escape hatch = %v, want nil", err)
+	}
+	if err := VerifySchema(ctx, dsn, VerifyOptions{AllowAdminRuntime: boolPointer(false)}); err == nil {
+		t.Fatal("explicit AllowAdminRuntime=false must override the environment escape hatch")
+	}
+}
+
+func createRuntimeRole(t *testing.T, dsn string) (role, password string) {
+	t.Helper()
+	role = "morsewell_rt_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	password = strings.ReplaceAll(uuid.NewString(), "-", "")
+	admin := openTestDB(t, dsn)
+	mustExec(t, admin, `CREATE ROLE "`+role+`" LOGIN PASSWORD '`+password+`'`)
+	t.Cleanup(func() {
+		cleanup, err := sql.Open("pgx", dsn)
+		if err != nil {
+			t.Logf("open role cleanup connection: %v", err)
+			return
+		}
+		defer func() { _ = cleanup.Close() }()
+		if _, err := cleanup.Exec(`DROP OWNED BY "` + role + `"`); err != nil {
+			t.Logf("drop owned by runtime role %q: %v", role, err)
+		}
+		if _, err := cleanup.Exec(`DROP ROLE IF EXISTS "` + role + `"`); err != nil {
+			t.Logf("drop runtime role %q: %v", role, err)
+		}
+	})
+	return role, password
+}
+
+func TestVerifyPassesForLeastPrivilegeRoleAfterGrants(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	role, password := createRuntimeRole(t, dsn)
+	runtimeDSN := dsnWithCredentials(t, dsn, role, password)
+	ctx := t.Context()
+
+	err := VerifySchema(ctx, runtimeDSN, VerifyOptions{})
+	if err == nil || !strings.Contains(err.Error(), "least privilege") && !strings.Contains(err.Error(), "cannot SELECT") && !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("verify before grants = %v, want a privilege failure", err)
+	}
+	// A re-run with the known runtime role provisions least privilege.
+	applyEmbedded(t, dsn, ApplyOptions{RuntimeRole: role})
+	if err := VerifySchema(ctx, runtimeDSN, VerifyOptions{}); err != nil {
+		t.Fatalf("verify after grants = %v, want nil", err)
+	}
+	runtimeDB := openTestDB(t, runtimeDSN)
+	if _, err := runtimeDB.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, checksum, applied_by, execution_ms) VALUES (100, 'forged', 'x', 'runtime', 0)`); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("runtime role could modify migration history: %v", err)
+	}
+	if err := runtimeDB.PingContext(ctx); err != nil {
+		t.Fatalf("runtime role lost its connection: %v", err)
+	}
+}
+
+func TestVerifyDetectsMissingSchemaObjects(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		breakdown string
+		want      string
+	}{
+		{"missing table", "DROP TABLE owner_recipients CASCADE", `missing table "owner_recipients"`},
+		{"missing column", "ALTER TABLE users DROP COLUMN call_sign", `call_sign`},
+		{"missing index", "DROP INDEX idx_users_verified_email", `missing index "idx_users_verified_email"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dsn := newTestDatabase(t)
+			applyEmbedded(t, dsn, ApplyOptions{})
+			mustExec(t, openTestDB(t, dsn), tc.breakdown)
+			err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("verify error = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestConcurrentMigrationFailsWithClearError(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	holder := openTestDB(t, dsn)
+	holder.SetMaxOpenConns(1)
+	conn, err := holder.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(t.Context(), "SELECT pg_advisory_lock($1)", migrationAdvisoryLockID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), "SELECT pg_advisory_unlock($1)", migrationAdvisoryLockID)
+	}()
+
+	err = ApplyMigrations(t.Context(), dsn, ApplyOptions{LockTimeout: 200 * time.Millisecond, StatementTimeout: 5 * time.Second, Output: io.Discard})
+	if err == nil || !strings.Contains(err.Error(), "another migration is running") {
+		t.Fatalf("concurrent ApplyMigrations error = %v, want another-migration-running error", err)
+	}
+}
