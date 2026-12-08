@@ -6,7 +6,7 @@ Deploy the root [Compose stack](docker-compose.yaml) on one trusted Linux host. 
 
 One Git checkout is the deployment root. Compose runs `db` (PostgreSQL 18, data bind-mounted at `POSTGRES_DATA_PATH`, default `./data/postgres`), `backend` (distroless Go API connecting as `APP_DB_USER`), `frontend` (static nginx build), `pgadmin-config` (one-shot credential renderer) plus `pgadmin`, and `cloudflared`. Shipped bindings are loopback-only: database `127.0.0.1:${DB_PORT:-5432}`, API `127.0.0.1:8080`, frontend `127.0.0.1:3000`, pgAdmin `127.0.0.1:${PGADMIN_PORT:-5050}`. Public traffic arrives through Cloudflare Tunnel or a host reverse proxy on the Compose network.
 
-The trust boundary is one trusted operator who controls the host, Docker and database administration. Operational checks prove which installation a command changes and stop two operations overlapping; they are safety interlocks, not access control, and anyone with root or Docker access can bypass them. The tooling has no multi-tenant authorization; application authentication and owner administration are separate, see [backend/API.md](backend/API.md).
+The trust boundary is one trusted operator who controls the host, Docker and database administration. Operational checks prove which installation a command changes and stop two operations overlapping; they are safety interlocks, not access control, and anyone with root or Docker access can bypass them. Mutating commands share one `flock` next to the enrolled data path (`<POSTGRES_DATA_PATH>.lock`), so even a second checkout enrolled for the same data directory cannot run concurrently; the lock belongs to the deployment, not to a working copy. The tooling has no multi-tenant authorization; application authentication and owner administration are separate, see [backend/API.md](backend/API.md).
 
 ## Durable files
 
@@ -229,5 +229,3 @@ To find the owner's permanent ID, run `docker compose exec db sh -c 'exec psql -
 | `MORSEWELL_EXPECT_ENV=production make restore [FILE=<archive>]` | Restore into a separate database and cut over      | Typed confirmation; keeps the previous database; never drops the live database.         |
 | `MORSEWELL_EXPECT_ENV=production make recover`                  | Reconcile an interrupted operation                 | `scripts/recover.sh --abort` marks it aborted without touching services; never restores data. |
 | `MORSEWELL_EXPECT_ENV=production make status`                   | Health, schema, release and backup verdict         | Exit 0 only when ready; `--skip-disk` for a compact scheduled check.                    |
-
-The owner-approved isolated UI acceptance stack lives in [`scripts/acceptance-stack/`](scripts/acceptance-stack/compose.yaml): its own Compose project, source snapshot, disposable PostgreSQL data path and loopback ports, never a deployment. See its `prepare.py`, `compose.yaml` and `check-api.py`.

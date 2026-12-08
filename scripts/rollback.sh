@@ -100,15 +100,9 @@ if ! schema_status; then
 fi
 
 operation_set_phase prepared
-operation_set_phase replacing
-compose up -d --no-build || die "service replacement failed; the database was not changed. Run scripts/recover.sh"
-if ! verify_services "${TIMEOUT}"; then
-  operation_set_phase failed
-  die "rollback health check failed; the database was not changed. Run scripts/recover.sh or scripts/status.sh"
-fi
+activate_release "${TARGET_REVISION}" "${TIMEOUT}" "the database was not changed; run scripts/recover.sh or scripts/status.sh" ||
+  die "rollback verification failed; the database was not changed"
 
 trap - EXIT INT TERM
-release_write "${TARGET_REVISION}" "${SCHEMA_REQUIRED_VERSION}"
-operation_set_phase complete
 release_lock
 ok "rollback complete: running ${TARGET_REVISION:0:12} (was ${CURRENT_REVISION:0:12}); the checkout is detached at the target revision"

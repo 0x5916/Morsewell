@@ -15,6 +15,8 @@ acquire_lock() {
   if [[ ${MW_LOCKED:-0} == 1 && -e /proc/self/fd/${MW_LOCK_FD} ]]; then
     return 0
   fi
+  [[ -n ${LOCK_FILE:-} ]] || die "no deployment lock path is configured; validate the enrollment first"
+  mkdir -p -- "$(dirname -- "${LOCK_FILE}")" || die "cannot create the lock directory for ${LOCK_FILE}"
   exec {MW_LOCK_FD}>>"${LOCK_FILE}" || die "cannot open ${LOCK_FILE}"
   chmod 600 -- "${LOCK_FILE}" 2>/dev/null || true
   if ! flock -n "${MW_LOCK_FD}"; then

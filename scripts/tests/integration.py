@@ -48,10 +48,11 @@ Scenario contract mapping (names are the suite test names):
 """
 
 import argparse
+import fcntl
 import re
 import sys
+import threading
 import time
-import traceback
 
 from integration_support import *  # noqa: F401,F403
 import integration_support as harness
@@ -164,9 +165,11 @@ def test_wrong_target_refusal(suite):
 
 
 def test_concurrent_operation_refusal(suite):
-    """d. A held operation lock refuses a mutating command without changing state."""
+    """d. One deployment-scoped lock refuses every concurrent mutating command."""
     stack = suite.stack("concurrent_operation_refusal")
-    lock_path = os.path.join(stack.repo, ".morsewell-operation.lock")
+    lock_path = stack.lock_path()
+    truth(lock_path == stack.data_path + ".lock",
+          "the lock must be derived from the enrolled data path, not the checkout")
     handle = open(lock_path, "w+")
     fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
@@ -176,6 +179,19 @@ def test_concurrent_operation_refusal(suite):
         truth(not os.path.exists(stack.operation_path), "refused operation must not write an operation record")
         stack.assert_no_project_resources("refused operation must not create containers or volumes")
         truth(not os.path.isdir(stack.data_path), "refused operation must not create the data directory")
+
+        # A second checkout enrolled for the same data directory must share the
+        # lock: the guarantee belongs to the deployment, not to a working copy.
+        second_repo, second_env, _ = stack.second_checkout()
+        second = run_cmd(
+            [os.path.join(second_repo, "scripts", "deploy.sh"), "--yes"],
+            cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT,
+        )
+        expect_fail(second, "a second checkout must not bypass the deployment lock",
+                    "another operation is already running")
+        truth(not os.path.exists(os.path.join(second_repo, ".morsewell-operation.lock")),
+              "the lock file must not live inside either checkout")
+        stack.assert_no_project_resources("the second checkout must not create resources")
     finally:
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         handle.close()
@@ -576,6 +592,8 @@ def test_restore_separate_database_and_update_after(suite):
     stack.wait_ready()
     assert_schema_current(stack)
     equal(stack.user_count("restore"), 5, "restored live database should contain the backup rows")
+    stack.seed_users(1, "postcutover")
+    equal(stack.user_count("postcutover"), 1, "the restored live database should accept new writes")
     equal(stack.user_count("late"), 0, "restored live database must not contain post-backup writes")
     truth(stack.db_exists(previous_db), "previous database should be retained: %s" % previous_db)
     equal(stack.query_int("SELECT count(*) FROM users WHERE username LIKE 'late-%'", db=previous_db), 2,
@@ -598,6 +616,7 @@ def test_restore_separate_database_and_update_after(suite):
     stack.wait_ready()
     assert_release(stack, revision=target_sha, schema_version=assert_schema_current(stack))
     equal(stack.user_count("restore"), 5, "update after restore must preserve restored rows")
+    equal(stack.user_count("postcutover"), 1, "update after restore must preserve post-cutover writes")
     equal(stack.status(), 0, 'status.sh should report ready after the post-restore update')
 
     backups_before = len(stack.list_backups())
@@ -643,6 +662,8 @@ def test_interrupted_restore_recovery(suite):
     # -- m2: kill restore around the cutover renames ---------------------------
     second = stack.script_async("restore.sh", archive, "--yes", label="restore-cutover")
     stack.wait_operation_phase("cutover", timeout=OP_TIMEOUT)
+    truth(not stack.container_running("backend"),
+          "the cutover must fence the application writers before renaming databases")
     second.kill_group(signal.SIGSTOP)
     time.sleep(0.5)
     record = stack.operation()

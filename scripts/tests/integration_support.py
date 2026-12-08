@@ -10,8 +10,6 @@ It performs destructive work only inside a unique Compose project and temporary
 directories it creates itself, and it removes only its own resources.
 """
 
-import argparse
-import fcntl
 import gzip
 import hashlib
 import json
@@ -24,7 +22,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import traceback
 import uuid
@@ -257,7 +254,6 @@ def snapshot_candidate(worktree, destination):
         "./backups",
         "./scripts/test-stack/runtime",
         "./.morsewell-operation",
-        "./.morsewell-operation.lock",
         "./.morsewell-release",
         "./.morsewell-deployment.json",
         "./deployment.env",
@@ -521,6 +517,38 @@ class Stack:
         with open(self.override_path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
+    def lock_path(self):
+        """The deployment lock is derived from the enrolled data path, so any
+        checkout enrolled for the same deployment shares it."""
+        return self.data_path + ".lock"
+
+    def second_checkout(self):
+        """Copy this checkout and enroll it for the same data directory.
+
+        Returns (repository, env_file, manifest_path). Used to prove that a
+        second checkout cannot bypass the deployment-scoped operation lock.
+        """
+        destination = self.repo + "-second"
+        self.remove_tree(destination)
+        shutil.copytree(self.repo, destination, symlinks=True)
+        env_path = os.path.join(destination, ENV_BASENAME)
+        manifest_path = os.path.join(destination, ".morsewell-deployment.json")
+        os.makedirs(os.path.join(destination, "backups"), exist_ok=True)
+        manifest = {
+            "version": 1,
+            "environment": "test",
+            "project": self.project,
+            "repository": os.path.realpath(destination),
+            "env_file": env_path,
+            "backup_dir": os.path.join(destination, "backups"),
+            "data_path": self.data_path,
+        }
+        with open(manifest_path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, indent=2)
+            handle.write("\n")
+        os.chmod(manifest_path, 0o600)
+        return destination, env_path, manifest_path
+
     def write_manifest(self, repository=None):
         manifest = {
             "version": 1,
@@ -618,23 +646,6 @@ class Stack:
         command = [os.path.join(self.repo, "scripts", name)] + [str(part) for part in args]
         log_path = os.path.join(self.suite.log_dir, "%s-%s.log" % (self.name, label or name))
         return AsyncRun(self, label or name, command, log_path)
-
-    def compose_async(self, *args, label="compose"):
-        command = self.compose_args() + [str(part) for part in args]
-        log_path = os.path.join(self.suite.log_dir, "%s-%s.log" % (self.name, label))
-        runner = AsyncRun.__new__(AsyncRun)
-        runner.stack = self
-        runner.label = label
-        runner.log_path = log_path
-        runner.handle = open(log_path, "w", encoding="utf-8")
-        note("$ (background) %s > %s" % (" ".join(shlex.quote(part) for part in command), log_path))
-        runner.proc = subprocess.Popen(
-            command, cwd=self.repo, env=self.env(), stdout=runner.handle,
-            stderr=subprocess.STDOUT, text=True, start_new_session=True,
-        )
-        return runner
-
-    # -- commits -------------------------------------------------------------
 
     def commit(self, files, message):
         """Commit exactly the given paths (harness fixtures stay untracked)."""
@@ -783,24 +794,12 @@ class Stack:
         wait_until("the stack to become ready (api/web/db/pgadmin)", ready, timeout, interval=2)
         return self
 
-    def wait_http(self, url, timeout=HEALTH_TIMEOUT):
-        wait_until("HTTP 200 from %s" % url, lambda: self.http_status(url, 3) == 200, timeout, interval=2)
-
     def status(self, expect=None):
         result = self.script("status.sh", "--skip-disk", expect=expect, timeout=SHORT_TIMEOUT)
         return result.code
 
-    def assert_healthy(self, message="stack is not healthy"):
-        self.wait_ready()
-        code = self.status()
-        if code != 0:
-            raise TestFailure("%s: scripts/status.sh exited %s" % (message, code))
-        return self
-
     def db_healthy(self):
         return self.query_one("SELECT 1", db="postgres") == "1"
-
-    # -- docker helpers ------------------------------------------------------
 
     def container_id(self, service):
         result = self.compose("ps", "-q", service, timeout=60)
@@ -813,14 +812,6 @@ class Stack:
             return False
         result = run_cmd(["docker", "inspect", "-f", "{{.State.Running}}", container], timeout=60)
         return result.stdout.strip() == "true"
-
-    def oneoff_containers(self):
-        result = run_cmd(
-            ["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=%s" % self.project,
-             "--filter", "label=com.docker.compose.oneoff=True"],
-            timeout=60,
-        )
-        return [line for line in result.stdout.splitlines() if line.strip()]
 
     def project_containers(self, all_containers=True):
         flag = "-a" if all_containers else ""
@@ -927,16 +918,6 @@ class Stack:
             timeout,
             interval=0.02,
         )
-
-    def wait_operation_field(self, key, value, timeout=OP_TIMEOUT):
-        return wait_until(
-            "operation record %s=%s" % (key, value),
-            lambda: read_kv(self.operation_path).get(key) == value,
-            timeout,
-            interval=0.02,
-        )
-
-    # -- teardown ------------------------------------------------------------
 
     def cleanup(self):
         if not self.prepared:

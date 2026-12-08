@@ -31,7 +31,7 @@ done
 require_linux
 require_docker
 require_compose_file
-acquire_lock recover
+lock_deployment recover
 validate_deployment
 
 if ! operation_pending; then
@@ -62,15 +62,7 @@ current_revision() { git_in_root rev-parse HEAD; }
 
 finalize_release() {
   local revision="$1"
-  if ! verify_services 240; then
-    return 1
-  fi
-  if ! schema_status; then
-    warn "the database schema does not match this checkout; run scripts/migrate.sh status"
-    return 1
-  fi
-  release_write "${revision}" "${SCHEMA_REQUIRED_VERSION}"
-  operation_set_phase complete
+  activate_release "${revision}" 240 "run scripts/migrate.sh status" preserve || return 1
   ok "operation ${OPERATION_NAME} finalized at ${revision:0:12}"
 }
 

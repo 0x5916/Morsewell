@@ -15,7 +15,6 @@ func SchemaStatus(ctx context.Context, dsn string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	required := requiredVersion(migrations)
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return Status{}, fmt.Errorf("open database: %w", err)
@@ -25,6 +24,15 @@ func SchemaStatus(ctx context.Context, dsn string) (Status, error) {
 	if err := db.PingContext(ctx); err != nil {
 		return Status{}, fmt.Errorf("connect to database: %w", err)
 	}
+	return inspectSchema(ctx, db, migrations)
+}
+
+// inspectSchema reads and validates the migration history and baseline
+// invariants on an open connection. It never writes. `migrate status` reports
+// its result as Status.Problems, while the startup/verify path turns the same
+// problems into errors, so the diagnostics cannot drift between the two.
+func inspectSchema(ctx context.Context, db *sql.DB, migrations []Migration) (Status, error) {
+	required := requiredVersion(migrations)
 	var exists bool
 	if err := db.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", "public."+schemaMigrationsTable).Scan(&exists); err != nil {
 		return Status{}, fmt.Errorf("check migration history table: %w", err)

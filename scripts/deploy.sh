@@ -68,6 +68,7 @@ cleanup_deploy() {
       warn "deployment aborted before the application services were started"
       warn "re-run scripts/deploy.sh to resume; to start over deliberately remove the database container and ${DATA_PATH} (it holds no user data yet)"
       ;;
+    complete) ;;
     *) warn "deployment did not complete; run scripts/recover.sh" ;;
   esac
   release_lock
@@ -126,12 +127,7 @@ wait_service_healthy db "${TIMEOUT}" || die "the database did not become healthy
 "${SCRIPTS_DIR}/migrate.sh" roles || die "database role provisioning failed; no application service was started"
 "${SCRIPTS_DIR}/migrate.sh" up || die "database migration failed; no application service was started"
 
-operation_set_phase replacing
 info "starting application services"
-compose up -d --no-build || die "service startup failed; run scripts/recover.sh and inspect: docker compose ps -a"
-verify_services "${TIMEOUT}" || die "release health check failed; run scripts/status.sh and docker compose logs"
-
-schema_status || die "the database schema does not match this release after migration; inspect scripts/migrate.sh status"
-release_write "${TARGET_COMMIT}" "${SCHEMA_REQUIRED_VERSION}"
-operation_set_phase complete
+activate_release "${TARGET_COMMIT}" "${TIMEOUT}" "run scripts/recover.sh and inspect: docker compose ps -a" ||
+  die "release verification failed; run scripts/status.sh and docker compose logs"
 ok "initial deployment verified at ${TARGET_COMMIT} (${PREV_BRANCH:-detached})"

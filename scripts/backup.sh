@@ -53,7 +53,7 @@ KEEP="$(parse_nonnegative_integer "${KEEP}" 'backup retention')"
 require_linux
 require_docker
 require_compose_file
-acquire_lock backup
+lock_deployment backup
 validate_deployment
 require_db_running
 
@@ -112,13 +112,8 @@ fi
 recovery_end="$(db_recovery_point)" || die "cannot read the database recovery-point time"
 
 [[ -s ${work_dir}/data.sql ]] || die "pg_dump produced no SQL; no backup was published"
-grep -q 'PostgreSQL database dump complete' "${work_dir}/data.sql" ||
-  die "the dump is incomplete (missing completion marker); no backup was published"
 gzip -c -- "${work_dir}/data.sql" > "${work_dir}/data.sql.gz" || die "gzip compression failed; no backup was published"
-gzip -t -- "${work_dir}/data.sql.gz" || die "the compressed archive failed integrity validation; no backup was published"
-marker_count="$(gzip -dc -- "${work_dir}/data.sql.gz" | grep -c 'PostgreSQL database dump complete' || true)"
-[[ ${marker_count:-0} -ge 1 ]] ||
-  die "the compressed archive is not a complete dump; no backup was published"
+verify_backup_archive "${work_dir}/data.sql.gz" || die "no backup was published"
 checksum="$(sha256sum -- "${work_dir}/data.sql.gz" | cut -d' ' -f1)"
 [[ ${checksum} =~ ^[0-9a-f]{64}$ ]] || die "cannot checksum the backup; no backup was published"
 size="$(stat -c '%s' -- "${work_dir}/data.sql.gz")"

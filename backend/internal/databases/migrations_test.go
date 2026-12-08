@@ -104,9 +104,15 @@ func TestDurationEnv(t *testing.T) {
 	}
 	t.Run("statement default", func(t *testing.T) {
 		t.Setenv("MIGRATION_STATEMENT_TIMEOUT", "")
-		got, err := migrationStatementTimeout()
+		_, got, err := migrationTimeouts(0, 0)
 		if err != nil || got != 120*time.Second {
 			t.Fatalf("statement timeout = %s, %v; want 2m", got, err)
+		}
+	})
+	t.Run("overrides win", func(t *testing.T) {
+		lock, statement, err := migrationTimeouts(3*time.Second, 4*time.Second)
+		if err != nil || lock != 3*time.Second || statement != 4*time.Second {
+			t.Fatalf("overrides = %s/%s, %v; want 3s/4s", lock, statement, err)
 		}
 	})
 }

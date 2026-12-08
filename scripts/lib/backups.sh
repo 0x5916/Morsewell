@@ -15,6 +15,15 @@ ensure_backup_dir() {
   chmod 700 -- "${BACKUP_DIR}" "${PINNED_DIR}" || die "cannot protect backup directory ${BACKUP_DIR}"
 }
 
+# A published backup and a restore input are verified the same way: the gzip
+# stream must be intact and the dump must carry pg_dump's completion marker.
+verify_backup_archive() {
+  local archive="$1" markers
+  gzip -t -- "${archive}" || { warn "archive failed gzip integrity validation: ${archive}"; return 1; }
+  markers="$(gzip -dc -- "${archive}" | grep -c 'PostgreSQL database dump complete' || true)"
+  [[ ${markers:-0} -ge 1 ]] || { warn "archive is incomplete (missing dump completion marker): ${archive}"; return 1; }
+}
+
 # Completed backups only: the archive and its JSON manifest must both exist.
 # Newest first. Incomplete pairs are ignored by listing and never offered.
 list_backups() {

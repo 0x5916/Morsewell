@@ -44,19 +44,21 @@ done
 require_linux
 require_docker
 require_compose_file
-validate_deployment
-require_db_running
 NESTED_OPERATION=${MW_LOCKED:-0}
 
 case ${COMMAND} in
   status)
+    validate_deployment
     backend_run migrate status
     ;;
   verify)
+    validate_deployment
     backend_run verify
     ;;
   adopt)
-    acquire_lock migrate-adopt
+    lock_deployment migrate-adopt
+    validate_deployment
+    require_db_running
     if (( ! NESTED_OPERATION )) && operation_pending; then
       die "an interrupted operation is recorded; run scripts/recover.sh first"
     fi
@@ -65,14 +67,18 @@ case ${COMMAND} in
     backend_run migrate adopt --yes
     ;;
   up)
-    acquire_lock migrate-up
+    lock_deployment migrate-up
+    validate_deployment
+    require_db_running
     if (( ! NESTED_OPERATION )) && operation_pending; then
       die "an interrupted operation is recorded; run scripts/recover.sh first"
     fi
     migrate_up
     ;;
   roles)
-    acquire_lock migrate-roles
+    lock_deployment migrate-roles
+    validate_deployment
+    require_db_running
     app_user="$(env_get APP_DB_USER || true)"
     app_password="$(env_get APP_DB_PASSWORD || true)"
     migrator_user="$(env_get DB_MIGRATION_USER || true)"

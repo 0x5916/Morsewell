@@ -87,6 +87,9 @@ validate_deployment() {
   configured="$(readlink -f -- "${configured}" 2>/dev/null || true)"
   [[ -n ${configured} && ${configured} == "${DATA_PATH}" ]] ||
     die "${ENV_FILE}: POSTGRES_DATA_PATH resolves to '${configured:-?}', not the enrolled data path '${DATA_PATH}'"
+  # The lock belongs to the deployment, not to the checkout that drives it:
+  # any checkout enrolled for the same data directory shares one lock file.
+  LOCK_FILE="${DATA_PATH}.lock"
   COMPOSE_DB_NAME="$(env_get POSTGRES_DB || true)"
   [[ -n ${COMPOSE_DB_NAME} ]] || die "${ENV_FILE}: POSTGRES_DB is required"
   if [[ ${DEPLOYMENT_ENV} == production ]]; then

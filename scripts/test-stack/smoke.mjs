@@ -6,9 +6,10 @@
  */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { readRuntime, requireRuntimeArg } from "./stack-runtime.mjs";
 
 const require = createRequire(
   path.resolve(
@@ -17,28 +18,8 @@ const require = createRequire(
 );
 const { chromium, firefox, webkit } = require("@playwright/test");
 
-const args = process.argv.slice(2);
-const runtimeIndex = args.indexOf("--runtime");
-if (runtimeIndex < 0 || !args[runtimeIndex + 1]) {
-  console.error("error: --runtime PATH is required");
-  process.exit(2);
-}
-const runtime = path.resolve(args[runtimeIndex + 1]);
-
-function parseEnv(text) {
-  const values = {};
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.trim().startsWith("#")) continue;
-    const index = line.indexOf("=");
-    if (index > 0) values[line.slice(0, index)] = line.slice(index + 1);
-  }
-  return values;
-}
-
-const env = parseEnv(await readFile(path.join(runtime, "stack.env"), "utf8"));
-const accounts = JSON.parse(
-  await readFile(path.join(runtime, "accounts.json"), "utf8"),
-).accounts;
+const runtime = requireRuntimeArg();
+const { env, accounts } = await readRuntime(runtime);
 const baseURL = `http://127.0.0.1:${env.TEST_FRONTEND_PORT}`;
 const browsers = { chromium, firefox, webkit };
 const failures = [];

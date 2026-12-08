@@ -8,17 +8,18 @@ import (
 	"morsewell/internal/configs"
 )
 
-// dsnFor is the single implementation of the libpq keyword-string form shared
-// by the server, the migration commands and the verification commands.
-func dsnFor(user, password string) string {
+// connectionString is the libpq keyword-string form shared by the server, the
+// migration commands and the verification commands.
+func connectionString(host, port, name, user, password string) string {
 	return fmt.Sprintf(
 		"host=%s user=%s password=%s dbname=%s port=%s sslmode=disable TimeZone=UTC",
-		configs.App.DBHost,
-		user,
-		password,
-		configs.App.DBName,
-		configs.App.DBPort,
+		host, user, password, name, port,
 	)
+}
+
+// dsnFor builds the runtime connection string from loaded application config.
+func dsnFor(user, password string) string {
+	return connectionString(configs.App.DBHost, configs.App.DBPort, configs.App.DBName, user, password)
 }
 
 // DSNFromConfig builds the runtime connection string from the loaded
@@ -50,10 +51,7 @@ func dsnFromEnv(user, password string) (string, error) {
 	if len(missing) > 0 {
 		return "", fmt.Errorf("missing required database environment: %s", strings.Join(missing, ", "))
 	}
-	return fmt.Sprintf(
-		"host=%s user=%s password=%s dbname=%s port=%s sslmode=disable TimeZone=UTC",
-		host, user, password, name, port,
-	), nil
+	return connectionString(host, port, name, user, password), nil
 }
 
 // MigrationConnection is the resolved migration connection and the role it

@@ -97,10 +97,7 @@ else
   die "${DUMP_FILE} has no manifest; refusing an unverified backup (use --legacy only for a pre-manifest archive)"
 fi
 
-gzip -t -- "${DUMP_FILE}" || die "backup failed gzip integrity validation: ${DUMP_FILE}"
-marker_count="$(gzip -dc -- "${DUMP_FILE}" | grep -c 'PostgreSQL database dump complete' || true)"
-[[ ${marker_count:-0} -ge 1 ]] ||
-  die "backup is incomplete (missing dump completion marker): ${DUMP_FILE}"
+verify_backup_archive "${DUMP_FILE}" || die "backup failed integrity validation: ${DUMP_FILE}"
 
 info "archive:        ${DUMP_FILE} ($(human_size "${DUMP_FILE}"))"
 info "recovery point: ${RECOVERY_POINT}"

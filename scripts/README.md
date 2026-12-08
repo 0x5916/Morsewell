@@ -15,7 +15,7 @@ Every script supports `--help`. Mutating commands accept `--dry-run` (print the 
 | `deploy.sh`, `update.sh`, `rollback.sh`, `backup.sh`, `restore.sh`, `recover.sh`, `status.sh`, `migrate.sh`, `check-env.sh`, `tune.sh` | Operator commands; each owns one lifecycle stage and sources `lib/common.sh`. |
 | `tests/integration.py`, `tests/integration_support.py` | Disposable Docker/PostgreSQL scenario runner and its reusable harness. |
 | `tests/test-scripts.py` | Docker-free checks for syntax, `--help` contracts and validation helpers. |
-| `test-stack/` | Optional manual full-stack acceptance environment (not a deployment). |
+| `test-stack/` | Optional manual full-stack acceptance environment: the root Compose stack plus a small override (not a deployment). |
 
 ## Command reference
 
@@ -63,7 +63,7 @@ These are process environment variables; never pass deployment secrets on the co
 
 ## Safety and exit behavior
 
-Mutating operations take one `flock` on `.morsewell-operation.lock`, so a second deploy, update, rollback, backup, restore, recovery or `migrate up|adopt|roles` fails with "another operation is already running". The nested backup inside update/restore inherits the lock; `migrate status|verify` and `status.sh` are lock-free reads.
+Mutating operations take one `flock` on `<POSTGRES_DATA_PATH>.lock`, next to the enrolled data directory rather than inside a checkout, so even a second checkout enrolled for the same deployment is refused while an operation runs. A second deploy, update, rollback, backup, restore, recovery or `migrate up|adopt|roles` fails with "another operation is already running"; the nested backup inside update/restore inherits the lock, and `migrate status|verify` and `status.sh` are lock-free reads.
 
 A recorded operation in a non-terminal phase makes deploy, update, rollback, restore and standalone `migrate up|adopt` refuse to start until `scripts/recover.sh` runs; `backup.sh` and `status.sh` are allowed. `--dry-run` validates the target and prints mutations, but can still fail on prerequisites, and no state, backup or release record is written. `status.sh` needs the enrollment file and `MORSEWELL_EXPECT_ENV`; an unenrolled checkout exits 1.
 
@@ -90,4 +90,4 @@ Status provides the exit code and log for your monitoring; a backup log records 
 
 ## Checks
 
-CI runs `bash -n` over `scripts/*.sh` and `scripts/lib/*.sh`, then `python3 scripts/tests/test-scripts.py` (pure helper and validation checks) in the **Deployment script unit checks** job, and the disposable Docker/Linux suite `python3 scripts/tests/integration.py --verbose` (scenarios in `integration.py`, reusable harness in `integration_support.py`) in the **Disposable deployment integration** job. Run the latter on a dedicated Linux Docker host, never against a live deployment. Backup archives are PostgreSQL 18 plain-SQL dumps; restore them with the same pinned image (its `psql` understands the dump trailer), not an older client. [db/README.md](../db/README.md) owns the PostgreSQL tuner tests; the pgAdmin image has [its own runtime check](tests/test-brotli-runtime.py).
+CI runs `bash -n` over `scripts/*.sh` and `scripts/lib/*.sh`, then `python3 scripts/tests/test-scripts.py` (pure helper and validation checks) in the **Deployment script unit checks** job, and the disposable Docker/Linux suite `python3 scripts/tests/integration.py --verbose` (scenarios in `integration.py`, reusable harness in `integration_support.py`) in the **Disposable deployment integration** job. Run the latter on a dedicated Linux Docker host, never against a live deployment. Backup archives are PostgreSQL 18 plain-SQL dumps; restore them with the same pinned image (its `psql` understands the dump trailer), not an older client. [db/README.md](../db/README.md) owns PostgreSQL tuning; the pgAdmin image has [its own runtime check](tests/test-brotli-runtime.py).

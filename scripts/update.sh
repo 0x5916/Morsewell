@@ -154,19 +154,8 @@ info "applying database migrations"
 
 # --- replace and verify -----------------------------------------------------
 
-operation_set_phase replacing
-compose up -d --no-build || {
-  operation_set_phase failed
-  die "service replacement failed; the previous database is intact. Inspect: docker compose ps -a and run scripts/recover.sh"
-}
-if ! verify_services "${TIMEOUT}"; then
-  operation_set_phase failed
-  die "release health check failed; the previous database is intact. Inspect: scripts/status.sh, then scripts/recover.sh or scripts/rollback.sh"
-fi
-schema_status || {
-  operation_set_phase failed
-  die "the database schema does not match the new release; run scripts/migrate.sh status"
-}
+activate_release "${TARGET_COMMIT}" "${TIMEOUT}" "the previous database is intact; inspect: scripts/status.sh, then scripts/recover.sh or scripts/rollback.sh" ||
+  die "release verification failed; the previous database is intact"
 
 # --- finalise Git and the release record -----------------------------------
 
@@ -177,7 +166,5 @@ if [[ -n ${TARGET_BRANCH} && -n ${TARGET_BRANCH_OLD} ]]; then
   git_in_root checkout --no-overwrite-ignore "${TARGET_BRANCH}" ||
     die "target is running but the branch checkout failed; run scripts/recover.sh"
 fi
-release_write "${TARGET_COMMIT}" "${SCHEMA_REQUIRED_VERSION}"
-operation_set_phase complete
 release_lock
 ok "update complete: ${PREV_REF:0:12} -> ${TARGET_COMMIT:0:12} verified"

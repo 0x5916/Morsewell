@@ -16,12 +16,20 @@ const (
 	defaultMigrationStatementTimeout = 120 * time.Second
 )
 
-func migrationLockTimeout() (time.Duration, error) {
-	return durationEnv("MIGRATION_LOCK_TIMEOUT", defaultMigrationLockTimeout)
-}
-
-func migrationStatementTimeout() (time.Duration, error) {
-	return durationEnv("MIGRATION_STATEMENT_TIMEOUT", defaultMigrationStatementTimeout)
+func migrationTimeouts(lockOverride, statementOverride time.Duration) (lock, statement time.Duration, err error) {
+	if lock, err = durationEnv("MIGRATION_LOCK_TIMEOUT", defaultMigrationLockTimeout); err != nil {
+		return 0, 0, err
+	}
+	if statement, err = durationEnv("MIGRATION_STATEMENT_TIMEOUT", defaultMigrationStatementTimeout); err != nil {
+		return 0, 0, err
+	}
+	if lockOverride > 0 {
+		lock = lockOverride
+	}
+	if statementOverride > 0 {
+		statement = statementOverride
+	}
+	return lock, statement, nil
 }
 
 func durationEnv(name string, fallback time.Duration) (time.Duration, error) {

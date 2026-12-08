@@ -33,10 +33,7 @@ func Adopt(ctx context.Context, dsn string, opts AdoptOptions) error {
 	if !opts.Confirmed {
 		return errors.New("refusing to adopt without explicit confirmation: rerun with --yes")
 	}
-	lockTimeout, statementTimeout, err := (ApplyOptions{
-		LockTimeout:      opts.LockTimeout,
-		StatementTimeout: opts.StatementTimeout,
-	}).timeouts()
+	lockTimeout, statementTimeout, err := migrationTimeouts(opts.LockTimeout, opts.StatementTimeout)
 	if err != nil {
 		return err
 	}

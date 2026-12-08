@@ -49,7 +49,6 @@ EXAMPLE_ENV_FILE="${ROOT_DIR}/example.env"
 MANIFEST_FILE="${ROOT_DIR}/.morsewell-deployment.json"
 OPERATION_FILE="${ROOT_DIR}/.morsewell-operation"
 RELEASE_FILE="${ROOT_DIR}/.morsewell-release"
-LOCK_FILE="${ROOT_DIR}/.morsewell-operation.lock"
 
 BACKUP_DIR="${BACKUP_DIR:-${ROOT_DIR}/backups}"
 PINNED_DIR="${BACKUP_DIR}/pinned"
@@ -625,18 +624,53 @@ migrate_up() { backend_run migrate up; }
 
 # Lock, prove the target, and refuse to run over an interrupted operation.
 # Read-only commands call the individual checks instead.
+# Take the deployment lock before any other check so concurrent commands are
+# refused by the lock rather than racing the validation of a changing stack.
+lock_deployment() {
+  local operation="$1"
+  read_manifest
+  LOCK_FILE="${MANIFEST_DATA_PATH}.lock"
+  acquire_lock "${operation}"
+}
+
 begin_operation() {
   local operation="$1"
   require_linux
   require_docker
   require_compose_file
-  acquire_lock "${operation}"
+  lock_deployment "${operation}"
   validate_deployment
   if operation_pending; then
     local pending
     pending="$(operation_field phase 2>/dev/null || true)"
     die "an interrupted ${operation} is recorded (phase ${pending:-unknown}); run scripts/recover.sh first"
   fi
+}
+
+# Bring the already-built release up, prove readiness and schema compatibility,
+# then record it. Returns non-zero after setting phase=failed; callers add the
+# operation-specific recovery guidance. Deploy, update, rollback and recovery all
+# use this path so they cannot drift in what "verified" means.
+activate_release() {
+  local revision="$1" timeout="${2:-240}" hint="$3" phase_mode="${4:-manage}"
+  # Recovery calls this with phase_mode=preserve: it resumes a recorded cutover,
+  # so a failed readiness check must leave the recorded phase retryable.
+  [[ ${phase_mode} == preserve ]] || operation_set_phase replacing
+  local failure_phase=''
+  if ! compose up -d --no-build; then
+    failure_phase='service replacement failed'
+  elif ! verify_services "${timeout}"; then
+    failure_phase='release health check failed'
+  elif ! schema_status; then
+    failure_phase='the database schema does not match this checkout'
+  fi
+  if [[ -n ${failure_phase} ]]; then
+    if [[ ${phase_mode} != preserve ]]; then operation_set_phase failed; fi
+    warn "${failure_phase}; ${hint}"
+    return 1
+  fi
+  release_write "${revision}" "${SCHEMA_REQUIRED_VERSION}"
+  operation_set_phase complete
 }
 
 # --- database helpers -------------------------------------------------------

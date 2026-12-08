@@ -260,18 +260,7 @@ type ApplyOptions struct {
 }
 
 func (o ApplyOptions) timeouts() (lock, statement time.Duration, err error) {
-	lock, statement = o.LockTimeout, o.StatementTimeout
-	if lock <= 0 {
-		if lock, err = migrationLockTimeout(); err != nil {
-			return 0, 0, err
-		}
-	}
-	if statement <= 0 {
-		if statement, err = migrationStatementTimeout(); err != nil {
-			return 0, 0, err
-		}
-	}
-	return lock, statement, nil
+	return migrationTimeouts(o.LockTimeout, o.StatementTimeout)
 }
 
 // ApplyMigrations applies all pending embedded migrations transactionally. It

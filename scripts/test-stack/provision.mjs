@@ -11,73 +11,42 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import crypto from "node:crypto";
 import path from "node:path";
 
-const args = process.argv.slice(2);
-const command = args[0];
+import {
+  apiBase,
+  login,
+  readEnv,
+  requestFor,
+  requireRuntimeArg,
+} from "./stack-runtime.mjs";
+
+const command = process.argv[2];
 if (!["accounts", "show", "sample"].includes(command)) {
   console.error("usage: provision.mjs accounts|show|sample --runtime PATH");
   process.exit(2);
 }
-const runtimeIndex = args.indexOf("--runtime");
-if (runtimeIndex < 0 || !args[runtimeIndex + 1]) {
-  console.error("error: --runtime PATH is required");
-  process.exit(2);
-}
-const runtime = path.resolve(args[runtimeIndex + 1]);
-const stackEnvPath = path.join(runtime, "stack.env");
+const runtime = requireRuntimeArg();
 const accountsPath = path.join(runtime, "accounts.json");
 const samplePath = path.join(runtime, "sample.json");
 
-function parseEnv(text) {
-  const values = {};
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.trim().startsWith("#")) continue;
-    const index = line.indexOf("=");
-    if (index > 0) values[line.slice(0, index)] = line.slice(index + 1);
-  }
-  return values;
-}
-
-const env = parseEnv(await readFile(stackEnvPath, "utf8"));
-const API = `http://127.0.0.1:${env.TEST_API_PORT}/v1`;
-const DB_CONTAINER = env.COMPOSE_PROJECT_NAME === "morsewell-final-acceptance"
-  ? "morsewell-final-acceptance-db"
-  : "ditpath-final-acceptance-db";
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function request(method, route, body, token, expected = 200) {
-  const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetch(`${API}${route}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await response.text();
-    let payload = null;
-    if (text) {
-      try {
-        payload = JSON.parse(text);
-      } catch {
-        payload = text;
-      }
-    }
-    if (response.status === 429 && attempt < 2) {
-      const retry = Number(response.headers.get("retry-after") ?? "2");
-      await sleep(Math.min(30, Math.max(1, retry)) * 1000);
-      continue;
-    }
-    if (response.status !== expected) {
-      throw new Error(
-        `${method} ${route.split("?")[0]} returned HTTP ${response.status}: ${text}`,
-      );
-    }
-    return payload;
-  }
-  throw new Error(`${method} ${route.split("?")[0]} remained rate-limited`);
+const env = await readEnv(runtime);
+const API = apiBase(env);
+const request = requestFor(API, 3);
+// Resolve the database container from the Compose project labels instead of
+// assuming a container name (the shared Compose stack generates `-db-1` names).
+const DB_CONTAINER = execFileSync(
+  "docker",
+  [
+    "ps",
+    "-q",
+    "--filter",
+    `label=com.docker.compose.project=${env.COMPOSE_PROJECT_NAME}`,
+    "--filter",
+    "label=com.docker.compose.service=db",
+  ],
+  { encoding: "utf8" },
+).trim();
+if (!DB_CONTAINER) {
+  throw new Error(`no database container for project ${env.COMPOSE_PROJECT_NAME}`);
 }
 
 function markVerified(account) {
@@ -107,14 +76,6 @@ function markVerified(account) {
   );
 }
 
-async function login(account) {
-  const pair = await request("POST", "/auth/login", {
-    identifier: account.username,
-    password: account.password,
-  });
-  return pair.access_token;
-}
-
 async function createAccounts() {
   const accounts = {};
   for (const label of ["A", "B"]) {
@@ -127,7 +88,7 @@ async function createAccounts() {
     };
     await request("POST", "/auth/register", account);
     markVerified(account);
-    const token = await login(account);
+    const token = (await login(request, account)).access_token;
     const me = await request("GET", "/user/me", undefined, token);
     if (!me.email_verified) throw new Error(`${label} was not marked verified`);
     accounts[label] = account;
@@ -171,8 +132,8 @@ async function seedSample() {
   const saved = await loadAccounts();
   const a = saved.accounts.A;
   const b = saved.accounts.B;
-  const tokenA = await login(a);
-  const tokenB = await login(b);
+  const tokenA = (await login(request, a)).access_token;
+  const tokenB = (await login(request, b)).access_token;
   let marker = {};
   try {
     marker = JSON.parse(await readFile(samplePath, "utf8"));
