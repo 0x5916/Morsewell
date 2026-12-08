@@ -11,7 +11,7 @@ This directory runs the real Morsewell application locally for manual acceptance
 
 The stack is the root [Compose file](../../docker-compose.yaml) plus [compose.override.yaml](compose.override.yaml): application services, images and healthchecks have one definition, and this stack only changes loopback ports, credentials and the services it omits (pgAdmin and the tunnel). The frontend uses `PUBLIC_API_BASE=/v1`, so browser requests stay same-origin and nginx proxies them to the backend. This makes the production service-worker/offline behavior meaningful.
 
-On `start`, the script starts `db`, waits for it, applies the same explicit `backend migrate up` command used by a deployment, then starts the application services; the API verifies the schema and refuses to serve an incompatible one. The disposable stack runs the bootstrap administrator as its runtime role (`DB_ALLOW_ADMIN_RUNTIME=1`) for convenience, which a real deployment configuration never does. No production endpoint or database is used.
+On `start`, the script starts `db`, waits for it, applies the same explicit `backend migrate up` command used by a deployment, then starts the application services; the API verifies the schema and refuses to serve an incompatible one. The disposable stack runs the bootstrap administrator as its runtime role (`DB_ALLOW_ADMIN_RUNTIME=1`) for convenience, which a real deployment configuration never does. It also enables the production test-environment notice (`PUBLIC_TEST_ENVIRONMENT=true`); `smoke` and `check-guided` dismiss the first-visit dialog before their flows so the persistent indicator is the only notice left. No production endpoint or database is used.
 
 ## Commands
 

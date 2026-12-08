@@ -8,15 +8,36 @@
 
 # One advisory lock serialises every mutating operation. Child scripts inherit
 # the locked descriptor through MW_LOCK_FD, so backup.sh called from update.sh
-# reuses the lock instead of deadlocking.
+# reuses the lock instead of deadlocking. An inherited descriptor is trusted
+# only after proving it is open on the enrolled lock path and that this process
+# actually holds (or can immediately take) the lock; environment variables alone
+# are never enough to bypass it.
 acquire_lock() {
-  local operation="$1" holder=''
-  MW_LOCK_FD="${MW_LOCK_FD:-9}"
-  if [[ ${MW_LOCKED:-0} == 1 && -e /proc/self/fd/${MW_LOCK_FD} ]]; then
-    return 0
-  fi
+  local operation="$1" holder='' fd_target expected_target inherited_fd="${MW_LOCK_FD:-}"
   [[ -n ${LOCK_FILE:-} ]] || die "no deployment lock path is configured; validate the enrollment first"
-  mkdir -p -- "$(dirname -- "${LOCK_FILE}")" || die "cannot create the lock directory for ${LOCK_FILE}"
+  [[ ${LOCK_FILE} == /* ]] || die "the deployment lock path must be absolute: ${LOCK_FILE}"
+  [[ -d "$(dirname -- "${LOCK_FILE}")" ]] ||
+    die "the deployment lock directory does not exist: $(dirname -- "${LOCK_FILE}")"
+  expected_target="$(realpath -m -- "${LOCK_FILE}")" || die "cannot resolve the lock path ${LOCK_FILE}"
+
+  if [[ ${MW_LOCKED:-0} == 1 && ${inherited_fd} =~ ^[0-9]+$ ]] &&
+     fd_target="$(readlink -f -- "/proc/self/fd/${inherited_fd}" 2>/dev/null)" &&
+     [[ -n ${fd_target} && ${fd_target} == "${expected_target}" ]]; then
+    if flock -n "${inherited_fd}"; then
+      MW_LOCK_FD="${inherited_fd}"
+      MW_LOCKED=1
+      MW_LOCK_INHERITED=1
+      export MW_LOCKED MW_LOCK_FD MW_LOCK_INHERITED
+      return 0
+    fi
+    holder="$(cat -- "${LOCK_FILE}" 2>/dev/null | tr -d '\n' || true)"
+    die "another operation is already running${holder:+ (${holder})}; wait for it to finish"
+  fi
+
+  # The inherited markers were not usable; ignore them and take a real lock.
+  unset MW_LOCK_FD
+  MW_LOCKED=0
+  MW_LOCK_INHERITED=0
   exec {MW_LOCK_FD}>>"${LOCK_FILE}" || die "cannot open ${LOCK_FILE}"
   chmod 600 -- "${LOCK_FILE}" 2>/dev/null || true
   if ! flock -n "${MW_LOCK_FD}"; then
@@ -25,13 +46,29 @@ acquire_lock() {
   fi
   printf 'pid=%s operation=%s started=%s\n' "$$" "${operation}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&"${MW_LOCK_FD}"
   MW_LOCKED=1
-  export MW_LOCKED MW_LOCK_FD
+  export MW_LOCKED MW_LOCK_FD MW_LOCK_INHERITED
 }
 
 release_lock() {
   [[ ${MW_LOCKED:-0} == 1 ]] || return 0
-  flock -u "${MW_LOCK_FD}" 2>/dev/null || true
+  # An inherited descriptor belongs to the parent operation; closing it here
+  # would release the parent's lock, so let the owner release it.
+  if [[ ${MW_LOCK_INHERITED:-0} != 1 ]]; then
+    flock -u "${MW_LOCK_FD}" 2>/dev/null || true
+  fi
   MW_LOCKED=0
+}
+
+# Flush a file or directory to durable storage. `sync -f` is the conventional
+# Linux interface; fall back to a global sync on filesystems/tools without it.
+_sync_path() { sync -f -- "$1" 2>/dev/null || sync; }
+
+_atomic_publish() {
+  local target="$1" tmp="$2"
+  chmod 600 "${tmp}"
+  _sync_path "${tmp}"
+  mv -f -- "${tmp}" "${target}"
+  _sync_path "$(dirname -- "${target}")"
 }
 
 # --- durable operation record ----------------------------------------------
@@ -44,8 +81,7 @@ operation_write() {
   [[ ${DRY_RUN} == 1 ]] && return 0
   tmp="$(mktemp "${OPERATION_FILE}.XXXXXX")" || die "cannot write ${OPERATION_FILE}"
   cat > "${tmp}"
-  chmod 600 "${tmp}"
-  mv -f -- "${tmp}" "${OPERATION_FILE}"
+  _atomic_publish "${OPERATION_FILE}" "${tmp}"
 }
 
 operation_begin() {
@@ -65,13 +101,20 @@ EOF
 }
 
 operation_set_phase() {
-  local phase="$1"
+  operation_set_field phase "$1"
+}
+
+# Replace or append one field, preserving every other line. Values are written
+# verbatim; callers validate them when reading.
+operation_set_field() {
+  local key="$1" value="$2" tmp
   [[ -f ${OPERATION_FILE} ]] || return 0
   [[ ${DRY_RUN} == 1 ]] && return 0
-  local tmp
+  [[ ${key} =~ ^[a-z_]+$ ]] || die "invalid operation field name: ${key}"
+  [[ ${value} != *$'\n'* ]] || die "operation field ${key} must not contain a newline"
   tmp="$(mktemp "${OPERATION_FILE}.XXXXXX")" || die "cannot write ${OPERATION_FILE}"
-  { grep -v '^phase=' "${OPERATION_FILE}" || true; printf 'phase=%s\n' "${phase}"; } > "${tmp}"
-  chmod 600 "${tmp}"; mv -f -- "${tmp}" "${OPERATION_FILE}"
+  { grep -v "^${key}=" "${OPERATION_FILE}" || true; printf '%s=%s\n' "${key}" "${value}"; } > "${tmp}"
+  _atomic_publish "${OPERATION_FILE}" "${tmp}"
 }
 
 operation_field() {
@@ -105,7 +148,7 @@ schema_version=${schema_version}
 operation=${OPERATION:-manual}
 recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
-  chmod 600 "${tmp}"; mv -f -- "${tmp}" "${RELEASE_FILE}"
+  _atomic_publish "${RELEASE_FILE}" "${tmp}"
 }
 
 release_field() {

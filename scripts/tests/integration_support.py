@@ -371,6 +371,7 @@ class Stack:
         self.ports = {}
         self.services = []
         self.prepared = False
+        self.last_backup_result = None
 
     # -- setup ---------------------------------------------------------------
 
@@ -813,6 +814,18 @@ class Stack:
         result = run_cmd(["docker", "inspect", "-f", "{{.State.Running}}", container], timeout=60)
         return result.stdout.strip() == "true"
 
+    def container_env(self, service):
+        container = self.container_id(service)
+        if not container:
+            return {}
+        result = run_cmd(["docker", "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", container], timeout=60)
+        values = {}
+        for line in result.stdout.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value
+        return values
+
     def project_containers(self, all_containers=True):
         flag = "-a" if all_containers else ""
         command = ["docker", "ps"] + ([flag] if flag else []) + [
@@ -842,6 +855,7 @@ class Stack:
         truth(paths, "backup.sh --print-path did not print an archive path:\n%s" % result.describe())
         archive = paths[-1]
         truth(os.path.isfile(archive), "backup archive does not exist: %s" % archive)
+        self.last_backup_result = result
         self.validate_backup(archive)
         return archive
 
@@ -852,12 +866,21 @@ class Stack:
             manifest = json.load(handle)
         equal(manifest.get("version"), 1, "backup manifest version")
         equal(manifest.get("format"), "pg_dump-plain-gzip", "backup manifest format")
+        equal(manifest.get("archive"), os.path.basename(archive), "backup manifest archive")
         equal(manifest.get("database"), self.secrets["POSTGRES_DB"], "backup manifest database")
+        equal(manifest.get("environment"), "test", "backup manifest environment")
+        equal(manifest.get("project"), self.project, "backup manifest project")
+        truth(re.match(r"^[A-Za-z0-9._-]{8,64}$", manifest.get("deployment_id", "")),
+              "backup manifest deployment provenance: %r" % manifest.get("deployment_id"))
         truth(re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", manifest.get("recovery_point", "")),
               "backup manifest recovery point: %r" % manifest.get("recovery_point"))
+        truth(re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", manifest.get("dump_completed", "")),
+              "backup manifest completion time: %r" % manifest.get("dump_completed"))
         equal(manifest.get("sha256"), sha256_file(archive), "backup manifest checksum")
         equal(manifest.get("size_bytes"), os.path.getsize(archive), "backup manifest size")
         truth(gzip_complete(archive), "backup archive is not a complete gzip pg_dump: %s" % archive)
+        equal(os.stat(archive).st_mode & 0o777, 0o600, "backup archive permissions")
+        equal(os.stat(manifest_path).st_mode & 0o777, 0o600, "backup manifest permissions")
         return manifest
 
     def restore_archive_into(self, archive, database):

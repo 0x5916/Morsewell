@@ -14,8 +14,6 @@ services:
       # role. Production rejects this (scripts/check-env.sh).
       DB_USER: ${APP_DB_USER}
       DB_PASSWORD: ${APP_DB_PASSWORD}
-      DB_MIGRATION_USER: ${DB_MIGRATION_USER}
-      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD}
       DB_ALLOW_ADMIN_RUNTIME: "1"
     ports: !override
       - "127.0.0.1:${TEST_API_PORT}:8080"

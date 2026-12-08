@@ -13,7 +13,7 @@ Configuration defaults live in [example.env](../example.env); deployment steps l
 | `APP_DB_USER`            | Least-privilege runtime role for the Go API. It owns nothing, cannot create objects, and receives DML on tables and sequences plus read-only access to the migration history.                                                              |
 | `DB_MIGRATION_USER`      | Schema owner used only by explicit migration commands. It owns schema `public` and existing tables/sequences so migrations need no database-admin rights; the Go migration runner also grants the runtime role its least privilege after applying. |
 
-`POSTGRES_USER` remains the bootstrap administrator for database creation, role provisioning and pgAdmin; the API never connects as it. `scripts/check-env.sh` requires `APP_DB_*` and `DB_MIGRATION_*`, rejects duplicate roles or passwords, and rejects `DB_ALLOW_ADMIN_RUNTIME=1` in a deployment.
+`POSTGRES_USER` remains the bootstrap administrator for database creation, role provisioning and pgAdmin; the API never connects as it. `scripts/check-env.sh` requires `APP_DB_*` and `DB_MIGRATION_*`, rejects duplicate roles or passwords, rejects `DB_MIGRATION_USER` equal to either `APP_DB_USER` or `POSTGRES_USER`, and rejects `DB_ALLOW_ADMIN_RUNTIME=1` in a deployment. The migration credentials are injected only into one-shot migration containers; the long-running API container receives only the runtime role.
 
 ## Choose a calculator
 

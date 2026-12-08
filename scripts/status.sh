@@ -126,7 +126,7 @@ if [[ -n ${newest} ]]; then
   age_days=$(( ( $(date +%s) - mtime ) / 86400 ))
   (( age_days < 7 )) || warn "the newest rotating backup is ${age_days} day(s) old; schedule 'make backup'"
 else
-  warn "no verified rotating backup found in ${BACKUP_DIR}; run make backup"
+  warn "no complete rotating backup found in ${BACKUP_DIR}; run make backup"
 fi
 info "pinned backups: ${pinned_count} in ${PINNED_DIR} (never pruned automatically)"
 

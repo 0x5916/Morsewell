@@ -70,17 +70,19 @@ func allowAdminRuntime(override *bool) (bool, error) {
 // explicit pair so production can run migrations as the schema owner; fall
 // back to the application credentials for development and existing installs.
 func migrationCredentials() (user, password string, fallback bool, err error) {
+	runtimeUser := strings.TrimSpace(os.Getenv("DB_USER"))
 	migrationUser := strings.TrimSpace(os.Getenv("DB_MIGRATION_USER"))
 	migrationPassword := os.Getenv("DB_MIGRATION_PASSWORD")
 	if migrationUser != "" && migrationPassword != "" {
+		if runtimeUser != "" && migrationUser == runtimeUser {
+			return "", "", false, fmt.Errorf("DB_MIGRATION_USER must differ from the application runtime role DB_USER")
+		}
 		return migrationUser, migrationPassword, false, nil
 	}
-	user = strings.TrimSpace(os.Getenv("DB_USER"))
-	password = os.Getenv("DB_PASSWORD")
-	if user == "" || password == "" {
+	if runtimeUser == "" || os.Getenv("DB_PASSWORD") == "" {
 		return "", "", false, fmt.Errorf("no migration credentials: set DB_MIGRATION_USER and DB_MIGRATION_PASSWORD, or DB_USER and DB_PASSWORD")
 	}
-	return user, password, true, nil
+	return runtimeUser, os.Getenv("DB_PASSWORD"), true, nil
 }
 
 // runtimeEnvCredentials reads the runtime connection settings from the

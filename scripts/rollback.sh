@@ -81,13 +81,16 @@ restore_checkout_on_failure() {
 }
 trap restore_checkout_on_failure EXIT INT TERM
 
+OPERATION_TO="${TARGET_REVISION}"
+operation_begin rollback "${CURRENT_REVISION}" "${TARGET_REVISION}"
+
 git_in_root checkout --no-overwrite-ignore --detach "${TARGET_REVISION}" ||
   die "could not check out the target revision"
 require_compose_file
 compose_config_validate || die "the target Compose configuration is invalid; no services were replaced"
-
-OPERATION_TO="${TARGET_REVISION}"
-operation_begin rollback "${CURRENT_REVISION}" "${TARGET_REVISION}"
+# The target checkout may carry a different override; revalidate the enrolled
+# target before mutating anything.
+validate_deployment
 
 info "building images from ${TARGET_REVISION:0:12}"
 compose build || die "image build failed; nothing was replaced"

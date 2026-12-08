@@ -63,6 +63,9 @@ fi
 if [[ -n ${app_user} && -n ${migration_user} && ${app_user} == "${migration_user}" ]]; then
   problems+=("DB_MIGRATION_USER must differ from APP_DB_USER: schema changes must not use the runtime role")
 fi
+if [[ -n ${db_admin} && -n ${migration_user} && ${db_admin} == "${migration_user}" ]]; then
+  problems+=("DB_MIGRATION_USER must differ from POSTGRES_USER: migrations must not run as the bootstrap administrator")
+fi
 if [[ "$(value_of DB_ALLOW_ADMIN_RUNTIME)" == 1 ]]; then
   problems+=("DB_ALLOW_ADMIN_RUNTIME=1 is for local backend development only and is not permitted in a deployment")
 fi
@@ -78,6 +81,8 @@ done
   problems+=("APP_DB_PASSWORD must differ from POSTGRES_PASSWORD")
 [[ -z ${migration_password} || ${migration_password} != "${app_password}" ]] ||
   problems+=("DB_MIGRATION_PASSWORD must differ from APP_DB_PASSWORD")
+[[ -z ${migration_password} || ${migration_password} != "${pg_password}" ]] ||
+  problems+=("DB_MIGRATION_PASSWORD must differ from POSTGRES_PASSWORD")
 
 # --- secret and URL formats -------------------------------------------------
 

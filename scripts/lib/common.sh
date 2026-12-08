@@ -39,8 +39,16 @@ SCRIPTS_DIR="$(cd -- "${COMMON_SH_DIR}/.." && pwd -P)"
 ROOT_DIR="$(cd -- "${SCRIPTS_DIR}/.." && pwd -P)"
 
 # Compose reads these from the process environment and they would silently change
-# the effective stack; the checkout's files are the only supported inputs.
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
+# the effective stack; the checkout's files are the only supported inputs. Keep
+# the names so managed commands can refuse them explicitly instead of quietly
+# ignoring an operator's environment.
+COMPOSE_ENV_OVERRIDES=()
+for _compose_env_name in COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES; do
+  if [[ -n ${!_compose_env_name:-} ]]; then
+    COMPOSE_ENV_OVERRIDES+=("${_compose_env_name}=${!_compose_env_name}")
+  fi
+done
+unset _compose_env_name COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 ENV_FILE="${ENV_FILE:-${ROOT_DIR}/.env}"
 [[ ${ENV_FILE} == /* ]] || ENV_FILE="${PWD}/${ENV_FILE}"
@@ -175,8 +183,42 @@ require_linux() {
 
 require_docker() {
   require_cmd docker
+  # Refuse an obviously remote target before touching the daemon, so the
+  # diagnostic names the endpoint rather than a connection failure.
+  require_local_docker
   docker info >/dev/null 2>&1 || die "cannot talk to the Docker daemon (is it running, and is this user allowed to use it?)"
   docker compose version >/dev/null 2>&1 || die "the Docker Compose v2 plugin is required ('docker compose version' failed)"
+}
+
+# The scripts act on the daemon selected by the docker CLI. Refuse a remote
+# endpoint or context so a missing local socket cannot silently redirect an
+# operation to another host; local Unix sockets and loopback TCP endpoints used
+# by Docker Desktop/Colima remain supported.
+require_local_docker() {
+  local endpoint='' source
+  if [[ -n ${DOCKER_HOST:-} ]]; then
+    _assert_local_docker_endpoint "DOCKER_HOST" "${DOCKER_HOST}"
+  fi
+  if endpoint="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)"; then
+    if [[ -n ${endpoint} ]]; then
+      _assert_local_docker_endpoint "the selected Docker context" "${endpoint}"
+    fi
+  elif [[ -n ${DOCKER_CONTEXT:-} ]]; then
+    die "DOCKER_CONTEXT=${DOCKER_CONTEXT} could not be inspected; refusing to guess which Docker daemon this command targets"
+  fi
+  for source in DOCKER_TLS_VERIFY DOCKER_CERT_PATH; do
+    [[ -z ${!source:-} ]] || die "${source} is set; remote Docker TLS settings are not supported for deployment operations"
+  done
+}
+
+_assert_local_docker_endpoint() {
+  local label="$1" endpoint="$2"
+  case ${endpoint} in
+    unix://*|npipe://*|fd://*) return 0 ;;
+    tcp://127.0.0.1:*|tcp://localhost:*|tcp://\[::1\]:*) return 0 ;;
+    tcp://*|ssh://*) die "${label} points at a remote Docker endpoint (${endpoint}); deployment operations must target the local daemon" ;;
+    *) die "${label} uses an unsupported Docker endpoint (${endpoint}); deployment operations must target the local daemon" ;;
+  esac
 }
 
 require_compose_file() {
@@ -211,12 +253,8 @@ compose_shm() {
   esac
 }
 
-compose() {
+_compose_exec() {
   local shm=''
-  if [[ ${DRY_RUN} == 1 ]]; then
-    dry_pipe "compose (project ${PROJECT:-default}): $(_quote_cmd "$@")"
-    return 0
-  fi
   shm="$(compose_shm 2>/dev/null)" || shm=''
   ( cd -- "${ROOT_DIR}" && POSTGRES_SHM_SIZE="${shm}" docker compose \
       --project-name "${PROJECT}" \
@@ -225,7 +263,20 @@ compose() {
       "${COMPOSE_FILE_ARGS[@]}" "$@" )
 }
 
-compose_config_validate() { compose config --quiet >/dev/null 2>&1; }
+compose() {
+  if [[ ${DRY_RUN} == 1 ]]; then
+    dry_pipe "compose (project ${PROJECT:-default}): $(_quote_cmd "$@")"
+    return 0
+  fi
+  _compose_exec "$@"
+}
+
+# Rendered, effective Compose configuration. Validation must inspect what
+# Compose will actually run (including overrides and interpolation), not just
+# .env, and must do so even during a dry run.
+compose_config_output() { _compose_exec config "$@"; }
+
+compose_config_validate() { compose_config_output --quiet >/dev/null 2>&1; }
 
 # Published host endpoints from the effective configuration, one per line:
 #   service|host_ip|published|target
@@ -234,7 +285,7 @@ compose_config_validate() { compose config --quiet >/dev/null 2>&1; }
 # rather than relying on a fixed layout. Entries without a numeric published and
 # target port (for example a bare container port) are ignored.
 compose_published_ports() {
-  compose config | awk '
+  compose_config_output | awk '
     function emit() {
       if (published ~ /^[0-9]+$/ && target ~ /^[0-9]+$/) {
         printf "%s|%s|%s|%s\n", service, host_ip, published, target
@@ -314,10 +365,6 @@ assert_published_ports_available() {
     seen+="${host_ip}|${port}|${service}|"
   done <<< "${published}"
 
-  if [[ ${DRY_RUN} == 1 ]]; then
-    log "would check the effective published ports against running containers"
-    return 0
-  fi
   local id project_label
   [[ -n "$(docker ps -q --no-trunc 2>/dev/null)" ]] || return 0
   while IFS= read -r id; do
@@ -350,27 +397,35 @@ assert_published_ports_available() {
 MIN_FREE_MB="${MIN_FREE_MB:-1024}"
 MIN_FREE_INODES="${MIN_FREE_INODES:-1000}"
 
+_resource_parent() {
+  local path="$1"
+  while [[ ! -d ${path} && ${path} != / ]]; do path="$(dirname -- "${path}")"; done
+  [[ -d ${path} ]] || return 1
+  printf '%s' "${path}"
+}
+
+# require_free_space_mb <label> <path> <required MiB> [required inodes]
+require_free_space_mb() {
+  local label="$1" path="$2" required_mb="$3" required_inodes="${4:-${MIN_FREE_INODES}}" avail inodes probe
+  [[ ${required_mb} =~ ^[0-9]+$ ]] || die "internal error: invalid required space for ${label}"
+  path="$(_resource_parent "${path}")" ||
+    die "${label} path does not exist and has no existing parent: ${path}"
+  avail="$(df -Pm -- "${path}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+  [[ ${avail} =~ ^[0-9]+$ ]] || die "cannot read free space for ${label} (${path})"
+  (( avail >= required_mb )) ||
+    die "${label} (${path}) has ${avail} MiB free; at least ${required_mb} MiB is required"
+  inodes="$(df -Pi -- "${path}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+  [[ ${inodes} =~ ^[0-9]+$ ]] || inodes=999999
+  (( inodes >= required_inodes )) ||
+    die "${label} (${path}) has ${inodes} free inodes; at least ${required_inodes} is required"
+}
+
 require_free_resources() {
-  local path probe label avail inodes
+  local label path
   for spec in "$@"; do
     label="${spec%%=*}"
     path="${spec#*=}"
-    if [[ ! -d ${path} ]]; then
-      # A first deployment may not have created the directory yet; check the
-      # filesystem that will hold it.
-      probe="${path}"
-      while [[ ! -d ${probe} && ${probe} != / ]]; do probe="$(dirname -- "${probe}")"; done
-      [[ -d ${probe} ]] || die "${label} path does not exist and has no existing parent: ${path}"
-      path="${probe}"
-    fi
-    avail="$(df -Pm -- "${path}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
-    [[ ${avail} =~ ^[0-9]+$ ]] || die "cannot read free space for ${label} (${path})"
-    (( avail >= MIN_FREE_MB )) ||
-      die "${label} (${path}) has ${avail} MiB free; at least ${MIN_FREE_MB} MiB is required"
-    inodes="$(df -Pi -- "${path}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
-    [[ ${inodes} =~ ^[0-9]+$ ]] || inodes=999999
-    (( inodes >= MIN_FREE_INODES )) ||
-      die "${label} (${path}) has ${inodes} free inodes; at least ${MIN_FREE_INODES} is required"
+    require_free_space_mb "${label}" "${path}" "${MIN_FREE_MB}" "${MIN_FREE_INODES}"
   done
 }
 
@@ -472,7 +527,7 @@ postgres_tune() (
 
 container_state() {
   local service="$1" cid state health
-  cid="$(compose ps -aq "${service}" 2>/dev/null | sed -n '1p' || true)"
+  cid="$(_compose_exec ps -aq "${service}" 2>/dev/null | sed -n '1p' || true)"
   if [[ -z ${cid} ]]; then printf 'not created\n'; return 0; fi
   state="$(docker inspect -f '{{.State.Status}}' "${cid}" 2>/dev/null || printf 'unknown')"
   health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' "${cid}" 2>/dev/null || printf 'unknown')"
@@ -488,7 +543,7 @@ wait_service_healthy() {
   fi
   start="$(date +%s)"
   while :; do
-    cid="$(compose ps -aq "${service}" 2>/dev/null | sed -n '1p' || true)"
+    cid="$(_compose_exec ps -aq "${service}" 2>/dev/null | sed -n '1p' || true)"
     if [[ -n ${cid} ]]; then
       state="$(docker inspect -f '{{.State.Status}}' "${cid}" 2>/dev/null || true)"
       health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${cid}" 2>/dev/null || true)"
@@ -593,6 +648,55 @@ psql_literal() {
 # rest of the stack.
 backend_run() { compose run --rm --no-deps -T backend "$@"; }
 
+# Read-only one-shot command that must still inspect the real stack during a
+# dry run (so the planned action can name the actual pending state).
+backend_inspect() { _compose_exec run --rm --no-deps -T backend "$@"; }
+
+# Run a mutating migration command with the migration credentials passed only to
+# this one-shot container. The long-running backend gets the runtime role only.
+backend_migrate() {
+  local migrator_user migrator_password
+  migrator_user="$(env_get DB_MIGRATION_USER || true)"
+  migrator_password="$(env_get DB_MIGRATION_PASSWORD || true)"
+  [[ -n ${migrator_user} && -n ${migrator_password} ]] ||
+    die "${ENV_FILE}: DB_MIGRATION_USER and DB_MIGRATION_PASSWORD are required for schema changes"
+  (
+    export DB_MIGRATION_USER="${migrator_user}"
+    export DB_MIGRATION_PASSWORD="${migrator_password}"
+    compose run --rm --no-deps -T \
+      -e DB_MIGRATION_USER -e DB_MIGRATION_PASSWORD \
+      backend "$@"
+  )
+}
+
+# The image label is written by the Dockerfile and can be inspected without
+# executing the binary. Running an older image to ask whether it supports the
+# migration CLI would start its normal server path (and could AutoMigrate).
+MIGRATION_CLI_LABEL='org.morsewell.schema-cli'
+MIGRATION_CLI_VALUE='explicit-migrations-v1'
+
+backend_service_image() {
+  local image
+  image="$(compose_config_output 2>/dev/null | awk '
+    $0 == "  backend:" { in_backend = 1; next }
+    in_backend && /^  [^[:space:]]+:[[:space:]]*$/ { exit }
+    in_backend && /^    image:[[:space:]]*/ { sub(/^    image:[[:space:]]*/, ""); gsub(/["\047]/, ""); print; exit }
+  ')" || true
+  if [[ -z ${image} ]]; then
+    image="${PROJECT:-morsewell}-backend"
+  fi
+  printf '%s' "${image}"
+}
+
+require_migration_cli() {
+  local image label
+  image="$(backend_service_image)"
+  [[ -n ${image} ]] || die "cannot determine the backend image for project ${PROJECT:-?}"
+  label="$(docker image inspect -f "{{index .Config.Labels \"${MIGRATION_CLI_LABEL}\"}}" "${image}" 2>/dev/null || true)"
+  [[ ${label} == "${MIGRATION_CLI_VALUE}" ]] ||
+    die "the selected backend image (${image}) does not advertise the explicit migration CLI; build the candidate revision first: docker compose --project-name ${PROJECT:-<project>} build backend"
+}
+
 require_db_running() {
   local state recovery
   state="$(container_state db)"
@@ -600,7 +704,7 @@ require_db_running() {
     running*) ;;
     *) die "the 'db' service is ${state}; start the stack before this operation" ;;
   esac
-  recovery="$(compose exec -T db sh -c 'psql -tA -U "$POSTGRES_USER" -d postgres -c "SELECT pg_is_in_recovery()"' 2>/dev/null | tr -d '[:space:]')"
+  recovery="$(_compose_exec exec -T db sh -c 'psql -tA -U "$POSTGRES_USER" -d postgres -c "SELECT pg_is_in_recovery()"' 2>/dev/null | tr -d '[:space:]')"
   [[ ${recovery} == f ]] ||
     die "the database is not a primary server (pg_is_in_recovery=${recovery:-unknown}); operations require the primary"
 }
@@ -610,6 +714,7 @@ require_db_running() {
 # schema is exactly the one this checkout's image requires.
 schema_status() {
   local output status=0
+  require_migration_cli
   output="$(backend_run migrate status 2>/dev/null)" || status=$?
   SCHEMA_DB_VERSION="$(printf '%s\n' "${output}" | sed -n 's/^database_version=//p')"
   SCHEMA_REQUIRED_VERSION="$(printf '%s\n' "${output}" | sed -n 's/^required_version=//p')"
@@ -618,7 +723,28 @@ schema_status() {
   [[ -n ${SCHEMA_DB_VERSION} && ${SCHEMA_DB_VERSION} == "${SCHEMA_REQUIRED_VERSION}" ]]
 }
 
-migrate_up() { backend_run migrate up; }
+migrate_up() { backend_migrate migrate up; }
+
+# Highest applied migration version, read directly from PostgreSQL without
+# executing an application image. Used by recovery to reason about an
+# interrupted migration even when the current checkout has no matching image.
+db_schema_version() {
+  local version
+  version="$(_compose_exec exec -T db sh -c \
+    "psql -tA -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT CASE WHEN to_regclass('public.schema_migrations') IS NULL THEN 0 ELSE COALESCE((SELECT max(version) FROM schema_migrations), 0) END\"" 2>/dev/null |
+    tr -d '[:space:]')" || return 1
+  [[ ${version} =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "${version}"
+}
+
+database_size_mb() {
+  local size
+  size="$(_compose_exec exec -T db sh -c \
+    "psql -tA -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT pg_database_size(current_database())\"" 2>/dev/null |
+    tr -d '[:space:]')" || return 1
+  [[ ${size} =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "$(( (size + 1048575) / 1048576 ))"
+}
 
 # --- operation lifecycle ----------------------------------------------------
 
@@ -629,13 +755,16 @@ migrate_up() { backend_run migrate up; }
 lock_deployment() {
   local operation="$1"
   read_manifest
-  LOCK_FILE="${MANIFEST_DATA_PATH}.lock"
+  validate_lock_target
   acquire_lock "${operation}"
 }
 
 begin_operation() {
   local operation="$1"
   require_linux
+  if (( ${#COMPOSE_ENV_OVERRIDES[@]} )); then
+    die "unexpected Compose environment override(s): ${COMPOSE_ENV_OVERRIDES[*]}; use MORSEWELL_COMPOSE_FILES and the enrollment instead"
+  fi
   require_docker
   require_compose_file
   lock_deployment "${operation}"
@@ -679,7 +808,7 @@ activate_release() {
 # Names passed here are derived from validated identifiers in the scripts.
 database_exists() {
   local name="$1" result
-  result="$(compose exec -T db sh -c \
+  result="$(_compose_exec exec -T db sh -c \
     "psql -tA -U \"\$POSTGRES_USER\" -d postgres -c \"SELECT 1 FROM pg_database WHERE datname='${name}'\"" 2>/dev/null)" ||
     die "cannot query the database catalog for '${name}'"
   [[ ${result//[[:space:]]/} == 1 ]]

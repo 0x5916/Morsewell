@@ -7,7 +7,11 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
-import { readRuntime, requireRuntimeArg } from "./stack-runtime.mjs";
+import {
+  dismissTestEnvironmentNotice,
+  readRuntime,
+  requireRuntimeArg,
+} from "./stack-runtime.mjs";
 
 const require = createRequire(
   new URL("../../frontend/package.json", import.meta.url),
@@ -23,6 +27,7 @@ const context = await browser.newContext({
   viewport: { width: 1280, height: 1000 },
 });
 const page = await context.newPage();
+await dismissTestEnvironmentNotice(page);
 const pageErrors = [];
 page.on("pageerror", (error) => pageErrors.push(String(error)));
 
@@ -31,6 +36,8 @@ await page.addInitScript(() => {
     value = 0;
     setValueAtTime() {}
     linearRampToValueAtTime() {}
+    setTargetAtTime() {}
+    cancelScheduledValues() {}
   }
   class FakeGain {
     gain = new FakeParam();
@@ -168,7 +175,9 @@ try {
         await option.waitFor({ state: "visible", timeout: 10_000 });
         await option.click();
       }
-      const proceed = page.getByRole("button", { name: "Continue" });
+      const proceed = page.getByRole("button", {
+        name: /^(Continue|Play next sound)$/,
+      });
       await proceed.waitFor({ timeout: 10_000 });
       await proceed.click();
     }

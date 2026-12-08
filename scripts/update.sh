@@ -116,18 +116,24 @@ cleanup_checkout() {
 }
 trap cleanup_checkout EXIT
 
+# Publish the record before the checkout changes. An interruption between the
+# checkout and the build must still be recoverable, and the cleanup trap can
+# only restore the previous revision when it knows the target.
+OPERATION_TO="${TARGET_COMMIT}"
+operation_begin update "${PREV_REF}" "${TARGET_COMMIT}"
+
 git_in_root checkout --no-overwrite-ignore --detach "${TARGET_COMMIT}" ||
   die "could not check out the target commit"
 require_compose_file
 compose_config_validate || die "the target Compose configuration is invalid; no services were replaced"
+# Revalidate the enrolled target after the checkout: the target tree's Compose
+# files and overrides define what will actually run.
+validate_deployment
 assert_published_ports_available
 ensure_backup_dir
 require_free_resources "deployment root=${ROOT_DIR}" "database data=$(dirname -- "${DATA_PATH}")" "backups=${BACKUP_DIR}"
 
 # --- build, back up, migrate -----------------------------------------------
-
-OPERATION_TO="${TARGET_COMMIT}"
-operation_begin update "${PREV_REF}" "${TARGET_COMMIT}"
 
 info "building images from ${TARGET_COMMIT:0:12}"
 compose build || die "image build failed; the running stack and its database were not changed"
@@ -137,16 +143,8 @@ info "writing a pinned pre-update backup"
 PINNED_BACKUP="$(BACKUP_PINNED=1 "${SCRIPTS_DIR}/backup.sh" --print-path)" ||
   die "the pre-update backup failed; the running stack was not changed"
 [[ -n ${PINNED_BACKUP} ]] || die "the pre-update backup did not report a path; the running stack was not changed"
-operation_write <<EOF
-version=1
-operation=update
-phase=prepared
-from_revision=${PREV_REF}
-to_revision=${TARGET_COMMIT}
-started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-pid=$$
-backup=${PINNED_BACKUP}
-EOF
+operation_set_phase prepared
+operation_set_field backup "${PINNED_BACKUP}"
 ok "pre-update backup: ${PINNED_BACKUP}"
 
 info "applying database migrations"

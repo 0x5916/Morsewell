@@ -15,13 +15,18 @@ development VM). Usage:
 
 import argparse
 import base64
+import fcntl
+import importlib.util
+import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASH = os.environ.get("BASH", "bash")
@@ -214,8 +219,12 @@ def check_check_env_rejections(_tmp):
         ("admin runtime role", {"APP_DB_USER": "morsewell"}, "APP_DB_USER must differ from POSTGRES_USER"),
         ("runtime equals migration role", {"DB_MIGRATION_USER": "morsewell_app"},
          "DB_MIGRATION_USER must differ from APP_DB_USER"),
+        ("migration equals admin role", {"DB_MIGRATION_USER": "morsewell"},
+         "DB_MIGRATION_USER must differ from POSTGRES_USER"),
         ("short password", {"POSTGRES_PASSWORD": "short"}, "must be at least 16 characters"),
         ("duplicate password", {"APP_DB_PASSWORD": "a" * 24}, "APP_DB_PASSWORD must differ from POSTGRES_PASSWORD"),
+        ("migration reuses admin password", {"DB_MIGRATION_PASSWORD": "a" * 24},
+         "DB_MIGRATION_PASSWORD must differ from POSTGRES_PASSWORD"),
         ("invalid jwt", {"JWT_SECRET": "not base64 :)"}, "JWT_SECRET is not valid base64"),
         ("short jwt", {"JWT_SECRET": base64.b64encode(b"short").decode()}, "decodes to fewer than 32 bytes"),
         ("invalid cors", {"CORS_ORIGINS": "morsewell.com"}, "CORS_ORIGINS must be a comma-separated list of origins"),
@@ -311,19 +320,34 @@ MANIFEST_FILE="$2"
 read_manifest
 printf 'environment=%s project=%s\\n' "$MANIFEST_ENVIRONMENT" "$MANIFEST_PROJECT"
 """
-    valid = write(os.path.join(_tmp, "valid-manifest.json"), manifest_text(), mode=0o600)
+    data_parent = os.path.join(_tmp, "data")
+    os.makedirs(data_parent)
+    data_path = os.path.join(data_parent, "postgres")
+    valid_manifest = manifest_text(data_path=data_path)
+    valid = write(os.path.join(_tmp, "valid-manifest.json"), valid_manifest, mode=0o600)
     completed = bash_snippet(snippet, ROOT, valid)
     contains(completed.stdout, "environment=production project=morsewell", "valid enrollment should be accepted")
 
-    invalid_mode = write(os.path.join(_tmp, "mode-manifest.json"), manifest_text(), mode=0o644)
+    invalid_mode = write(os.path.join(_tmp, "mode-manifest.json"), valid_manifest, mode=0o644)
     completed = bash_snippet(snippet, ROOT, invalid_mode, expect=1)
     contains(completed.stdout + completed.stderr, "must have mode 0600", "manifest mode should be enforced")
 
+    def manifest_with(**overrides):
+        fields = {"data_path": data_path}
+        fields.update(overrides)
+        return manifest_text(**fields)
+
     cases = [
-        ("version", manifest_text(version=2), "unsupported version"),
-        ("environment", manifest_text(environment="staging"), "environment must be test, production or private"),
-        ("project", manifest_text(project="Not A Project"), "invalid Compose project name"),
-        ("missing repository", manifest_text(repository=""), "repository, env_file, backup_dir and data_path are required"),
+        ("version", manifest_with(version=2), "unsupported version"),
+        ("environment", manifest_with(environment="staging"), "environment must be test, production or private"),
+        ("project", manifest_with(project="Not A Project"), "invalid Compose project name"),
+        ("missing repository", manifest_with(repository=""), "repository, env_file, backup_dir and data_path are required"),
+        ("relative data path", manifest_with(data_path="data/postgres"), "data_path must be an absolute path"),
+        ("non-canonical data path", manifest_with(data_path=data_parent + "/./postgres"), "data_path must be a canonical"),
+        ("missing data parent", manifest_with(data_path=os.path.join(_tmp, "absent", "postgres")),
+         "parent of data_path must already exist"),
+        ("invalid deployment id", manifest_with(deployment_id="bad id"), "deployment_id must be"),
+        ("invalid database", manifest_with(database="not-a-db"), "database must be a plain PostgreSQL identifier"),
     ]
     for label, text, needle in cases:
         path = write(os.path.join(_tmp, "invalid-%s.json" % re.sub(r"\W+", "-", label)), text, mode=0o600)
@@ -450,14 +474,173 @@ def check_backup_manifest_field(_tmp):
     ]) + "\n")
     snippet = """
 source "$1/scripts/lib/common.sh"
+printf 'version=%s\\n' "$(backup_manifest_field "$2" version)"
 printf 'sha=%s\\n' "$(backup_manifest_field "$2" sha256)"
 printf 'recovery=%s\\n' "$(backup_manifest_field "$2" recovery_point)"
 if backup_manifest_field "$2" missing >/dev/null 2>&1; then echo unexpected; exit 1; fi
 if backup_manifest_field "$2/absent" sha256 >/dev/null 2>&1; then echo unexpected; exit 1; fi
 """
     completed = bash_snippet(snippet, ROOT, manifest)
+    contains(completed.stdout, "version=1\n", "backup_manifest_field should read a numeric version")
     contains(completed.stdout, "sha=" + "a" * 64, "backup_manifest_field should read the checksum")
     contains(completed.stdout, "recovery=2026-01-01T00:00:00Z", "backup_manifest_field should read the recovery point")
+
+
+def check_lock_does_not_trust_environment(_tmp):
+    lock_path = os.path.join(_tmp, "deployment.lock")
+    handle = open(lock_path, "w+")
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        snippet = """
+source "$1/scripts/lib/common.sh"
+LOCK_FILE="$2"
+exec 9>/dev/null
+export MW_LOCKED=1 MW_LOCK_FD=9
+acquire_lock bypass-probe
+"""
+        completed = bash_snippet(snippet, ROOT, lock_path, expect=1)
+        contains(completed.stdout + completed.stderr, "another operation is already running",
+                 "a forged MW_LOCKED/MW_LOCK_FD must not bypass a held deployment lock")
+    finally:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+
+
+def check_protected_record_permissions(_tmp):
+    operation = os.path.join(_tmp, ".morsewell-operation")
+    release = os.path.join(_tmp, ".morsewell-release")
+    snippet = """
+source "$1/scripts/lib/common.sh"
+OPERATION_FILE="$2"
+RELEASE_FILE="$3"
+DEPLOYMENT_ENV=test
+operation_begin probe from to
+release_write 0123456789abcdef 2
+stat -c '%a' "$OPERATION_FILE" "$RELEASE_FILE"
+"""
+    completed = bash_snippet(snippet, ROOT, operation, release)
+    modes = completed.stdout.split()
+    truth(modes == ["600", "600"], "operation/release records must be mode 600, got %r" % modes)
+    contains(open(operation, encoding="utf-8").read(), "phase=preparing",
+             "operation record should contain the published phase")
+    contains(open(release, encoding="utf-8").read(), "revision=0123456789abcdef",
+             "release record should contain the revision")
+
+
+def check_make_preserves_literal_arguments(_tmp):
+    make = shutil.which("make")
+    truth(make is not None, "make is required for this check")
+    shutil.copy(os.path.join(ROOT, "Makefile"), os.path.join(_tmp, "Makefile"))
+    os.makedirs(os.path.join(_tmp, "scripts"))
+    marker = os.path.join(_tmp, "should-not-exist")
+    for target in ("restore", "update"):
+        script_path = os.path.join(_tmp, "scripts", target + ".sh")
+        write(script_path, "#!%s\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n" % sys.executable,
+              mode=0o755)
+    cases = [
+        ("restore", "FILE", "space and 'quote.sql.gz", "--file"),
+        ("restore", "FILE", "$(touch %s)" % marker, "--file"),
+        ("restore", "FILE", "$(shell touch %s)" % marker, "--file"),
+        ("update", "REF", "branch'; touch %s; echo '" % marker, "--ref"),
+    ]
+    for target, key, value, flag in cases:
+        completed = run([make, target, "%s=%s" % (key, value)], cwd=_tmp)
+        truth(completed.returncode == 0, "make %s %s=%r failed: %s" % (target, key, value, completed.stderr))
+        equal_args = json.loads(completed.stdout)
+        truth(equal_args == [flag, value],
+              "make %s %s should preserve the literal argument (got %r)" % (target, key, equal_args))
+        truth(not os.path.exists(marker), "make must not evaluate the argument as a shell expression")
+
+
+def check_pgadmin_renderer_escapes_credentials(_tmp):
+    spec = importlib.util.spec_from_file_location("render-pgadmin", os.path.join(ROOT, "scripts", "render-pgadmin.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    values = {
+        "DB_USER": 'user:*"\\quoted',
+        "DB_NAME": 'db:*"\\quoted',
+        "DB_PASSWORD": 'pass:*"\\quoted',
+        "PGADMIN_DEFAULT_EMAIL": '123:*"/\\quoted@example.com',
+    }
+    destination = os.path.join(_tmp, "pgadmin")
+    os.makedirs(destination)
+    with patch.dict(os.environ, values, clear=True):
+        module.render(Path(destination))
+    server = json.loads(open(os.path.join(destination, "servers.json"), encoding="utf-8").read())["Servers"]["1"]
+    truth(server["Username"] == values["DB_USER"], "pgAdmin username must round-trip exactly")
+    truth(server["MaintenanceDB"] == values["DB_NAME"], "pgAdmin maintenance database must round-trip exactly")
+    passfile = os.path.join(destination, "storage", 'pga_user_123:*"slashslashquoted_example.com', ".pgpass")
+    escaped = [values[key].replace("\\", "\\\\").replace(":", "\\:").replace("*", "\\*")
+               for key in ("DB_NAME", "DB_USER", "DB_PASSWORD")]
+    truth(open(passfile, encoding="utf-8").read() == "db:5432:" + ":".join(escaped) + "\n",
+          "pgAdmin .pgpass must escape backslash, colon and star")
+    for path in (passfile, os.path.join(destination, "servers.json")):
+        truth(os.stat(path).st_mode & 0o777 == 0o600, "rendered pgAdmin credentials must be mode 600: %s" % path)
+    for key in values:
+        for bad in ("", "bad\nvalue", "bad\rvalue"):
+            with patch.dict(os.environ, values | {key: bad}, clear=True):
+                try:
+                    module.render(Path(destination))
+                except ValueError:
+                    pass
+                else:
+                    raise CheckFailure("renderer should reject %s=%r" % (key, bad))
+
+
+def check_tuning_and_shm_policy(_tmp):
+    tune = os.path.join(ROOT, "db", "tune.sh")
+    env = clean_env({"POSTGRES_TUNE_MODE": "pgtune", "POSTGRES_MEMORY_LIMIT": "2g", "POSTGRES_CPU_LIMIT": "2"})
+    completed = run(["/bin/sh", tune, "--print"], env=env)
+    truth(completed.returncode == 0, "tuner --print failed: %s" % completed.stderr)
+    output = completed.stdout
+    for expected in ("max_connections=200", "shared_buffers=512MB", "effective_cache_size=1536MB"):
+        contains(output, expected, "tuner output should include %s" % expected)
+    for values, expected in (
+        ({}, "256m"),
+        ({"POSTGRES_MEMORY_LIMIT": "512m"}, "64m"),
+        ({"POSTGRES_MEMORY_LIMIT": "64g"}, "2048m"),
+        ({"POSTGRES_SHM_SIZE": "1gb"}, "1gb"),
+        ({"POSTGRES_TUNE_MODE": "off"}, "2gb"),
+    ):
+        completed = run(["/bin/sh", tune, "--shm"], env=clean_env(
+            {"POSTGRES_TUNE_MODE": "pgtune", "POSTGRES_MEMORY_LIMIT": "2g", "POSTGRES_CPU_LIMIT": "2"} | values))
+        truth(completed.returncode == 0, "tuner --shm failed for %r: %s" % (values, completed.stderr))
+        truth(completed.stdout.strip() == expected,
+              "tuner --shm for %r = %r, want %r" % (values, completed.stdout.strip(), expected))
+
+
+
+def check_docker_endpoint_refusal(_tmp):
+    snippet = 'source "$1/scripts/lib/common.sh"; require_local_docker'
+    completed = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "tcp://192.0.2.10:2375"}), expect=1)
+    contains(completed.stdout + completed.stderr, "remote Docker endpoint",
+             "a remote DOCKER_HOST must be refused")
+    local = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "unix:///var/run/docker.sock"}), expect=0)
+    truth(local.returncode == 0, "the local Unix Docker socket must remain supported")
+    loopback = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "tcp://127.0.0.1:2375"}), expect=0)
+    truth(loopback.returncode == 0, "a loopback Docker endpoint must remain supported")
+
+
+
+def check_migration_cli_capability_guard(_tmp):
+    snippet = """
+source "$1/scripts/lib/common.sh"
+backend_service_image() { printf 'candidate-backend'; }
+docker() {
+  if [[ "$1 $2" == "image inspect" ]]; then
+    printf '%s' "${STUB_LABEL:-}"
+    return 0
+  fi
+  return 1
+}
+require_migration_cli
+"""
+    stale = bash_snippet(snippet, ROOT, env=clean_env({"STUB_LABEL": ""}), expect=1)
+    contains(stale.stdout + stale.stderr, "does not advertise the explicit migration CLI",
+             "an image without the capability label must be refused before execution")
+    good = bash_snippet(snippet, ROOT,
+                        env=clean_env({"STUB_LABEL": "explicit-migrations-v1"}), expect=0)
+    truth(good.returncode == 0, "the labelled migration image must be accepted")
 
 
 CHECKS = [
@@ -476,6 +659,13 @@ CHECKS = [
     ("require_free_resources", check_require_free_resources),
     ("backup_listing_and_pruning", check_list_and_prune_backups),
     ("backup_manifest_field", check_backup_manifest_field),
+    ("lock_environment_bypass", check_lock_does_not_trust_environment),
+    ("protected_record_permissions", check_protected_record_permissions),
+    ("make_literal_arguments", check_make_preserves_literal_arguments),
+    ("pgadmin_credential_escaping", check_pgadmin_renderer_escapes_credentials),
+    ("tuning_and_shm_policy", check_tuning_and_shm_policy),
+    ("docker_endpoint_refusal", check_docker_endpoint_refusal),
+    ("migration_cli_capability_guard", check_migration_cli_capability_guard),
 ]
 
 

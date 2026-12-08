@@ -76,8 +76,10 @@ cleanup_deploy() {
 }
 trap cleanup_deploy EXIT INT TERM
 
+assert_published_ports_available
+
 if [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "would verify the target is empty, build images, provision database roles, migrate, start services and verify readiness"
+  dry_pipe "would verify project ${PROJECT} and ${DATA_PATH} are empty, build images, provision roles, migrate, start services and verify readiness for deployment ${DEPLOYMENT_ID}"
   exit 0
 fi
 
@@ -107,7 +109,6 @@ if (( ! resume_deploy )) && [[ -d ${DATA_PATH} ]] && \
    [[ -n "$(find "${DATA_PATH}" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
   die "${DATA_PATH} is not empty; this is not a first-time deployment (use scripts/update.sh or scripts/migrate.sh adopt)"
 fi
-assert_published_ports_available
 
 TARGET_COMMIT="$(git_in_root rev-parse HEAD)"
 PREV_BRANCH="$(git_in_root rev-parse --abbrev-ref HEAD)"

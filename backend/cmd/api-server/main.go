@@ -176,9 +176,22 @@ func migrateUp(args []string) int {
 		fmt.Fprintf(os.Stderr, "migrate up failed: %v\n", err)
 		return 1
 	}
-	if status, err := databases.SchemaStatus(context.Background(), resolved.dsn); err == nil {
-		fmt.Printf("current_version=%d\n", status.DatabaseVersion)
+	// Applying the embedded migrations is not enough: prove the live database
+	// ended at the exact required version with intact history and invariants.
+	status, err := databases.SchemaStatus(context.Background(), resolved.dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "migrate up: cannot verify the final schema state: %v\n", err)
+		return 1
 	}
+	if status.DatabaseVersion != status.RequiredVersion || status.Err() != nil {
+		fmt.Fprintf(os.Stderr, "migrate up: database did not reach the required schema state: version %d, required %d", status.DatabaseVersion, status.RequiredVersion)
+		if err := status.Err(); err != nil {
+			fmt.Fprintf(os.Stderr, ": %v", err)
+		}
+		fmt.Fprintln(os.Stderr)
+		return 1
+	}
+	fmt.Printf("current_version=%d\n", status.DatabaseVersion)
 	return 0
 }
 
@@ -201,9 +214,20 @@ func migrateAdopt(args []string) int {
 		fmt.Fprintf(os.Stderr, "migrate adopt failed: %v\n", err)
 		return 1
 	}
-	if status, err := databases.SchemaStatus(context.Background(), resolved.dsn); err == nil {
-		fmt.Printf("current_version=%d\n", status.DatabaseVersion)
+	status, err := databases.SchemaStatus(context.Background(), resolved.dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "migrate adopt: cannot verify the final schema state: %v\n", err)
+		return 1
 	}
+	if status.DatabaseVersion != status.RequiredVersion || status.Err() != nil {
+		fmt.Fprintf(os.Stderr, "migrate adopt: database did not reach the required schema state: version %d, required %d", status.DatabaseVersion, status.RequiredVersion)
+		if err := status.Err(); err != nil {
+			fmt.Fprintf(os.Stderr, ": %v", err)
+		}
+		fmt.Fprintln(os.Stderr)
+		return 1
+	}
+	fmt.Printf("current_version=%d\n", status.DatabaseVersion)
 	return 0
 }
 

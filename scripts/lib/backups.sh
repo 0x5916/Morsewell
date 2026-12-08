@@ -40,13 +40,20 @@ list_backups() {
 latest_backup() { list_backups | sed -n '1p'; }
 
 backup_manifest_field() {
-  local manifest="$1" key="$2"
+  local manifest="$1" key="$2" line value
   [[ -f ${manifest} ]] || return 1
-  local line
   while IFS= read -r line; do
     if [[ ${line} == *"\"${key}\""* ]]; then
-      line="${line#*\"${key}\"}"; line="${line#*:}"; line="${line#\"}"
-      printf '%s' "${line%%\"*}"
+      value="${line#*\"${key}\"}"; value="${value#*:}"
+      value="${value#"${value%%[![:space:]]*}"}"
+      if [[ ${value} == \"* ]]; then
+        value="${value#\"}"
+        printf '%s' "${value%%\"*}"
+      else
+        value="${value%%,*}"
+        value="${value%\}}"
+        printf '%s' "${value}"
+      fi
       return 0
     fi
   done < "${manifest}"

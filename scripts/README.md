@@ -2,15 +2,15 @@
 
 The root [Makefile](../Makefile) delegates to these Bash scripts; the scripts are the source of truth, so `make` is never required. Run them on the Linux deployment host with Docker Compose v2, Bash 4+, Git, GNU coreutils and findutils, `flock`, `gzip`, `openssl`, and `curl` or `wget`. Python is not required. [DEPLOYMENT.md](../DEPLOYMENT.md) owns installation, configuration, adoption, exposure and recovery; [example.env](../example.env) owns configuration defaults; [db/README.md](../db/README.md) owns PostgreSQL tuning.
 
-Every script supports `--help`. Mutating commands accept `--dry-run` (print the commands instead of running them) and, where they prompt, `--yes` (assume yes); `recover.sh` accepts only `--abort`, and the read-only `check-env.sh`, `tune.sh` and `status.sh` take neither flag.
+Every script supports `--help`. Mutating commands accept `--dry-run` (print the commands instead of running them) and, where they prompt, `--yes` (assume yes); `recover.sh` accepts `--abort` or `--forward`, and the read-only `check-env.sh`, `tune.sh` and `status.sh` take neither flag.
 
 ## Internal layout
 
 | Path | Owns |
 | --- | --- |
 | `lib/common.sh` | Generic shell layer: paths, logging, flags, prerequisites, Compose access, published-port and free-space checks, `.env` parsing, service waits, git helpers. Sources the three domain modules below. |
-| `lib/deployment.sh` | Enrollment manifest and fail-closed target validation. |
-| `lib/records.sh` | The single operation lock and the durable operation/release records. |
+| `lib/deployment.sh` | Enrollment manifest, effective-Compose rendering and fail-closed target validation. |
+| `lib/records.sh` | The single deployment lock (with inherited-fd integrity checks) and durable operation/release records. |
 | `lib/backups.sh` | Backup staging, manifest fields, listing and retention helpers. |
 | `deploy.sh`, `update.sh`, `rollback.sh`, `backup.sh`, `restore.sh`, `recover.sh`, `status.sh`, `migrate.sh`, `check-env.sh`, `tune.sh` | Operator commands; each owns one lifecycle stage and sources `lib/common.sh`. |
 | `tests/integration.py`, `tests/integration_support.py` | Disposable Docker/PostgreSQL scenario runner and its reusable harness. |
@@ -26,13 +26,13 @@ Every script supports `--help`. Mutating commands accept `--dry-run` (print the 
 | `deploy.sh` / `make deploy` | `--timeout SECONDS`, `--dry-run`, `--yes`                                                        | First installation: validate, build, start db, provision roles, migrate, start services, verify, record release.                      |
 | `update.sh` / `make update` | `--ref REF`, `--timeout SECONDS`, `--dry-run`, `--yes`                                          | Clean-tree target resolution, build, pinned backup, migrate, replace services, verify, advance branch and record release.           |
 | `rollback.sh` / `make rollback` | `--to REVISION`, `--timeout SECONDS`, `--dry-run`, `--yes`                                   | Application-only rollback when the live schema matches the target; never changes the database; leaves the checkout detached.         |
-| `backup.sh` / `make backup` | `--keep N`, `--pinned`, `--print-path`, `--encrypt-to RECIPIENT`, `--dry-run`                    | Verified `pg_dump` archive plus JSON manifest; rotating retention, optional `age` copy. No prompts and no `--yes`.                    |
+| `backup.sh` / `make backup` | `--keep N`, `--pinned`, `--print-path`, `--encrypt-to RECIPIENT`, `--dry-run`                    | Verified `pg_dump` archive plus provenance manifest; rotating retention, optional `age` copy. No prompts and no `--yes`.                    |
 | `restore.sh` / `make restore` | `[FILE]`, `--file PATH`, `--legacy`, `--check`, `--dry-run`, `--yes`                             | Restore into a separate database, verify, confirm, cut over, keep the previous database; `--check` only rehearses and removes the staging database. |
-| `recover.sh` / `make recover` | `--abort`                                                                                     | Reconcile an interrupted operation; `--abort` marks the record aborted without touching services.                                    |
+| `recover.sh` / `make recover` | `--abort`, `--forward`                                                                                     | Reconcile an interrupted operation; `--abort` marks a safe record aborted, `--forward` completes an update whose migrations advanced.                                    |
 | `status.sh` / `make status` | `--skip-disk`                                                                                    | Read-only health, schema, release, backup and (optionally) disk verdict. Exit 0 only when everything passes.                         |
-| `migrate.sh`                | `status`, `up`, `adopt`, `roles`, `verify`; `--yes`, `--dry-run`                                 | Explicit schema management through the backend image. `adopt` requires `--yes`; `status`/`verify` are read-only.                     |
+| `migrate.sh`                | `status`, `up`, `adopt`, `roles`, `verify`; `--yes`, `--dry-run`                                 | Explicit schema management through the labelled backend image. `adopt` requires `--yes`; `status`/`verify` are read-only; `up`/`adopt --dry-run` plan only. |
 
-`make` passes variables through: `DRY_RUN=1`, `YES=1`, `KEEP=N`, `FILE=path`, `REF=revision`, `TO=revision`, `TIMEOUT=seconds`. `make status` has no `--skip-disk`; call `scripts/status.sh --skip-disk` for the compact form. `make recover` has no `--abort`; call `scripts/recover.sh --abort`. Service waits default to 240 seconds; backup retention defaults to 14 archives.
+`make` passes variables through: `DRY_RUN=1`, `YES=1`, `KEEP=N`, `FILE=path`, `REF=revision`, `TO=revision`, `TIMEOUT=seconds`. `make status` has no `--skip-disk`; call `scripts/status.sh --skip-disk` for the compact form. `make recover` has no `--abort`/`--forward`; call `scripts/recover.sh --abort` or `--forward`. Service waits default to 240 seconds; backup retention defaults to 14 archives.
 
 ## Common invocations
 
@@ -63,11 +63,11 @@ These are process environment variables; never pass deployment secrets on the co
 
 ## Safety and exit behavior
 
-Mutating operations take one `flock` on `<POSTGRES_DATA_PATH>.lock`, next to the enrolled data directory rather than inside a checkout, so even a second checkout enrolled for the same deployment is refused while an operation runs. A second deploy, update, rollback, backup, restore, recovery or `migrate up|adopt|roles` fails with "another operation is already running"; the nested backup inside update/restore inherits the lock, and `migrate status|verify` and `status.sh` are lock-free reads.
+Mutating operations take one `flock` on `<POSTGRES_DATA_PATH>.lock`, next to the enrolled data directory rather than inside a checkout, so even a second checkout enrolled for the same deployment is refused while an operation runs. A second deploy, update, rollback, backup, restore, recovery or `migrate up|adopt|roles` fails with "another operation is already running"; the nested backup and migration inside update/restore inherit only a lock genuinely held on the enrolled path, and `migrate status|verify` and `status.sh` are lock-free reads.
 
-A recorded operation in a non-terminal phase makes deploy, update, rollback, restore and standalone `migrate up|adopt` refuse to start until `scripts/recover.sh` runs; `backup.sh` and `status.sh` are allowed. `--dry-run` validates the target and prints mutations, but can still fail on prerequisites, and no state, backup or release record is written. `status.sh` needs the enrollment file and `MORSEWELL_EXPECT_ENV`; an unenrolled checkout exits 1.
+A recorded operation in a non-terminal phase makes deploy, update, rollback, restore and standalone `migrate up|adopt` refuse to start until `scripts/recover.sh` runs; `backup.sh` and `status.sh` are allowed. `--dry-run` validates the target and prints mutations, but can still fail on prerequisites, and no state, backup or release record is written. `status.sh` needs the enrollment file and `MORSEWELL_EXPECT_ENV`; an unenrolled checkout exits 1. Operations render the effective Compose configuration and refuse a redirected database bind, mismatched project/database/roles, process-level Compose overrides, remote Docker endpoints and a backend image without the explicit migration CLI.
 
-Deploy, update, rollback, restore and recovery report failures on stderr and exit nonzero, leaving the operation record for diagnosis. Update and rollback refuse a dirty tracked tree; update also refuses a target revision that changes operational tooling (`scripts/`, `db/roles.sql`, `db/tune.sh`, `db/pgtune.sh`, `db/README.md`, `Makefile`, `docker-compose.yaml`, `example.env`). Restore asks you to type the staging database name unless `--yes`; it never drops or overwrites the live database. `backup.sh --print-path` writes only the archive path to stdout and logs to stderr.
+Deploy, update, rollback, restore and recovery report failures on stderr and exit nonzero, leaving the operation record for diagnosis. Update and rollback refuse a dirty tracked tree; update also refuses a target revision that changes operational tooling (`scripts/`, `db/roles.sql`, `db/tune.sh`, `db/pgtune.sh`, `db/README.md`, `Makefile`, `docker-compose.yaml`, `example.env`). Restore validates database identity and deployment provenance, asks you to type the staging database name unless `--yes`, and refuses a pre-provenance archive unless `--legacy` plus an explicit `LEGACY` confirmation; it never drops or overwrites the live database. `backup.sh --print-path` writes only the archive path to stdout and logs to stderr. `migrate.sh up|adopt --dry-run` report the planned action without applying migrations.
 
 ## Scheduled runs
 

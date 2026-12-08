@@ -38,10 +38,10 @@ Scenario contract mapping (names are the suite test names):
   invalid_config_and_low_disk_refusal       e. invalid .env, stubbed low disk
   failed_deploy_preserves_database          f. image build failure, no DB loss
   transactional_migration_failure           g. bad migration, then valid migration
-  interrupted_migration_and_recovery        h. killed migration, killed update
+  interrupted_migration_and_recovery        h. killed/partial migrations, forward recovery
   startup_without_schema_mutation           i. verify/serve refuse, no mutation
   backup_during_writes                      j. consistent backup under writes
-  corrupted_backup_rejection                k. corrupt/truncated/tampered backups
+  corrupted_backup_rejection                k. corrupt/truncated/tampered/foreign backups
   restore_separate_database_and_update_after l. restore, cutover, update, backup
   interrupted_restore_recovery              m. interrupted restore/cutover recovery
   incompatible_schema_and_privilege_refusal n. schema/privilege/status refusals
@@ -63,7 +63,12 @@ import integration_support as harness
 
 def test_fresh_deployment(suite):
     """a. Fresh deployment succeeds, services healthy, release + schema recorded."""
-    stack = suite.stack("fresh_deployment").deploy()
+    stack = suite.stack("fresh_deployment")
+    dry = stack.script("deploy.sh", "--dry-run", "--yes")
+    contains(dry.out, "would verify project", "deploy --dry-run should describe the planned deployment")
+    assert_no_change_markers(stack, "deploy --dry-run changed state")
+    truth(not os.path.isdir(stack.data_path), "deploy --dry-run must not create the data directory")
+    stack.deploy()
     assert stack.status() == 0
     required = assert_schema_current(stack)
     assert_release(stack, revision=stack.head(), schema_version=required)
@@ -72,6 +77,10 @@ def test_fresh_deployment(suite):
           "1", "required migration history row")
     for service in ("db", "backend", "frontend", "pgadmin"):
         truth(stack.container_running(service), "%s container is not running after deploy" % service)
+    backend_env = stack.container_env("backend")
+    truth("DB_MIGRATION_USER" not in backend_env and "DB_MIGRATION_PASSWORD" not in backend_env,
+          "the long-running backend must not receive migration credentials: %s" % sorted(backend_env))
+    equal(backend_env.get("DB_USER"), stack.secrets["APP_DB_USER"], "backend runtime role")
     equal(stack.http_status(stack.urls()["api"]), 200, "backend health endpoint")
     equal(stack.http_status(stack.urls()["web"]), 200, "frontend root")
     truth(not stack.pending_operation(), "fresh deployment left a pending operation record")
@@ -104,6 +113,10 @@ def test_existing_installation_adoption_upgrade(suite):
     # the candidate application images first (the old stack's image cannot run it).
     stack.compose_ok("build", timeout=BUILD_TIMEOUT)
     stack.script("migrate.sh", "roles", timeout=OP_TIMEOUT)
+    dry_adopt = stack.script("migrate.sh", "adopt", "--yes", "--dry-run", timeout=OP_TIMEOUT)
+    contains(dry_adopt.out, "would verify the existing", "adopt --dry-run should describe the planned adoption")
+    equal(stack.query_one("SELECT to_regclass('public.schema_migrations') IS NOT NULL"), "f",
+          "adopt --dry-run must not stamp migration history")
     adopt = stack.script("migrate.sh", "adopt", "--yes", timeout=OP_TIMEOUT)
     contains(adopt.out, "adopted_version=1", "adopt should stamp the baseline")
     assert_schema_current(stack)
@@ -162,6 +175,46 @@ def test_wrong_target_refusal(suite):
              "enrollment repository mismatch must be refused")
     assert_no_change_markers(stack, "repository mismatch refusal changed state")
     truth(not os.path.isdir(stack.data_path), "wrong-target refusal must not create the data directory")
+    stack.write_manifest()
+
+    # A Compose override that redirects the database bind is a target change,
+    # even though .env and the enrollment still look correct.
+    other_data = os.path.join(stack.dir, "other-postgres")
+    os.makedirs(other_data, exist_ok=True)
+    second_repo, second_env, _ = stack.second_checkout()
+    with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
+        handle.write(
+            "services:\n  db:\n    volumes: !override\n      - type: bind\n"
+            "        source: %s\n        target: /var/lib/postgresql\n" % other_data)
+    redirected = run_cmd(
+        [os.path.join(second_repo, "scripts", "backup.sh"), "--dry-run"],
+        cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
+    expect_fail(redirected, "a Compose override that redirects the database bind must be refused",
+                "not the enrolled data path")
+    truth(not os.path.exists(os.path.join(second_repo, ".morsewell-operation")),
+          "redirected target refusal must not write an operation record")
+
+    nested_data = os.path.join(stack.dir, "nested-postgres")
+    os.makedirs(nested_data, exist_ok=True)
+    with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
+        handle.write(
+            "services:\n  db:\n    volumes:\n      - type: bind\n"
+            "        source: %s\n        target: /var/lib/postgresql/18/docker\n" % nested_data)
+    nested = run_cmd(
+        [os.path.join(second_repo, "scripts", "backup.sh"), "--dry-run"],
+        cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
+    expect_fail(nested, "a nested database bind that could redirect PGDATA must be refused",
+                "database storage mount")
+
+    # Unexpected Compose and remote Docker environment overrides are refused
+    # before any target validation can be deceived.
+    compose_override = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT,
+                                    extra_env={"COMPOSE_FILE": "/tmp/unexpected.yaml"})
+    contains(compose_override.out, "unexpected Compose environment override",
+             "a process-level COMPOSE_FILE must be refused")
+    remote = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT,
+                          extra_env={"DOCKER_HOST": "ssh://example.invalid"})
+    contains(remote.out, "remote Docker endpoint", "a remote Docker endpoint must be refused")
 
 
 def test_concurrent_operation_refusal(suite):
@@ -305,6 +358,11 @@ def test_transactional_migration_failure(suite):
         "valid migration", "good-migration")
     stack.git_ok("checkout", "-q", "--detach", good_sha)
     stack.build("backend")
+    dry_up = stack.script("migrate.sh", "up", "--dry-run", timeout=OP_TIMEOUT)
+    contains(dry_up.out, "would apply pending migrations", "migrate up --dry-run should report the plan")
+    assert_database_version(stack, base_version, "migrate up --dry-run must not apply migrations")
+    equal(stack.query_one("SELECT to_regclass('public.it_transaction_committed') IS NOT NULL"), "f",
+          "migrate up --dry-run must not create schema objects")
     stack.script("migrate.sh", "up", expect=0, timeout=OP_TIMEOUT)
     assert_schema_current(stack, expected_version=base_version + 1)
     equal(stack.query_one("SELECT to_regclass('public.it_transaction_committed') IS NOT NULL"), "t",
@@ -386,6 +444,72 @@ def test_interrupted_migration_and_recovery(suite):
     assert_release(stack, revision=released["revision"], schema_version=released["schema_version"])
     equal(stack.user_count("interrupt"), 2, "recover must not touch data")
     equal(stack.status(), 0, 'status.sh should report ready after recovering the interrupted update')
+
+    # -- h3: kill an update after one of several migrations committed ----------
+    # The database is then partially advanced; recovery must not claim the old
+    # release is usable or restore its checkout implicitly.
+    base_version = assert_schema_current(stack)
+    stack.psql_ok("CREATE TABLE it_slow_gate (id integer)")
+    multi_sha = stack.variant_commit(
+        {
+            "backend/internal/databases/migrations/0003_first_step.sql":
+                "CREATE TABLE it_interrupted_first (id integer);\n",
+            "backend/internal/databases/migrations/0004_second_step.sql":
+                "CREATE TABLE it_interrupted_second (id integer);\n"
+                "SELECT pg_sleep(300) WHERE to_regclass('public.it_slow_gate') IS NOT NULL;\n",
+        },
+        "multi-step migration", "multi-migration")
+    interrupted = stack.script_async("update.sh", "--ref", multi_sha, "--timeout", str(HEALTH_TIMEOUT),
+                                     "--yes", label="multi-migration-update")
+    stack.wait_operation_phase("prepared", timeout=BUILD_TIMEOUT)
+    deadline = time.monotonic() + BUILD_TIMEOUT
+    while time.monotonic() < deadline:
+        phase = stack.operation().get("phase")
+        if phase in ("aborted", "failed", "complete"):
+            raise TestFailure("the update left phase %s before the second migration blocked; see the scenario log" % phase)
+        if stack.query_one(
+            "SELECT pid FROM pg_stat_activity WHERE query LIKE '%%pg_sleep(300)%%' AND pid <> pg_backend_pid()",
+            db="postgres",
+        ):
+            break
+        time.sleep(0.2)
+    else:
+        raise TestFailure("timed out waiting for the second migration's blocking statement")
+    interrupted.kill_group()
+    interrupted.wait(120)
+    interrupted.close()
+    stack.psql_ok(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        "WHERE query LIKE '%%pg_sleep(300)%%' AND pid <> pg_backend_pid()", db="postgres")
+    assert_database_version(stack, base_version + 1,
+                            "the first of several migrations should have committed before the kill")
+    equal(stack.operation().get("phase"), "prepared", "multi-migration interruption phase")
+    equal(stack.head(), multi_sha, "the interrupted update should leave the target checkout in place")
+    assert_release(stack, revision=stack.base(), schema_version=base_version)
+
+    recover = stack.script("recover.sh", expect=1, timeout=OP_TIMEOUT)
+    contains(recover.out, "the database advanced to version", "recovery must report the partial migration state")
+    contains(recover.out, "--forward", "recovery must name the supported forward procedure")
+    truth(stack.pending_operation(), "recovery must preserve the operation record for forward completion")
+    equal(stack.head(), multi_sha, "recovery must not restore the old release checkout after migrations advanced")
+    equal(stack.operation().get("phase"), "prepared", "recovery must leave the recorded phase intact")
+    equal(stack.container_running("backend"), False,
+          "recovery must fence the incompatible application after migrations advanced")
+    equal(stack.user_count("interrupt"), 2, "fenced recovery must not change data")
+
+    # Remove the test gate so the forward run applies the remaining migration quickly.
+    stack.psql_ok("DROP TABLE it_slow_gate")
+    forward = stack.script("recover.sh", "--forward", timeout=DEPLOY_TIMEOUT)
+    contains(forward.out, "forward recovery completed", "forward recovery should complete the target")
+    assert_schema_current(stack, expected_version=base_version + 2)
+    equal(stack.query_one("SELECT to_regclass('public.it_interrupted_first') IS NOT NULL"), "t",
+          "forward recovery should keep the committed first migration")
+    equal(stack.query_one("SELECT to_regclass('public.it_interrupted_second') IS NOT NULL"), "t",
+          "forward recovery should apply the remaining migration")
+    assert_release(stack, revision=multi_sha, schema_version=base_version + 2)
+    equal(stack.user_count("interrupt"), 2, "forward recovery must preserve data")
+    equal(stack.status(), 0, "status.sh should report ready after forward recovery")
+    truth(not stack.pending_operation(), "forward recovery should finish the operation record")
 
 
 def test_startup_without_schema_mutation(suite):
@@ -495,6 +619,8 @@ def test_backup_during_writes(suite):
     truth(snapshot_max <= after, "restored snapshot contains rows written after the dump finished")
     truth(re.search(r"^\d{4}-\d{2}-\d{2}T", manifest.get("recovery_point", "")),
           "manifest records a recovery point")
+    contains(stack.last_backup_result.out, "recovery point " + manifest["recovery_point"],
+             "backup.sh should display the recovery point it recorded, not the dump completion time")
     stack.drop_database(restored_db)
 
 
@@ -510,37 +636,60 @@ def test_corrupted_backup_rejection(suite):
     with open(good, "rb") as handle:
         payload = handle.read()
 
+    with open(good_manifest, "r", encoding="utf-8") as handle:
+        manifest_text = handle.read()
+
+    def manifest_for_archive(archive, text):
+        # The manifest's archive field must name the variant, otherwise the
+        # archive-name check (correctly) fires before the checksum check.
+        text, replaced = re.subn(
+            r'("archive":")[^"]*"', r'\g<1>' + os.path.basename(archive) + '"', text)
+        truth(replaced == 1, "fixture could not point the manifest at %s" % archive)
+        with open(archive[: -len(".sql.gz")] + ".json", "w", encoding="utf-8") as handle:
+            handle.write(text)
+
     corrupt = os.path.join(variants, "morsewell_corrupt.sql.gz")
     flipped = bytearray(payload)
     flipped[len(flipped) // 2] ^= 0xFF
     with open(corrupt, "wb") as handle:
         handle.write(flipped)
-    shutil.copy(good_manifest, corrupt[: -len(".sql.gz")] + ".json")
+    manifest_for_archive(corrupt, manifest_text)
 
     truncated = os.path.join(variants, "morsewell_truncated.sql.gz")
     with open(truncated, "wb") as handle:
         handle.write(payload[: len(payload) // 2])
-    shutil.copy(good_manifest, truncated[: -len(".sql.gz")] + ".json")
+    manifest_for_archive(truncated, manifest_text)
 
     tampered = os.path.join(variants, "morsewell_tampered.sql.gz")
     shutil.copy(good, tampered)
-    with open(good_manifest, "r", encoding="utf-8") as handle:
-        manifest_text = handle.read()
     # Keep the production manifest layout; only the recorded checksum is tampered with.
     tampered_text, replaced = re.subn(r'("sha256":")[0-9a-f]{64}"', r'\g<1>' + "0" * 64 + '"', manifest_text)
     truth(replaced == 1, "fixture could not tamper with the manifest checksum")
-    with open(tampered[: -len(".sql.gz")] + ".json", "w", encoding="utf-8") as handle:
-        handle.write(tampered_text)
+    manifest_for_archive(tampered, tampered_text)
     tampered_manifest = tampered[: -len(".sql.gz")] + ".json"
 
     no_manifest = os.path.join(variants, "morsewell_no_manifest.sql.gz")
     shutil.copy(good, no_manifest)
 
-    for path in (corrupt, truncated, tampered, tampered_manifest, no_manifest):
+    foreign = os.path.join(variants, "morsewell_foreign.sql.gz")
+    shutil.copy(good, foreign)
+    foreign_text, replaced = re.subn(
+        r'("deployment_id":")[A-Za-z0-9._-]+"', r'\g<1>' + "f" * 64 + '"', manifest_text)
+    truth(replaced == 1, "fixture could not replace the deployment provenance")
+    manifest_for_archive(foreign, foreign_text)
+
+    legacy = os.path.join(variants, "morsewell_legacy.sql.gz")
+    shutil.copy(good, legacy)
+    legacy_text, replaced = re.subn(
+        r'("deployment_id":")[A-Za-z0-9._-]+"', r'\g<1>"', manifest_text)
+    truth(replaced == 1, "fixture could not remove the deployment provenance")
+    manifest_for_archive(legacy, legacy_text)
+
+    for path in (corrupt, truncated, tampered, tampered_manifest, no_manifest, foreign, legacy):
         if path.endswith(".json") or "no_manifest" in path:
             continue
         os.chmod(path, 0o600)
-    for path in (corrupt, truncated, tampered):
+    for path in (corrupt, truncated, tampered, foreign, legacy):
         os.chmod(path[: -len(".sql.gz")] + ".json", 0o600)
     os.chmod(no_manifest, 0o600)
 
@@ -549,7 +698,9 @@ def test_corrupted_backup_rejection(suite):
         (corrupt, "checksum mismatch", "corrupted archive"),
         (truncated, "checksum mismatch", "truncated archive"),
         (tampered, "checksum mismatch", "tampered manifest checksum"),
-        (no_manifest, "has no manifest", "missing manifest"),
+        (no_manifest, "has no deployment provenance", "missing manifest"),
+        (foreign, "belongs to deployment", "foreign deployment provenance"),
+        (legacy, "has no deployment provenance", "legacy archive without --legacy"),
     ]
     for path, needle, label in cases:
         refused = stack.script("restore.sh", "--file", path, "--yes", expect=1, timeout=OP_TIMEOUT)
@@ -561,6 +712,15 @@ def test_corrupted_backup_rejection(suite):
     equal(stack.status(), 0, "the live deployment must remain healthy")
     equal(stack.user_count("corrupt"), 2, "refusals must not modify data")
 
+    # The explicit legacy procedure accepts an archive without provenance only
+    # with --legacy and operator confirmation (--yes here), and still rehearses.
+    legacy_rehearsal = stack.script("restore.sh", legacy, "--legacy", "--check", "--yes",
+                                    timeout=DEPLOY_TIMEOUT)
+    contains(legacy_rehearsal.out, "restore rehearsal passed",
+             "the documented legacy procedure should rehearse a pre-provenance archive")
+    equal(stack.databases_like("%_restore_%"), [], "legacy rehearsal should remove its staging database")
+    equal(stack.user_count("corrupt"), 2, "legacy rehearsal must not modify live data")
+
 
 def test_restore_separate_database_and_update_after(suite):
     """l. Restore into a separate database, cut over, then update and back up."""
@@ -571,6 +731,11 @@ def test_restore_separate_database_and_update_after(suite):
     equal(stack.user_count("restore"), 5, "seed rows before backup")
     equal(stack.user_count("late"), 2, "rows written after the backup")
 
+    dry_restore = stack.script("restore.sh", archive, "--dry-run", "--yes", timeout=SHORT_TIMEOUT)
+    contains(dry_restore.out, "would restore into", "restore --dry-run should describe the cutover plan")
+    equal(stack.databases_like("%%_restore_%%"), [], "restore --dry-run must not create a staging database")
+    truth(not stack.pending_operation(), "restore --dry-run must not write an operation record")
+
     # Rehearsal (--check): restore + verify into a separate database, no cutover.
     rehearsal = stack.script("restore.sh", archive, "--check", "--yes", timeout=DEPLOY_TIMEOUT)
     contains(rehearsal.out, "restore rehearsal passed", "restore --check rehearsal should verify and stop")
@@ -580,8 +745,16 @@ def test_restore_separate_database_and_update_after(suite):
     equal(stack.user_count("late"), 2, "rehearsal must not touch the live data")
     stack.wait_ready()
 
+    # The checkout can be at an unrelated revision while the deployed release
+    # keeps running; the restore must record the running release, not HEAD.
+    unrelated = stack.variant_commit(
+        {"backend/unrelated-checkout.txt": "not deployed\n"}, "unrelated checkout", "unrelated")
+    stack.git_ok("checkout", "-q", "--detach", unrelated)
     restored = stack.script("restore.sh", archive, "--yes", timeout=DEPLOY_TIMEOUT)
     contains(restored.out, "restore complete", "restore should complete")
+    equal(stack.release().get("revision"), stack.base(),
+          "restore must record the running release revision, not the unrelated checkout")
+    stack.git_ok("checkout", "-q", "main")
     record = stack.operation()
     live_db = record.get("live_db")
     previous_db = record.get("previous_db")
@@ -713,6 +886,9 @@ def test_incompatible_schema_and_privilege_refusal(suite):
     stack.psql_ok("DROP INDEX idx_users_deleted_at")
     dropped_index = stack.script("migrate.sh", "status", expect=1, timeout=SHORT_TIMEOUT)
     contains(dropped_index.out, "missing index", "migrate status should report the missing index")
+    final_state = stack.script("migrate.sh", "up", expect=1, timeout=SHORT_TIMEOUT)
+    contains(final_state.out, "did not reach the required schema state",
+             "migrate up must verify the final schema even when no migration is pending")
     verify = stack.compose_verify(expect=1)
     contains(verify.out, "missing index", "verify should refuse the missing required index")
     equal(stack.status(), 1, "status.sh should exit non-zero for a damaged schema")

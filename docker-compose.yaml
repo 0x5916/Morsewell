@@ -109,8 +109,8 @@ services:
       # `migrate` commands (scripts/migrate.sh) and never by the running API.
       DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
       DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
-      DB_MIGRATION_USER: ${DB_MIGRATION_USER:-}
-      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:-}
+      # Migration credentials are injected only into the one-shot `migrate`
+      # commands (scripts/migrate.sh); the serving container must never hold them.
       DB_NAME: ${POSTGRES_DB}
       OWNER_EMAIL_ENABLED: ${OWNER_EMAIL_ENABLED:-false}
       OWNER_EMAIL_REPLY_TO: ${OWNER_EMAIL_REPLY_TO:-}

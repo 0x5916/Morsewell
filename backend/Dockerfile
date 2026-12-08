@@ -15,6 +15,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/morsewell ./cmd/ap
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 
+# Non-mutating capability marker for the operational scripts. They inspect this
+# label instead of executing the binary to ask whether it supports the explicit
+# migration CLI; executing an older image could start its AutoMigrate server.
+LABEL org.morsewell.schema-cli="explicit-migrations-v1"
+
 COPY --from=builder /out/morsewell /app/morsewell
 
 ENV GIN_MODE=release

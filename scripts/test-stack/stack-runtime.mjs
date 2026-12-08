@@ -51,6 +51,24 @@ export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// The disposable stack enables the production test-environment notice on
+// purpose. Every fresh browser context therefore starts with a modal; dismiss
+// it before app code runs so navigation checks exercise the page, not the
+// notice. The persistent indicator remains, which is the non-blocking state.
+export const TEST_ENVIRONMENT_NOTICE_KEY =
+  "test.environment.notice.dismissed.v1";
+
+export async function dismissTestEnvironmentNotice(page) {
+  await page.addInitScript((key) => {
+    try {
+      sessionStorage.setItem(key, "1");
+    } catch {
+      // Storage may be unavailable; a visible dialog is then handled by the
+      // check itself rather than masking the failure.
+    }
+  }, TEST_ENVIRONMENT_NOTICE_KEY);
+}
+
 // Retry only rate-limit responses; every other status must match `expected`.
 export function requestFor(api, attempts = 4) {
   return async function request(method, route, body, token, expected = 200) {

@@ -463,6 +463,52 @@ func TestVerifyDetectsMissingSchemaObjects(t *testing.T) {
 	}
 }
 
+func TestVerifyRejectsUnsafeConstraintAndIndexDefinitions(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		statements []string
+		want       string
+	}{
+		{
+			name: "unique index replaced by a non-unique index",
+			statements: []string{
+				`DROP INDEX idx_users_username`,
+				`CREATE INDEX idx_users_username ON users (username)`,
+			},
+			want: `index "idx_users_username" must be unique`,
+		},
+		{
+			name: "foreign key delete action weakened",
+			statements: []string{
+				`ALTER TABLE forum_replies DROP CONSTRAINT fk_forum_replies_parent`,
+				`ALTER TABLE forum_replies ADD CONSTRAINT fk_forum_replies_parent FOREIGN KEY (parent_id) REFERENCES forum_replies(id)`,
+			},
+			want: `foreign key "fk_forum_replies_parent" deletes with NO ACTION, not SET NULL`,
+		},
+		{
+			name: "check constraint expression weakened",
+			statements: []string{
+				`ALTER TABLE user_identities DROP CONSTRAINT chk_user_identity_issuer`,
+				`ALTER TABLE user_identities ADD CONSTRAINT chk_user_identity_issuer CHECK (octet_length(issuer) >= 1)`,
+			},
+			want: `check constraint "chk_user_identity_issuer"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dsn := newTestDatabase(t)
+			applyEmbedded(t, dsn, ApplyOptions{})
+			db := openTestDB(t, dsn)
+			for _, statement := range tc.statements {
+				mustExec(t, db, statement)
+			}
+			err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("verify error = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestConcurrentMigrationFailsWithClearError(t *testing.T) {
 	dsn := newTestDatabase(t)
 	applyEmbedded(t, dsn, ApplyOptions{})
