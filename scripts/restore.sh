@@ -135,22 +135,25 @@ typed_confirm "${RESTORE_DB}" "This will restore recovery point ${RECOVERY_POINT
 
 # --- restore into the separate database -------------------------------------
 
+OPERATION=restore
 OPERATION_TO="$(git_in_root rev-parse HEAD)"
-operation_begin restore "${OPERATION_TO}" "${OPERATION_TO}"
-operation_write <<EOF
-version=1
-operation=restore
-phase=restoring
-from_revision=${OPERATION_TO}
-to_revision=${OPERATION_TO}
-started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-pid=$$
-live_db=${LIVE_DB}
-restore_db=${RESTORE_DB}
-previous_db=${PREVIOUS_DB}
-recovery_point=${RECOVERY_POINT}
-archive=${DUMP_FILE}
-EOF
+OPERATION_STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+pre_cutover_backup=''
+
+# The whole restore writes one durable record; only the phase and the optional
+# pre-cutover backup change between stages, so build it in one place.
+write_restore_record() {
+  local phase="$1"
+  {
+    printf 'version=1\noperation=restore\nphase=%s\n' "${phase}"
+    printf 'from_revision=%s\nto_revision=%s\nstarted_at=%s\npid=%s\n' \
+      "${OPERATION_TO}" "${OPERATION_TO}" "${OPERATION_STARTED}" "$$"
+    printf 'live_db=%s\nrestore_db=%s\nprevious_db=%s\nrecovery_point=%s\narchive=%s\n' \
+      "${LIVE_DB}" "${RESTORE_DB}" "${PREVIOUS_DB}" "${RECOVERY_POINT}" "${DUMP_FILE}"
+    [[ -z ${pre_cutover_backup} ]] || printf 'pre_cutover_backup=%s\n' "${pre_cutover_backup}"
+  } | operation_write
+}
+write_restore_record restoring
 
 info "creating ${RESTORE_DB}"
 compose exec -T db sh -c "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d postgres -c 'CREATE DATABASE \"${RESTORE_DB}\"'" >/dev/null ||
@@ -188,7 +191,6 @@ fi
 
 # --- fence, protect and switch ---------------------------------------------
 
-pre_cutover_backup=''
 FENCED=0
 fence_writers() {
   info "stopping application writers"
@@ -221,21 +223,7 @@ pre_cutover_backup="$(BACKUP_PINNED=1 "${SCRIPTS_DIR}/backup.sh" --print-path)" 
   die "the pre-cutover backup failed; nothing was switched"
 [[ -n ${pre_cutover_backup} ]] || die "the pre-cutover backup did not report a path; nothing was switched"
 
-operation_write <<EOF
-version=1
-operation=restore
-phase=cutover
-from_revision=${OPERATION_TO}
-to_revision=${OPERATION_TO}
-started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-pid=$$
-live_db=${LIVE_DB}
-restore_db=${RESTORE_DB}
-previous_db=${PREVIOUS_DB}
-recovery_point=${RECOVERY_POINT}
-archive=${DUMP_FILE}
-pre_cutover_backup=${pre_cutover_backup}
-EOF
+write_restore_record cutover
 
 info "draining remaining connections to ${LIVE_DB}"
 compose exec -T db sh -c "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d postgres -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='${LIVE_DB}' AND pid <> pg_backend_pid()\"" >/dev/null ||
@@ -257,21 +245,7 @@ if ! schema_status; then
 fi
 
 trap - EXIT INT TERM
-operation_write <<EOF
-version=1
-operation=restore
-phase=complete
-from_revision=${OPERATION_TO}
-to_revision=${OPERATION_TO}
-started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-pid=$$
-live_db=${LIVE_DB}
-restore_db=${RESTORE_DB}
-previous_db=${PREVIOUS_DB}
-recovery_point=${RECOVERY_POINT}
-archive=${DUMP_FILE}
-pre_cutover_backup=${pre_cutover_backup}
-EOF
+write_restore_record complete
 release_write "${OPERATION_TO}" "${SCHEMA_REQUIRED_VERSION}"
 release_lock
 

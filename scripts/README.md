@@ -4,6 +4,19 @@ The root [Makefile](../Makefile) delegates to these Bash scripts; the scripts ar
 
 Every script supports `--help`. Mutating commands accept `--dry-run` (print the commands instead of running them) and, where they prompt, `--yes` (assume yes); `recover.sh` accepts only `--abort`, and the read-only `check-env.sh`, `tune.sh` and `status.sh` take neither flag.
 
+## Internal layout
+
+| Path | Owns |
+| --- | --- |
+| `lib/common.sh` | Generic shell layer: paths, logging, flags, prerequisites, Compose access, published-port and free-space checks, `.env` parsing, service waits, git helpers. Sources the three domain modules below. |
+| `lib/deployment.sh` | Enrollment manifest and fail-closed target validation. |
+| `lib/records.sh` | The single operation lock and the durable operation/release records. |
+| `lib/backups.sh` | Backup staging, manifest fields, listing and retention helpers. |
+| `deploy.sh`, `update.sh`, `rollback.sh`, `backup.sh`, `restore.sh`, `recover.sh`, `status.sh`, `migrate.sh`, `check-env.sh`, `tune.sh` | Operator commands; each owns one lifecycle stage and sources `lib/common.sh`. |
+| `tests/integration.py`, `tests/integration_support.py` | Disposable Docker/PostgreSQL scenario runner and its reusable harness. |
+| `tests/test-scripts.py` | Docker-free checks for syntax, `--help` contracts and validation helpers. |
+| `test-stack/` | Optional manual full-stack acceptance environment (not a deployment). |
+
 ## Command reference
 
 | Script / make target        | Options                                                                                          | Behavior                                                                                                                            |
@@ -77,4 +90,4 @@ Status provides the exit code and log for your monitoring; a backup log records 
 
 ## Checks
 
-CI runs `bash -n` over `scripts/*.sh` and `scripts/lib/*.sh`, then `python3 scripts/tests/test-scripts.py` (pure helper and validation checks) in the **Deployment script unit checks** job, and the disposable Docker/Linux suite `python3 scripts/tests/integration.py --verbose` in the **Disposable deployment integration** job. Run the latter on a dedicated Linux Docker host, never against a live deployment. Backup archives are PostgreSQL 18 plain-SQL dumps; restore them with the same pinned image (its `psql` understands the dump trailer), not an older client. [db/README.md](../db/README.md) owns the PostgreSQL tuner tests; the pgAdmin image has [its own runtime check](tests/test-brotli-runtime.py).
+CI runs `bash -n` over `scripts/*.sh` and `scripts/lib/*.sh`, then `python3 scripts/tests/test-scripts.py` (pure helper and validation checks) in the **Deployment script unit checks** job, and the disposable Docker/Linux suite `python3 scripts/tests/integration.py --verbose` (scenarios in `integration.py`, reusable harness in `integration_support.py`) in the **Disposable deployment integration** job. Run the latter on a dedicated Linux Docker host, never against a live deployment. Backup archives are PostgreSQL 18 plain-SQL dumps; restore them with the same pinned image (its `psql` understands the dump trailer), not an older client. [db/README.md](../db/README.md) owns the PostgreSQL tuner tests; the pgAdmin image has [its own runtime check](tests/test-brotli-runtime.py).

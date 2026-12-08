@@ -39,14 +39,16 @@ COMMANDS = [
     "migrate.sh",
 ]
 
+def _shell_files(*relative_dir):
+    directory = os.path.join(ROOT, *relative_dir)
+    return [os.path.join(*relative_dir, name) for name in sorted(os.listdir(directory))
+            if name.endswith(".sh")]
+
+
 OPERATIONAL_SCRIPTS = sorted(
-    [
-        os.path.join("scripts", "lib", "common.sh"),
-        os.path.join("db", "tune.sh"),
-        os.path.join("scripts", "test-stack", "manage.sh"),
-    ]
-    + [os.path.join("scripts", name) for name in sorted(os.listdir(os.path.join(ROOT, "scripts")))
-       if name.endswith(".sh")]
+    _shell_files("scripts", "lib")
+    + _shell_files("scripts")
+    + [os.path.join("db", "tune.sh"), os.path.join("scripts", "test-stack", "manage.sh")]
 )
 
 
