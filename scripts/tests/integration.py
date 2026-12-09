@@ -206,6 +206,79 @@ def test_wrong_target_refusal(suite):
     expect_fail(nested, "a nested database bind that could redirect PGDATA must be refused",
                 "database storage mount")
 
+    def validate_override(override, needle=None):
+        with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
+            handle.write(override)
+        result = run_cmd(
+            ["bash", "-c", "source scripts/lib/common.sh; validate_deployment; echo TARGET_ACCEPTED"],
+            cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
+        if needle is None:
+            expect_ok(result, "the supported override must be accepted")
+            contains(result.out, "TARGET_ACCEPTED", "supported override should reach target validation")
+        else:
+            expect_fail(result, "the protected database override must be refused", needle)
+        return result
+
+    redirected_pgdata = os.path.join(stack.dir, "redirected-pgdata")
+    os.makedirs(redirected_pgdata, exist_ok=True)
+    validate_override(
+        "services:\n  db:\n    environment:\n      PGDATA: /redirected/pgdata\n"
+        "    volumes:\n      - type: bind\n        source: %s\n        target: /redirected/pgdata\n"
+        % redirected_pgdata,
+        "PGDATA")
+    validate_override(
+        'services:\n  db:\n    command: ["postgres", "-D", "/redirected/pgdata"]\n',
+        "db command")
+    validate_override(
+        'services:\n  db:\n    entrypoint: ["/bin/sh", "-c", "exec postgres -D /redirected/pgdata"]\n',
+        "db entrypoint")
+    validate_override(
+        "services:\n  db:\n    image: postgres:17-alpine\n",
+        "db image")
+    validate_override(
+        'services:\n  db:\n    environment:\n      POSTGRES_TUNE_EXTRA: "-c data_directory=/redirected/pgdata"\n',
+        "unsupported PostgreSQL configuration")
+    validate_override(
+        "services:\n  db:\n    mem_limit: 1g\n    ports: !override\n      - \"127.0.0.1:55433:5432\"\n")
+
+    # A running database is authoritative too. Create a disposable container
+    # carrying this project's db labels with a mismatched PGDATA; it must be
+    # refused before the operation proceeds.
+    fake_db = stack.project + "-fake-db"
+    run_cmd(["docker", "rm", "-f", fake_db], timeout=SHORT_TIMEOUT)
+    fake = run_cmd(
+        ["docker", "run", "-d", "--name", fake_db,
+         "--label", "com.docker.compose.project=" + stack.project,
+         "--label", "com.docker.compose.service=db",
+         "--label", "com.docker.compose.oneoff=False",
+         "--label", "com.docker.compose.container-number=1",
+         "--label", "com.docker.compose.version=5.1.4",
+         "--label", "com.docker.compose.project.config_files=" + os.path.join(second_repo, "docker-compose.yaml"),
+         "--label", "com.docker.compose.project.working_dir=" + second_repo,
+         "--label", "com.docker.compose.project.environment_file=" + second_env,
+         "--label", "com.docker.compose.config-hash=probe",
+         "--label", "com.docker.compose.image=probe",
+         "--entrypoint", "/bin/sh",
+         "-e", "PGDATA=/redirected/pgdata",
+         "-e", "POSTGRES_USER=" + stack.secrets["POSTGRES_USER"],
+         "-e", "POSTGRES_PASSWORD=" + stack.secrets["POSTGRES_PASSWORD"],
+         "-e", "POSTGRES_DB=" + stack.secrets["POSTGRES_DB"],
+         "-v", stack.data_path + ":/var/lib/postgresql",
+         "-v", redirected_pgdata + ":/redirected/pgdata",
+         "postgres:18.7-alpine3.24", "-c", "sleep 120"],
+        timeout=SHORT_TIMEOUT)
+    try:
+        expect_ok(fake, "the disposable running database should start")
+        with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        running = run_cmd(
+            ["bash", "-c", "source scripts/lib/common.sh; validate_deployment"],
+            cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
+        expect_fail(running, "a running database with mismatched PGDATA must be refused",
+                    "running database PGDATA")
+    finally:
+        run_cmd(["docker", "rm", "-f", fake_db], timeout=SHORT_TIMEOUT)
+
     # Unexpected Compose and remote Docker environment overrides are refused
     # before any target validation can be deceived.
     compose_override = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT,
