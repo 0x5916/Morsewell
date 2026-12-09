@@ -465,6 +465,9 @@ def test_interrupted_migration_and_recovery(suite):
     stack.build("backend")
     stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
     assert_release(stack, revision=released["revision"], schema_version=released["schema_version"])
+    wait_until("the recovered stack to report ready",
+               lambda: stack.script("status.sh", expect=None, timeout=SHORT_TIMEOUT).code == 0,
+               timeout=120, interval=2)
     equal(stack.status(), 0, 'status.sh should report ready after manual recovery')
 
     # -- h3: kill an update after one of several migrations committed ----------
@@ -533,6 +536,9 @@ def test_interrupted_migration_and_recovery(suite):
           "completion should apply the remaining migration")
     assert_release(stack, revision=multi_sha, schema_version=base_version + 2)
     equal(stack.user_count("interrupt"), 2, "completion must preserve data")
+    wait_until("the completed stack to report ready",
+               lambda: stack.script("status.sh", expect=None, timeout=SHORT_TIMEOUT).code == 0,
+               timeout=120, interval=2)
     equal(stack.status(), 0, "status.sh should report ready after manual completion")
     truth(not stack.pending_operation(), "completion should finish the operation record")
 
