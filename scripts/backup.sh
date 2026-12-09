@@ -113,7 +113,7 @@ revision="$(git_in_root rev-parse HEAD 2>/dev/null || echo unknown)"
 # pg_dump opens its consistent snapshot when the dump transaction starts, so the
 # start time is the recovery point; the end time only bounds how long it took.
 cat > "${work_dir}/manifest.json" <<EOF
-{"version":1,"archive":"$(basename -- "${archive}")","format":"pg_dump-plain-gzip","database":"${COMPOSE_DB_NAME}","recovery_point":"${recovery_start}","dump_started":"${recovery_start}","dump_completed":"${recovery_end}","recorded_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","revision":"${revision}","postgres_version":"${pg_version}","size_bytes":${size},"sha256":"${checksum}"}
+{"version":1,"archive":"$(basename -- "${archive}")","format":"pg_dump-plain-gzip","environment":"${DEPLOYMENT_ENV}","project":"${PROJECT}","database":"${COMPOSE_DB_NAME}","recovery_point":"${recovery_start}","dump_started":"${recovery_start}","dump_completed":"${recovery_end}","recorded_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","revision":"${revision}","postgres_version":"${pg_version}","size_bytes":${size},"sha256":"${checksum}"}
 EOF
 chmod 600 "${work_dir}/data.sql.gz" "${work_dir}/manifest.json"
 

@@ -47,7 +47,7 @@ services:
     # Keep host probes on loopback; Cloudflare Tunnel reaches the service over
     # the Compose network. Direct LAN access requires an explicit binding change.
     ports:
-      - "127.0.0.1:3000:80"
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
     logging:
       driver: json-file
       options:
@@ -100,7 +100,7 @@ services:
       DB_CONN_MAX_LIFETIME: ${DB_CONN_MAX_LIFETIME:-30m}
       DB_CONN_MAX_IDLE_TIME: ${DB_CONN_MAX_IDLE_TIME:-5m}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${API_PORT:-8080}:8080"
     # No healthcheck: the image is distroless, so there is no shell or HTTP client inside it
     # to run one with. `make status` and deploy.sh probe /v1/health from the host instead.
     # Keep the loopback mapping for host probes when using a tunnel or local proxy.

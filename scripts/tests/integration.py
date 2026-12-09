@@ -8,8 +8,8 @@ state, pre-existing containers/volumes or operator data. For every scenario it:
      into a fresh git commit under a temporary directory on the Linux host;
   2. clones that snapshot into a per-test checkout outside the repository;
   3. writes synthetic credentials and a deployment enrollment for a unique
-     Compose project, unique free loopback ports (docker-compose.override.yaml
-     with `ports: !override`) and a temporary PostgreSQL data directory. The
+     Compose project, unique free loopback ports supplied through the environment and a
+temporary PostgreSQL data directory. The
      credentials file is named `deployment.env` and passed with the documented
      ENV_FILE override (the enrollment's env_file points at the same absolute
      path), so fixtures never use a literal `.env` file;
@@ -189,6 +189,18 @@ def test_wrong_target_refusal(suite):
     with open(stack.env_path, "w", encoding="utf-8") as handle:
         handle.write(env_text)
 
+    # Managed operations use exactly the repository Compose file. A root
+    # override would make the rendered target unpredictable, so it is refused.
+    override = os.path.join(stack.repo, "docker-compose.override.yaml")
+    with open(override, "w", encoding="utf-8") as handle:
+        handle.write("services:\n  db:\n    volumes: []\n")
+    try:
+        unsupported = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT)
+        contains(unsupported.out, "not supported by managed operations",
+                 "a root Compose override must be refused")
+    finally:
+        os.remove(override)
+
     # The running container is authoritative: a PGDATA redirected outside the
     # enrolled bind is refused before the operation proceeds.
     redirected = os.path.join(stack.dir, "redirected-pgdata")
@@ -345,6 +357,8 @@ def test_transactional_migration_failure(suite):
           "failed migration must not leave partial objects")
     assert_history_count(stack, base_version)
     equal(stack.user_count("txn"), 2, "failed migration must preserve data")
+    equal(stack.container_running("backend"), False,
+          "failed schema migration must leave application writers stopped")
 
     stack.reset_to_base()
     good_sha = stack.variant_commit(
@@ -670,6 +684,16 @@ def test_corrupted_backup_rejection(suite):
     manifest_for_archive(tampered, tampered_text)
     tampered_manifest = tampered[: -len(".sql.gz")] + ".json"
 
+    no_manifest = os.path.join(variants, "morsewell_no_manifest.sql.gz")
+    shutil.copy(good, no_manifest)
+    os.chmod(no_manifest, 0o600)
+
+    foreign = os.path.join(variants, "morsewell_foreign.sql.gz")
+    shutil.copy(good, foreign)
+    foreign_text = manifest_text.replace('"environment":"test"', '"environment":"production"')
+    truth(foreign_text != manifest_text, "fixture could not change the manifest environment")
+    manifest_for_archive(foreign, foreign_text)
+
     for path in (corrupt, truncated, tampered, tampered_manifest):
         if path.endswith(".json") or "no_manifest" in path:
             continue
@@ -689,9 +713,26 @@ def test_corrupted_backup_rejection(suite):
         truth(not stack.pending_operation(), "%s refusal must not record a pending operation" % label)
         equal(stack.query_lines("SELECT datname FROM pg_database ORDER BY datname", db="postgres"),
               databases_before, "%s refusal must not create or drop databases" % label)
+    unverified = stack.script("restore.sh", "--file", no_manifest, "--check", "--yes",
+                              expect=1, timeout=OP_TIMEOUT)
+    contains(unverified.out, "normal restores require a manifest",
+             "a historical archive without a manifest must require explicit authorization")
+    foreign_refused = stack.script("restore.sh", "--file", foreign, "--check", "--yes",
+                                   expect=1, timeout=OP_TIMEOUT)
+    contains(foreign_refused.out, "belongs to production",
+             "a cross-environment archive must require explicit authorization")
     equal(stack.databases_like("%_restore_%"), [], "no staging database should exist after refusals")
     equal(stack.status(), 0, "the live deployment must remain healthy")
     equal(stack.user_count("corrupt"), 2, "refusals must not modify data")
+
+    for path, label in ((no_manifest, "historical"), (foreign, "cross-environment")):
+        rehearsal = stack.script("restore.sh", "--file", path, "--unverified", "--check", "--yes",
+                                 timeout=DEPLOY_TIMEOUT)
+        contains(rehearsal.out, "restore rehearsal passed",
+                 "explicit authorization should rehearse a %s archive" % label)
+        equal(stack.databases_like("%_restore_%"), [],
+              "the %s rehearsal should remove its staging database" % label)
+    equal(stack.user_count("corrupt"), 2, "unverified rehearsals must not modify live data")
 
 def test_restore_separate_database_and_update_after(suite):
     """l. Restore into a separate database, cut over, then update and back up."""

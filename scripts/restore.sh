@@ -14,6 +14,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 COMMON_OPTS=('--dry-run' '--yes')
 DUMP_FILE=''
 CHECK=0
+UNVERIFIED=0
 
 usage() {
   print_help \
@@ -21,7 +22,8 @@ usage() {
     "scripts/restore.sh [FILE] [options]" \
     "FILE                  backup archive (.sql.gz); default: newest complete backup" \
     "--file PATH           same as the positional FILE" \
-    "--check               only restore and verify into the separate database; no cutover"
+    "--check               only restore and verify into the separate database; no cutover" \
+    "--unverified           explicitly authorize an archive without a matching manifest"
 }
 while (( $# )); do
   case "$1" in
@@ -30,6 +32,7 @@ while (( $# )); do
       [[ $# && -n $1 ]] || die "--file needs a path"
       DUMP_FILE="$1" ;;
     --check) CHECK=1 ;;
+    --unverified) UNVERIFIED=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --yes) ASSUME_YES=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -64,10 +67,13 @@ DUMP_FILE="$(cd -- "$(dirname -- "${DUMP_FILE}")" && pwd -P)/$(basename -- "${DU
 
 MANIFEST="${DUMP_FILE%.sql.gz}.json"
 RECOVERY_POINT='unknown'
+IDENTITY_UNVERIFIED=0
 if [[ -f ${MANIFEST} ]]; then
   manifest_version="$(backup_manifest_field "${MANIFEST}" version || true)"
   manifest_format="$(backup_manifest_field "${MANIFEST}" format || true)"
   manifest_archive="$(backup_manifest_field "${MANIFEST}" archive || true)"
+  manifest_environment="$(backup_manifest_field "${MANIFEST}" environment || true)"
+  manifest_project="$(backup_manifest_field "${MANIFEST}" project || true)"
   manifest_database="$(backup_manifest_field "${MANIFEST}" database || true)"
   manifest_checksum="$(backup_manifest_field "${MANIFEST}" sha256 || true)"
   manifest_size="$(backup_manifest_field "${MANIFEST}" size_bytes || true)"
@@ -76,9 +82,15 @@ if [[ -f ${MANIFEST} ]]; then
   [[ ${manifest_format} == "pg_dump-plain-gzip" ]] || die "backup manifest format '${manifest_format:-missing}' is not supported: ${MANIFEST}"
   [[ ${manifest_archive} == "$(basename -- "${DUMP_FILE}")" ]] ||
     die "backup manifest names '${manifest_archive:-missing}', not $(basename -- "${DUMP_FILE}")"
-  [[ -n ${manifest_database} ]] || die "backup manifest has no database identity: ${MANIFEST}"
-  [[ ${manifest_database} == "${LIVE_DB}" ]] ||
-    die "backup belongs to database '${manifest_database}', not the enrolled '${LIVE_DB}'"
+  if [[ -z ${manifest_environment} || -z ${manifest_project} || -z ${manifest_database} ]]; then
+    [[ ${UNVERIFIED} == 1 ]] ||
+      die "backup manifest has no complete deployment identity: ${MANIFEST}; pass --unverified only for an intentional import"
+    IDENTITY_UNVERIFIED=1
+  elif [[ ${manifest_environment} != "${DEPLOYMENT_ENV}" || ${manifest_project} != "${PROJECT}" || ${manifest_database} != "${LIVE_DB}" ]]; then
+    [[ ${UNVERIFIED} == 1 ]] ||
+      die "backup belongs to ${manifest_environment}/${manifest_project}/${manifest_database}, not ${DEPLOYMENT_ENV}/${PROJECT}/${LIVE_DB}; pass --unverified only for an intentional import"
+    IDENTITY_UNVERIFIED=1
+  fi
   [[ ${manifest_checksum} =~ ^[0-9a-f]{64}$ ]] || die "backup manifest has no valid checksum: ${MANIFEST}"
   actual_checksum="$(sha256sum -- "${DUMP_FILE}" | cut -d' ' -f1)"
   [[ ${actual_checksum} == "${manifest_checksum}" ]] ||
@@ -87,7 +99,15 @@ if [[ -f ${MANIFEST} ]]; then
     die "backup manifest size does not match ${DUMP_FILE}"
   [[ -n ${RECOVERY_POINT} ]] || RECOVERY_POINT='unknown'
 else
-  warn "no manifest next to ${DUMP_FILE}; database identity and checksum cannot be verified"
+  [[ ${UNVERIFIED} == 1 ]] ||
+    die "no backup manifest next to ${DUMP_FILE}; normal restores require a manifest, checksum and deployment identity (pass --unverified only for a historical archive)"
+  warn "no manifest next to ${DUMP_FILE}; accepting under --unverified authorization"
+  IDENTITY_UNVERIFIED=1
+fi
+
+if [[ ${IDENTITY_UNVERIFIED:-0} == 1 ]]; then
+  typed_confirm UNVERIFIED \
+    "This archive cannot be verified as a backup of ${DEPLOYMENT_ENV}/${PROJECT}/${LIVE_DB}. Type UNVERIFIED only if you intentionally imported it."
 fi
 
 verify_backup_archive "${DUMP_FILE}" || die "backup failed integrity validation: ${DUMP_FILE}"

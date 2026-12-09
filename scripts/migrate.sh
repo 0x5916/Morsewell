@@ -97,7 +97,16 @@ case ${COMMAND} in
       release_lock
       exit 0
     fi
-    migrate_up
+    if [[ "$(container_state backend)" == running* ]]; then
+      info "stopping application writers before schema migration"
+      compose stop backend pgadmin >/dev/null
+    fi
+    if ! migrate_up; then
+      warn "database migration failed; application writers remain stopped"
+      warn "fix the migration or restore a compatible backup, then start a compatible release"
+      exit 1
+    fi
+    info "migration complete; application writers remain stopped until a compatible release is started"
     ;;
   roles)
     lock_deployment migrate-roles

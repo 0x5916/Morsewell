@@ -48,27 +48,12 @@ RELEASE_FILE="${ROOT_DIR}/.morsewell-release"
 BACKUP_DIR="${BACKUP_DIR:-${ROOT_DIR}/backups}"
 PINNED_DIR="${BACKUP_DIR}/pinned"
 
-# Compose files: the base file plus the conventional override when present.
-# MORSEWELL_COMPOSE_FILES (colon separated) replaces the default list and must
-# include the base file; relative paths resolve from the checkout root.
+# Managed operations use exactly one Compose file. Overrides are not
+# interpreted: changing database storage or startup configuration is outside
+# the managed workflow, and a predictable render is easier to verify.
 COMPOSE_BASE_FILE="${ROOT_DIR}/docker-compose.yaml"
-COMPOSE_FILES=()
-if [[ -n ${MORSEWELL_COMPOSE_FILES:-} ]]; then
-  IFS=':' read -r -a COMPOSE_FILES <<< "${MORSEWELL_COMPOSE_FILES}"
-  for index in "${!COMPOSE_FILES[@]}"; do
-    [[ ${COMPOSE_FILES[$index]} == /* ]] || COMPOSE_FILES[$index]="${ROOT_DIR}/${COMPOSE_FILES[$index]}"
-  done
-else
-  COMPOSE_FILES=("${COMPOSE_BASE_FILE}")
-  if [[ -f "${ROOT_DIR}/docker-compose.override.yaml" ]]; then
-    COMPOSE_FILES+=("${ROOT_DIR}/docker-compose.override.yaml")
-  fi
-fi
-COMPOSE_FILE_ARGS=()
-for _compose_file in "${COMPOSE_FILES[@]}"; do
-  COMPOSE_FILE_ARGS+=(-f "${_compose_file}")
-done
-unset _compose_file
+COMPOSE_FILE_ARGS=(-f "${COMPOSE_BASE_FILE}")
+COMPOSE_FILES=("${COMPOSE_BASE_FILE}")
 
 # --- logging ----------------------------------------------------------------
 
@@ -168,17 +153,33 @@ require_linux() {
   [[ $(uname -s) == Linux ]] || die "operational commands require a Linux deployment host (found $(uname -s))"
 }
 
+require_local_docker() {
+  local endpoint
+  if [[ -n ${DOCKER_HOST:-} ]]; then
+    case ${DOCKER_HOST} in
+      unix://*|fd://*|tcp://127.0.0.1:*|tcp://localhost:*|tcp://\[::1\]:*) ;;
+      *) die "DOCKER_HOST=${DOCKER_HOST} is not a local Docker endpoint; managed operations use the local daemon" ;;
+    esac
+  fi
+  if endpoint="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)" && [[ -n ${endpoint} ]]; then
+    case ${endpoint} in
+      unix://*|fd://*|tcp://127.0.0.1:*|tcp://localhost:*|tcp://\[::1\]:*) ;;
+      *) die "the selected Docker context uses ${endpoint}, not a local endpoint; managed operations use the local daemon" ;;
+    esac
+  fi
+}
+
 require_docker() {
   require_cmd docker
+  require_local_docker
   docker info >/dev/null 2>&1 || die "cannot talk to the Docker daemon (is it running, and is this user allowed to use it?)"
   docker compose version >/dev/null 2>&1 || die "the Docker Compose v2 plugin is required ('docker compose version' failed)"
 }
 
 require_compose_file() {
-  local file
-  for file in "${COMPOSE_FILES[@]}"; do
-    [[ -f ${file} ]] || die "missing Compose file ${file}; check the checkout and MORSEWELL_COMPOSE_FILES"
-  done
+  [[ ! -e "${ROOT_DIR}/docker-compose.override.yaml" ]] ||
+    die "${ROOT_DIR}/docker-compose.override.yaml is not supported by managed operations; use docker-compose.yaml"
+  [[ -f ${COMPOSE_BASE_FILE} ]] || die "missing Compose file ${COMPOSE_BASE_FILE}"
 }
 
 require_env_file() {

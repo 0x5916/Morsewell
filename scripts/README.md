@@ -22,7 +22,7 @@ read-only except for `--abort`.
 | `update.sh` / `make update` | `--ref`, `--timeout`, `--dry-run`, `--yes` | Checkout, build, pinned backup, migrate, replace services, verify, record release. |
 | `rollback.sh` / `make rollback` | `--to`, `--timeout`, `--dry-run`, `--yes` | Application-only rollback when the live schema matches; never changes the database. |
 | `backup.sh` / `make backup` | `--keep`, `--pinned`, `--print-path`, `--dry-run` | `pg_dump` archive plus manifest, retention and optional pinned copy. |
-| `restore.sh` / `make restore` | `[FILE]`, `--file`, `--check`, `--dry-run`, `--yes` | Restore into a separate database, verify, confirm, cut over, retain the previous database. |
+| `restore.sh` / `make restore` | `[FILE]`, `--file`, `--check`, `--unverified`, `--dry-run`, `--yes` | Restore into a separate database, verify, confirm, cut over, retain the previous database. `--unverified` authorizes a historical or cross-environment archive. |
 | `recover.sh` / `make recover` | `--abort` | Inspect an interrupted operation and print manual steps. |
 | `status.sh` / `make status` | none | Read-only health, schema, release and backup verdict. |
 | `migrate.sh` | `status`, `up`, `adopt`, `roles`, `verify`; `--yes`, `--dry-run` | Explicit schema management through the labelled backend image. |
@@ -45,8 +45,8 @@ read-only except for `--abort`.
 ## Configuration and safety
 
 `MORSEWELL_EXPECT_ENV`, `ENV_FILE` and `BACKUP_DIR` must match the enrollment;
-`MORSEWELL_COMPOSE_FILES` may replace the default Compose file list, and
-`BACKUP_RETENTION` sets the default retention.
+managed operations use exactly `docker-compose.yaml`, and `BACKUP_RETENTION` sets
+the default retention. A root `docker-compose.override.yaml` is not supported.
 
 Mutating operations take one `flock` on `<data_path>.lock`; nested backup and
 migration commands inherit the parent's descriptor. A second operation fails with
@@ -56,16 +56,16 @@ update, rollback, restore and standalone migrations refuse to start until
 
 The scripts check the enrolled checkout, environment, `.env`, backup directory,
 `POSTGRES_DATA_PATH` and, when the database container exists, its
-`/var/lib/postgresql` mount and `PGDATA`. A mismatch stops the command with the
+`/var/lib/postgresql` mount and `PGDATA`. They also refuse a remote Docker endpoint. A mismatch stops the command with the
 actual value. Replacing the database image, `PGDATA`, startup command or storage
 mount in Compose is outside the managed workflow. Docker and PostgreSQL report
 build, port, startup and disk errors directly; the scripts do not preflight those
 resources or retry failed operations.
 
-Update and rollback require a clean tracked tree. Restore asks you to type the
-staging database name unless `--yes`, never drops the live database, and keeps
-the previous database. Failed operations leave the operation record and exit
-nonzero; they do not restore data or rename databases back automatically.
+Update and rollback require a clean tracked tree. Restore requires a valid backup manifest, checksum and matching environment/project/database; `--unverified` is required for a historical or cross-environment archive. It asks you to type the staging database name unless `--yes`, never drops the live database, and keeps the previous database. Failed operations leave the operation record and exit nonzero; `migrate.sh up`
+stops application writers before schema changes and leaves them stopped after a
+failure or standalone success, until a compatible release is started. They do not restore data or rename
+databases back automatically.
 `backup.sh --print-path` writes only the archive path to stdout.
 
 ## Scheduled runs

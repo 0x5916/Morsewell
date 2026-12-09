@@ -520,6 +520,20 @@ require_migration_cli
     truth(good.returncode == 0, "the labelled migration image must be accepted")
 
 
+
+def check_local_docker_endpoint(_tmp):
+    snippet = """
+source "$1/scripts/lib/common.sh"
+docker() { return 1; }
+require_local_docker
+"""
+    remote = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "ssh://remote.example"}), expect=1)
+    contains(remote.stdout + remote.stderr, "not a local Docker endpoint",
+             "a remote DOCKER_HOST must be refused")
+    local = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "unix:///var/run/docker.sock"}), expect=0)
+    truth(local.returncode == 0, "a local Docker socket must remain supported")
+
+
 CHECKS = [
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),
@@ -538,6 +552,7 @@ CHECKS = [
     ("make_literal_arguments", check_make_preserves_literal_arguments),
     ("pgadmin_credential_escaping", check_pgadmin_renderer_escapes_credentials),
     ("migration_cli_capability_guard", check_migration_cli_capability_guard),
+    ("local_docker_endpoint", check_local_docker_endpoint),
 ]
 
 
