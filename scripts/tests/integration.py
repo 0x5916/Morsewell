@@ -950,6 +950,13 @@ def test_incompatible_schema_and_privilege_refusal(suite):
     equal(stack.user_count("refusal"), 2, "schema inspection must not modify data")
     stack.psql_ok("DELETE FROM schema_migrations WHERE version = 99")
     assert_schema_current(stack, expected_version=base_version)
+    # The failed migrate.sh up stopped application writers; start the compatible
+    # release again before checking readiness.
+    stack.compose_ok("up", "-d", "--no-build", timeout=DEPLOY_TIMEOUT)
+    stack.wait_ready()
+    wait_until("the repaired stack to report ready",
+               lambda: stack.script("status.sh", expect=None, timeout=SHORT_TIMEOUT).code == 0,
+               timeout=120, interval=2)
     equal(stack.status(), 0, "status.sh should report ready again")
 
     # check-env refuses an application role equal to the database admin.
