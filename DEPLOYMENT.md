@@ -136,12 +136,15 @@ On confirmation it stops application writers, takes a pinned pre-cutover backup,
 
 ## Recovery
 
-An interrupted deploy, update, rollback or restore leaves `.morsewell-operation` with the phase and relevant revisions/databases. `scripts/recover.sh` reports that record and prints manual steps; it never restores data, renames databases or starts services automatically. Use `scripts/recover.sh --abort` only after inspecting the stack to clear the record.
+An interrupted deploy, update, rollback or restore leaves `.morsewell-operation` with the phase and relevant revisions/databases. `scripts/recover.sh` reports that record and prints manual steps; it never restores data, renames databases, drops databases or starts services automatically.
 
-- Deploy/update before service replacement: inspect `scripts/status.sh`; re-run the operation, finish a partially applied target with `scripts/migrate.sh up`, or return to the previous application revision with `scripts/rollback.sh --to <revision>` only when the schema is compatible.
-- Deploy/update after service replacement: inspect `scripts/status.sh` and container logs; re-run update for the target or roll back the application when the schema is compatible. The database is never restored automatically.
-- Restore before cutover: the live database is untouched. Remove the staging database manually if desired, then clear the record.
-- Restore during cutover: both database names are printed; inspect `\l`, complete or undo the rename manually, then verify the stack. Do not drop either database until the restored data is accepted.
+The printed order is deliberate: inspect and record the actual state first, then explicitly clear the record with `scripts/recover.sh --abort`, then run the recovery commands. Managed commands such as `deploy`, `update`, `rollback` and `migrate up` refuse to start while the record exists, so they are only printed after the clear step. `scripts/status.sh` and `scripts/migrate.sh status` are read-only and remain usable for inspection.
+
+- Deploy/update before service replacement: inspect `scripts/status.sh`, `scripts/migrate.sh status`, `docker compose ps -a` and `\l`; record the result; clear the record; then re-run `deploy.sh`/`update.sh`, or roll back only when the recorded schema is compatible. A failed first deployment can leave only a database container and data directory; do not remove them unless inspection shows they contain no user data.
+- Deploy/update after service replacement: inspect the stack and logs, record the result, clear the record, then correct the target with `update.sh` or return with `rollback.sh` when compatible. The database is not restored automatically.
+- Restore before cutover (`restoring`): the live database is untouched. Application writers were not stopped in this phase; verify their state. The staging database may remain; clear the record, optionally remove an inactive, unneeded staging database after checking `pg_stat_activity`, then start services and verify.
+- Restore at `cutover`/`cutover-done`: application writers are stopped before the renames and may still be stopped. Inspect `\l`, record which of live/restore/previous exist, clear the record, then complete or undo the rename manually. Both databases are retained; drop an unused staging database only after verifying it is inactive and unnecessary.
+- Restore at `replacing`/`failed`: both renames normally completed and activation was attempted but failed. Writers remain stopped. Inspect the databases and logs, clear the record, start a compatible stack and verify readiness. If readiness still fails, keep both databases; the printed instructions explain the manual rename back to the previous data.
 
 The pre-change/pinned backups and operation record are retained for inspection. Recovery does not cover manual Docker, filesystem or Git changes; preserve the record and backups when reporting an incident.
 

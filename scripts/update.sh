@@ -3,9 +3,10 @@
 #
 # Sequence: validate target -> build images -> pinned pre-change backup ->
 # explicit migrations -> replace services -> verify -> record the deployed revision.
-# A failure before service replacement leaves the previous stack untouched. A
-# failure after replacement never restores the database automatically: the
-# operation record, pinned backup and previous images remain for the operator.
+# A failure during migration leaves application writers stopped and may leave
+# earlier migrations committed. A failure after replacement never restores the
+# database automatically: the operation record, pinned backup and previous
+# images remain for the operator.
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
@@ -120,7 +121,7 @@ operation_set_field backup "${PINNED_BACKUP}"
 ok "pre-update backup: ${PINNED_BACKUP}"
 
 info "applying database migrations"
-"${SCRIPTS_DIR}/migrate.sh" up || die "database migration failed before service replacement; the previous stack is still running"
+"${SCRIPTS_DIR}/migrate.sh" up || die "database migration failed; application writers remain stopped and earlier migrations may already have committed. Inspect scripts/status.sh and preserve the pinned backup"
 
 # --- replace and verify -----------------------------------------------------
 

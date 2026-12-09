@@ -360,6 +360,23 @@ def test_transactional_migration_failure(suite):
     equal(stack.container_running("backend"), False,
           "failed schema migration must leave application writers stopped")
 
+    # The update path must report the same stopped-writer/partial-migration
+    # state rather than claiming the previous stack is still running.
+    stack.reset_to_base()
+    update_failed = stack.script("update.sh", "--ref", bad_sha, expect=1,
+                                 timeout=DEPLOY_TIMEOUT)
+    contains(update_failed.out, "application writers remain stopped",
+             "update must report that writers remain stopped after migration failure")
+    contains(update_failed.out, "earlier migrations may already have committed",
+             "update must not claim the database is unchanged")
+    contains(update_failed.out, "0003_bad_statement",
+             "update must preserve the original migration error")
+    equal(stack.container_running("backend"), False,
+          "failed update migration must leave application writers stopped")
+    equal(stack.user_count("txn"), 2, "failed update migration must preserve data")
+    assert_database_version(stack, base_version, "failed update migration must not advance the schema")
+    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
+
     stack.reset_to_base()
     good_sha = stack.variant_commit(
         {"backend/internal/databases/migrations/0003_good_schema.sql":
@@ -515,8 +532,11 @@ def test_interrupted_migration_and_recovery(suite):
     recover = stack.script("recover.sh", timeout=OP_TIMEOUT)
     contains(recover.out, "stopped before service replacement",
              "recovery must report the interrupted update")
-    contains(recover.out, "If migrations advanced, finish the target",
+    contains(recover.out, "Complete the target through the ordinary update path",
              "recovery must explain manual completion when migrations advanced")
+    abort_pos = recover.out.index("scripts/recover.sh --abort")
+    update_pos = recover.out.index("scripts/update.sh")
+    truth(abort_pos < update_pos, "recover must print --abort before the update command")
     truth(stack.pending_operation(), "recovery must preserve the operation record")
     equal(stack.head(), multi_sha, "recovery must not change the target checkout")
     equal(stack.operation().get("phase"), "prepared", "recovery must leave the recorded phase intact")
@@ -857,8 +877,8 @@ def test_interrupted_restore_recovery(suite):
     truth(stack.db_exists(staging), "recovery must not remove the staging database automatically")
     equal(stack.user_count("mrestore"), 5, "interrupted restore must keep the live data")
     equal(stack.user_count("mafter"), 2, "interrupted restore must keep post-backup live writes")
-    stack.drop_database(staging)
     stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
+    stack.drop_database(staging)
     equal(stack.status(), 0, 'status.sh should report ready after manual pre-cutover cleanup')
 
     # -- m2: kill restore around the cutover renames ---------------------------
@@ -891,17 +911,23 @@ def test_interrupted_restore_recovery(suite):
     recover = stack.script("recover.sh", timeout=OP_TIMEOUT)
     contains(recover.out, "database cutover was interrupted",
              "recover should report the interrupted cutover and manual database names")
+    contains(recover.out, "Application writers may already be stopped",
+             "recover should explain that writers may be stopped")
+    abort_pos = recover.out.index("scripts/recover.sh --abort")
+    start_pos = recover.out.index("docker compose up -d --no-build")
+    truth(abort_pos < start_pos, "recover must print --abort before the recovery command")
     truth(stack.pending_operation(), "recovery must preserve the cutover record")
     truth(stack.db_exists(previous_db), "the previous database should be retained")
     equal(stack.query_int("SELECT count(*) FROM users WHERE username LIKE 'mafter-%'", db=previous_db), 2,
           "the previous database should keep the pre-cutover data")
 
-    # Complete the rename manually, as the recovery instructions describe.
+    # Execute the printed order: inspect, clear the record, then complete the
+    # rename and start the services manually.
+    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
     if not stack.db_exists(live_db):
         stack.psql_ok('ALTER DATABASE "%s" RENAME TO "%s"' % (restore_db, live_db), db="postgres")
     stack.compose_ok("up", "-d", "--no-build", timeout=DEPLOY_TIMEOUT)
     stack.wait_ready()
-    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
     # pgAdmin's HTTP endpoint can answer while its Docker health check is still
     # starting; status deliberately requires healthy.
     wait_until("the manually restored stack to become fully healthy",
@@ -913,6 +939,42 @@ def test_interrupted_restore_recovery(suite):
           "manual recovery should retain exactly the live and previous databases")
     equal(stack.status(), 0, 'status.sh should report ready after manual cutover recovery')
     assert_release(stack, revision=stack.base(), schema_version=assert_schema_current(stack))
+
+    # A restore that reaches activation and then fails is recorded as
+    # restore:replacing/failed. Recovery must handle both phases explicitly and
+    # print the same inspect -> clear -> recover ordering without changing data.
+    for phase in ("replacing", "failed"):
+        fake_record = {
+            "version": "1",
+            "operation": "restore",
+            "phase": phase,
+            "from_revision": stack.base(),
+            "to_revision": stack.base(),
+            "started_at": "2026-01-01T00:00:00Z",
+            "pid": "1",
+            "live_db": live_db,
+            "restore_db": restore_db,
+            "previous_db": previous_db,
+            "recovery_point": "2026-01-01T00:00:00Z",
+            "archive": "fixture.sql.gz",
+        }
+        with open(stack.operation_path, "w", encoding="utf-8") as handle:
+            handle.write("".join("%s=%s\n" % (key, value) for key, value in fake_record.items()))
+        os.chmod(stack.operation_path, 0o600)
+        post_cutover = stack.script("recover.sh", timeout=OP_TIMEOUT)
+        contains(post_cutover.out, "recorded operation: restore at phase %s" % phase,
+                 "recover must identify the post-cutover restore phase")
+        contains(post_cutover.out, "restored application did not become ready",
+                 "recover must describe the failed post-cutover state")
+        contains(post_cutover.out, "Application writers may already be stopped",
+                 "recover must warn that post-cutover writers may be stopped")
+        abort_pos = post_cutover.out.index("scripts/recover.sh --abort")
+        start_pos = post_cutover.out.index("docker compose up -d --no-build")
+        truth(abort_pos < start_pos, "post-cutover recovery must clear the record before starting services")
+        equal(stack.user_count("mrestore"), 5, "post-cutover recovery instructions must not change live data")
+        equal(stack.user_count("mafter"), 0, "post-cutover recovery instructions must preserve the restored snapshot")
+        stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
+        equal(stack.status(), 0, 'status.sh should report ready after clearing the %s record' % phase)
 
 
 def test_incompatible_schema_and_privilege_refusal(suite):

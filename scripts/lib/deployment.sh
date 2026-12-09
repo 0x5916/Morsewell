@@ -147,8 +147,14 @@ validate_running_target() {
   [[ -n ${source} ]] || die "the database container has no /var/lib/postgresql bind; refusing to operate"
   [[ "$(cd -- "${source}" 2>/dev/null && pwd -P)" == "$(cd -- "${DATA_PATH}" 2>/dev/null && pwd -P)" ]] ||
     die "the running database writes to ${source}, not the enrolled data path ${DATA_PATH}; refusing to operate"
-  local pgdata
+  local pgdata data_directory
   pgdata="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${db_id}" 2>/dev/null | sed -n 's/^PGDATA=//p' | sed -n '1p')"
   [[ ${pgdata} == '/var/lib/postgresql/18/docker' ]] ||
     die "the running database PGDATA is '${pgdata:-missing}', not '/var/lib/postgresql/18/docker'; refusing to operate"
+  if ! data_directory="$(_compose_exec exec -T db sh -c 'psql -tA -U "$POSTGRES_USER" -d postgres -c "SHOW data_directory"' 2>&1)"; then
+    die "cannot read the PostgreSQL data directory: ${data_directory}"
+  fi
+  data_directory="${data_directory//[[:space:]]/}"
+  [[ ${data_directory} == '/var/lib/postgresql/18/docker' ]] ||
+    die "PostgreSQL data_directory is '${data_directory:-unknown}', not '/var/lib/postgresql/18/docker'; refusing to operate"
 }

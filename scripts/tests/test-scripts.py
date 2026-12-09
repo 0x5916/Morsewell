@@ -534,6 +534,50 @@ require_local_docker
     truth(local.returncode == 0, "a local Docker socket must remain supported")
 
 
+
+def check_data_directory_validation(_tmp):
+    target = os.path.join(_tmp, "postgres")
+    os.makedirs(target)
+    snippet = """
+source "$1/scripts/lib/common.sh"
+DATA_PATH="$2"
+COMPOSE_DB_NAME=mwtest_app
+_compose_exec() {
+  case "$*" in
+    *"ps -q db"*) printf 'fake-db\n' ;;
+    *"SHOW data_directory"*)
+      if [[ ${STUB_QUERY_FAIL:-0} == 1 ]]; then
+        printf 'connection failed\n' >&2
+        return 1
+      fi
+      printf '%s\n' "${STUB_DATA_DIRECTORY:-/var/lib/postgresql/18/docker}"
+      ;;
+    *) printf '' ;;
+  esac
+}
+docker() {
+  case "$*" in
+    *Mounts*) printf '%s|/var/lib/postgresql\n' "$DATA_PATH" ;;
+    *Config.Env*) printf 'PGDATA=/var/lib/postgresql/18/docker\n' ;;
+    *) return 1 ;;
+  esac
+}
+validate_running_target
+echo DATA_DIRECTORY_OK
+"""
+    good = bash_snippet(snippet, ROOT, target)
+    contains(good.stdout, "DATA_DIRECTORY_OK", "matching data_directory should be accepted")
+    mismatch = bash_snippet(snippet, ROOT, target,
+                            env=clean_env({"STUB_DATA_DIRECTORY": "/var/lib/postgresql/redirected"}),
+                            expect=1)
+    contains(mismatch.stdout + mismatch.stderr, "data_directory is",
+             "a running PostgreSQL data_directory mismatch must be refused")
+    failed = bash_snippet(snippet, ROOT, target,
+                          env=clean_env({"STUB_QUERY_FAIL": "1"}), expect=1)
+    contains(failed.stdout + failed.stderr, "cannot read the PostgreSQL data directory",
+             "a failed data_directory query must be reported")
+
+
 CHECKS = [
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),
@@ -553,6 +597,7 @@ CHECKS = [
     ("pgadmin_credential_escaping", check_pgadmin_renderer_escapes_credentials),
     ("migration_cli_capability_guard", check_migration_cli_capability_guard),
     ("local_docker_endpoint", check_local_docker_endpoint),
+    ("data_directory_validation", check_data_directory_validation),
 ]
 
 
