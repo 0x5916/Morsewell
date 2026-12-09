@@ -414,6 +414,15 @@ def test_interrupted_migration_and_recovery(suite):
     equal(stack.query_one("SELECT to_regclass('public.it_interrupted_migration') IS NOT NULL"), "f",
           "interrupted migration must not leave partial objects")
     equal(stack.user_count("interrupt"), 2, "interrupted migration must preserve data")
+    equal(stack.container_running("backend"), False,
+          "failed schema migration must leave application writers stopped")
+    # The failed migration did not change the schema. Return to the deployed
+    # checkout, rebuild its compatible backend image, and restart writers
+    # manually before exercising the next interruption.
+    stack.git_ok("checkout", "-q", "main")
+    stack.build("backend")
+    stack.compose_ok("up", "-d", "--no-build", timeout=DEPLOY_TIMEOUT)
+    stack.wait_ready()
 
     # -- h2: kill update.sh while the operation record exists ------------------
     # Return to the deployed revision and restore the project's image tag: the
