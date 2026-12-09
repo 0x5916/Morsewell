@@ -80,7 +80,6 @@ if git_in_root show-ref --verify --quiet "refs/heads/${TARGET_BRANCH:-}"; then
   git_in_root merge-base --is-ancestor "${TARGET_BRANCH_OLD}" "${TARGET_COMMIT}" ||
     die "'${TARGET_BRANCH}' cannot fast-forward to the resolved commit"
 fi
-assert_operational_files_unchanged "${PREV_REF}" "${TARGET_COMMIT}"
 info "target revision: ${TARGET_COMMIT:0:12}"
 
 if [[ ${DRY_RUN} == 1 ]]; then
@@ -90,31 +89,6 @@ if [[ ${DRY_RUN} == 1 ]]; then
 fi
 
 # --- check out and validate the target --------------------------------------
-
-cleanup_checkout() {
-  local status=$?
-  trap - EXIT
-  case "$(operation_field phase 2>/dev/null || true)" in
-    preparing|prepared)
-      if [[ $(git_in_root rev-parse HEAD) == "${TARGET_COMMIT}" ]]; then
-        if git_in_root checkout --no-overwrite-ignore "${PREV_BRANCH}" 2>/dev/null || \
-           git_in_root checkout --no-overwrite-ignore --detach "${PREV_REF}" 2>/dev/null; then
-          warn "restored the previous checkout at ${PREV_REF:0:12}"
-        else
-          warn "could not restore the previous checkout; resolve Git state manually before retrying"
-        fi
-      fi
-      operation_set_phase aborted
-      warn "operation aborted; no services were replaced"
-      ;;
-    replacing|failed)
-      warn "services were replaced; the checkout stays at ${TARGET_COMMIT:0:12}. Run scripts/recover.sh"
-      ;;
-  esac
-  release_lock
-  exit "${status}"
-}
-trap cleanup_checkout EXIT
 
 # Publish the record before the checkout changes. An interruption between the
 # checkout and the build must still be recoverable, and the cleanup trap can
@@ -129,9 +103,7 @@ compose_config_validate || die "the target Compose configuration is invalid; no 
 # Revalidate the enrolled target after the checkout: the target tree's Compose
 # files and overrides define what will actually run.
 validate_deployment
-assert_published_ports_available
 ensure_backup_dir
-require_free_resources "deployment root=${ROOT_DIR}" "database data=$(dirname -- "${DATA_PATH}")" "backups=${BACKUP_DIR}"
 
 # --- build, back up, migrate -----------------------------------------------
 
@@ -157,7 +129,6 @@ activate_release "${TARGET_COMMIT}" "${TIMEOUT}" "the previous database is intac
 
 # --- finalise Git and the release record -----------------------------------
 
-trap - EXIT
 if [[ -n ${TARGET_BRANCH} && -n ${TARGET_BRANCH_OLD} ]]; then
   git_in_root update-ref "refs/heads/${TARGET_BRANCH}" "${TARGET_COMMIT}" "${TARGET_BRANCH_OLD}" ||
     die "target is running but the branch could not be advanced; run scripts/recover.sh"

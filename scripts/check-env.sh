@@ -119,64 +119,6 @@ pgadmin_password="$(value_of PGADMIN_DEFAULT_PASSWORD)"
 [[ -z ${pgadmin_password} || ${#pgadmin_password} -ge 12 ]] ||
   warnings+=("PGADMIN_DEFAULT_PASSWORD is shorter than 12 characters")
 
-# --- PostgreSQL tuning (all optional) --------------------------------------
-
-bytes_of() {
-  local value digits unit multiplier=1
-  value="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-  [[ -n ${value} ]] || return 0
-  [[ ${value} =~ ^([0-9]+)([bkmgtp]|([bkmgtp])b)?$ ]] || return 0
-  digits="${BASH_REMATCH[1]}"; unit="${BASH_REMATCH[3]:-${BASH_REMATCH[2]}}"
-  while [[ ${#digits} -gt 1 && ${digits} == 0* ]]; do digits="${digits#0}"; done
-  (( ${#digits} <= 18 )) || return 0
-  case "${unit}" in
-    k) multiplier=1024 ;; m) multiplier=1048576 ;; g) multiplier=1073741824 ;;
-    t) multiplier=1099511627776 ;; p) multiplier=1125899906842624 ;;
-  esac
-  (( 10#${digits} <= 9223372036854775807 / multiplier )) || return 0
-  printf '%s' "$(( 10#${digits} * multiplier ))"
-}
-for key in POSTGRES_MEMORY_LIMIT POSTGRES_CPU_LIMIT POSTGRES_SHM_SIZE; do
-  value="$(value_of "${key}")"
-  [[ -n ${value} ]] || continue
-  value_lc="$(printf '%s' "${value}" | tr '[:upper:]' '[:lower:]')"
-  if [[ ${key} == POSTGRES_CPU_LIMIT ]]; then
-    [[ ${value_lc} =~ ^[0-9]+(\.[0-9]+)?$ ]] ||
-      problems+=("${key} must be a CPU count such as 2 or 1.5 (0 means no limit)")
-  else
-    [[ -n "$(bytes_of "${value_lc}")" ]] ||
-      problems+=("${key} must be a byte size such as 512mb or 2g (0 means no limit)")
-  fi
-done
-max_conns="$(value_of POSTGRES_MAX_CONNECTIONS)"
-if [[ -n ${max_conns} && ! ${max_conns} =~ ^[0-9]{1,9}$ ]]; then
-  problems+=("POSTGRES_MAX_CONNECTIONS must be a whole number no larger than 999999999")
-fi
-mem_share="$(value_of POSTGRES_HOST_MEMORY_SHARE)"
-if [[ -n ${mem_share} ]]; then
-  if [[ ! ${mem_share} =~ ^[0-9]{1,3}$ ]] || (( 10#${mem_share} < 1 || 10#${mem_share} > 100 )); then
-    problems+=("POSTGRES_HOST_MEMORY_SHARE must be a whole percentage between 1 and 100")
-  fi
-fi
-case "$(value_of POSTGRES_TUNE_DISABLE)" in
-  ''|0|1|true|false) ;;
-  *) problems+=("POSTGRES_TUNE_DISABLE must be 0 or 1") ;;
-esac
-if ! tuning_output="$(postgres_tune --print 2>&1)"; then
-  problems+=("${tuning_output}")
-fi
-shm_bytes="$(bytes_of "$(value_of POSTGRES_SHM_SIZE)")"
-mem_bytes="$(bytes_of "$(value_of POSTGRES_MEMORY_LIMIT)")"
-if [[ -n ${shm_bytes} && -n ${mem_bytes} ]] && (( mem_bytes > 0 && shm_bytes > mem_bytes )); then
-  warnings+=("POSTGRES_SHM_SIZE is larger than POSTGRES_MEMORY_LIMIT; /dev/shm is charged to the container memory limit")
-fi
-if [[ -n ${max_conns} ]]; then
-  pool_conns="$(value_of DB_MAX_OPEN_CONNS)"; pool_conns="${pool_conns:-25}"
-  if [[ ${pool_conns} =~ ^[0-9]+$ ]] && (( 10#${max_conns} < 10#${pool_conns} )); then
-    warnings+=("POSTGRES_MAX_CONNECTIONS (${max_conns}) is below DB_MAX_OPEN_CONNS (${pool_conns}); the backend pool alone could exhaust the server")
-  fi
-fi
-
 # --- optional features ------------------------------------------------------
 
 [[ -n "$(value_of CLOUDFLARED_TUNNEL_TOKEN)" ]] ||

@@ -53,7 +53,7 @@ def _shell_files(*relative_dir):
 OPERATIONAL_SCRIPTS = sorted(
     _shell_files("scripts", "lib")
     + _shell_files("scripts")
-    + [os.path.join("db", "tune.sh"), os.path.join("scripts", "test-stack", "manage.sh")]
+    + [os.path.join("scripts", "test-stack", "manage.sh")]
 )
 
 
@@ -141,7 +141,6 @@ def valid_env_text(**overrides):
         "PGADMIN_DEFAULT_EMAIL": "operator@example.invalid",
         "PGADMIN_DEFAULT_PASSWORD": "d" * 24,
         "POSTGRES_DATA_PATH": "/data/postgres",
-        "POSTGRES_TUNE_DISABLE": "1",
         "DB_ALLOW_ADMIN_RUNTIME": "0",
         "CLOUDFLARED_TUNNEL_TOKEN": "",
     }
@@ -233,12 +232,6 @@ def check_check_env_rejections(_tmp):
         ("invalid identifier", {"POSTGRES_DB": "not-a-db"}, "POSTGRES_DB must be a plain PostgreSQL identifier"),
         ("admin escape hatch", {"DB_ALLOW_ADMIN_RUNTIME": "1"},
          "DB_ALLOW_ADMIN_RUNTIME=1 is for local backend development only"),
-        ("invalid byte size", {"POSTGRES_MEMORY_LIMIT": "lots"}, "POSTGRES_MEMORY_LIMIT must be a byte size"),
-        ("invalid cpu", {"POSTGRES_CPU_LIMIT": "many"}, "POSTGRES_CPU_LIMIT must be a CPU count"),
-        # Known defect (reported): check-env.sh redirects the die() from
-        # parse_nonnegative_integer, so this case is rejected silently. The
-        # check asserts the rejection only until the diagnostic is fixed.
-        ("invalid max connections", {"POSTGRES_MAX_CONNECTIONS": "-3"}, None),
         ("invalid pgadmin email", {"PGADMIN_DEFAULT_EMAIL": "operator"}, "PGADMIN_DEFAULT_EMAIL must be an email address"),
     ]
     for label, overrides, needle in cases:
@@ -346,8 +339,6 @@ printf 'environment=%s project=%s\\n' "$MANIFEST_ENVIRONMENT" "$MANIFEST_PROJECT
         ("non-canonical data path", manifest_with(data_path=data_parent + "/./postgres"), "data_path must be a canonical"),
         ("missing data parent", manifest_with(data_path=os.path.join(_tmp, "absent", "postgres")),
          "parent of data_path must already exist"),
-        ("invalid deployment id", manifest_with(deployment_id="bad id"), "deployment_id must be"),
-        ("invalid database", manifest_with(database="not-a-db"), "database must be a plain PostgreSQL identifier"),
     ]
     for label, text, needle in cases:
         path = write(os.path.join(_tmp, "invalid-%s.json" % re.sub(r"\W+", "-", label)), text, mode=0o600)
@@ -360,65 +351,6 @@ printf 'environment=%s project=%s\\n' "$MANIFEST_ENVIRONMENT" "$MANIFEST_PROJECT
     os.symlink(valid, link)
     completed = bash_snippet(snippet, ROOT, link, expect=1)
     contains(completed.stdout + completed.stderr, "must not be a symlink", "a symlink enrollment must be refused")
-
-
-def check_operational_files_guard(_tmp):
-    repo = os.path.join(_tmp, "guard-repo")
-    os.makedirs(os.path.join(repo, "scripts", "lib"))
-    os.makedirs(os.path.join(repo, "backend"))
-    shutil.copy(os.path.join(ROOT, "scripts", "lib", "common.sh"),
-                os.path.join(repo, "scripts", "lib", "common.sh"))
-    git = ["git", "-C", repo]
-
-    def git_run(*args):
-        completed = run(git + list(args), cwd=repo)
-        truth(completed.returncode == 0, "git %s failed: %s" % (args, completed.stderr))
-
-    git_run("init", "-q", "-b", "main")
-    git_run("config", "user.email", "unit@example.invalid")
-    git_run("config", "user.name", "Unit")
-    write(os.path.join(repo, "scripts", "tool.sh"), "#!/usr/bin/env bash\necho one\n")
-    git_run("add", "-A")
-    git_run("commit", "-q", "-m", "one")
-    base = run(git + ["rev-parse", "HEAD"], cwd=repo).stdout.strip()
-    write(os.path.join(repo, "backend", "app.txt"), "code change\n")
-    git_run("add", "-A")
-    git_run("commit", "-q", "-m", "code only")
-    code_only = run(git + ["rev-parse", "HEAD"], cwd=repo).stdout.strip()
-    write(os.path.join(repo, "scripts", "tool.sh"), "#!/usr/bin/env bash\necho two\n")
-    git_run("add", "-A")
-    git_run("commit", "-q", "-m", "tooling change")
-    tooling = run(git + ["rev-parse", "HEAD"], cwd=repo).stdout.strip()
-
-    snippet = """
-cd "$1" || exit 1
-source scripts/lib/common.sh
-assert_operational_files_unchanged "$2" "$3"
-"""
-    bash_snippet(snippet, repo, base, code_only, expect=0)
-    completed = bash_snippet(snippet, repo, code_only, tooling, expect=1)
-    contains(completed.stdout + completed.stderr, "changes operational tooling",
-             "an update that changes operational tooling must be refused")
-
-
-def check_require_free_resources(_tmp):
-    stub_dir = os.path.join(_tmp, "df-stub")
-    os.makedirs(stub_dir)
-    write(os.path.join(stub_dir, "df"), """#!/usr/bin/env bash
-case "$*" in
-  *-Pm*) printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\\nstub 100 88 12 88%% /\\n' ;;
-  *-Pi*) printf 'Filesystem Inodes IUsed IFree IUse%% Mounted on\\nstub 100 95 5 95%% /\\n' ;;
-  *) exec /usr/bin/df "$@" ;;
-esac
-""", mode=0o755)
-    target = os.path.join(_tmp, "resource-target")
-    os.makedirs(target)
-    low_env = clean_env({"PATH": stub_dir + os.pathsep + os.environ.get("PATH", "")})
-    snippet = 'source "$1/scripts/lib/common.sh"; require_free_resources "fixture=$2"'
-    low = bash_snippet(snippet, ROOT, target, env=low_env, expect=1)
-    contains(low.stdout + low.stderr, "MiB free; at least", "require_free_resources should refuse low disk")
-    high = bash_snippet(snippet, ROOT, target, env=clean_env(), expect=0)
-    truth(high.returncode == 0, "require_free_resources should accept a normal filesystem")
 
 
 def check_list_and_prune_backups(_tmp):
@@ -484,26 +416,6 @@ if backup_manifest_field "$2/absent" sha256 >/dev/null 2>&1; then echo unexpecte
     contains(completed.stdout, "version=1\n", "backup_manifest_field should read a numeric version")
     contains(completed.stdout, "sha=" + "a" * 64, "backup_manifest_field should read the checksum")
     contains(completed.stdout, "recovery=2026-01-01T00:00:00Z", "backup_manifest_field should read the recovery point")
-
-
-def check_lock_does_not_trust_environment(_tmp):
-    lock_path = os.path.join(_tmp, "deployment.lock")
-    handle = open(lock_path, "w+")
-    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    try:
-        snippet = """
-source "$1/scripts/lib/common.sh"
-LOCK_FILE="$2"
-exec 9>/dev/null
-export MW_LOCKED=1 MW_LOCK_FD=9
-acquire_lock bypass-probe
-"""
-        completed = bash_snippet(snippet, ROOT, lock_path, expect=1)
-        contains(completed.stdout + completed.stderr, "another operation is already running",
-                 "a forged MW_LOCKED/MW_LOCK_FD must not bypass a held deployment lock")
-    finally:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        handle.close()
 
 
 def check_protected_record_permissions(_tmp):
@@ -587,41 +499,6 @@ def check_pgadmin_renderer_escapes_credentials(_tmp):
                     raise CheckFailure("renderer should reject %s=%r" % (key, bad))
 
 
-def check_tuning_and_shm_policy(_tmp):
-    tune = os.path.join(ROOT, "db", "tune.sh")
-    env = clean_env({"POSTGRES_TUNE_MODE": "pgtune", "POSTGRES_MEMORY_LIMIT": "2g", "POSTGRES_CPU_LIMIT": "2"})
-    completed = run(["/bin/sh", tune, "--print"], env=env)
-    truth(completed.returncode == 0, "tuner --print failed: %s" % completed.stderr)
-    output = completed.stdout
-    for expected in ("max_connections=200", "shared_buffers=512MB", "effective_cache_size=1536MB"):
-        contains(output, expected, "tuner output should include %s" % expected)
-    for values, expected in (
-        ({}, "256m"),
-        ({"POSTGRES_MEMORY_LIMIT": "512m"}, "64m"),
-        ({"POSTGRES_MEMORY_LIMIT": "64g"}, "2048m"),
-        ({"POSTGRES_SHM_SIZE": "1gb"}, "1gb"),
-        ({"POSTGRES_TUNE_MODE": "off"}, "2gb"),
-    ):
-        completed = run(["/bin/sh", tune, "--shm"], env=clean_env(
-            {"POSTGRES_TUNE_MODE": "pgtune", "POSTGRES_MEMORY_LIMIT": "2g", "POSTGRES_CPU_LIMIT": "2"} | values))
-        truth(completed.returncode == 0, "tuner --shm failed for %r: %s" % (values, completed.stderr))
-        truth(completed.stdout.strip() == expected,
-              "tuner --shm for %r = %r, want %r" % (values, completed.stdout.strip(), expected))
-
-
-
-def check_docker_endpoint_refusal(_tmp):
-    snippet = 'source "$1/scripts/lib/common.sh"; require_local_docker'
-    completed = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "tcp://192.0.2.10:2375"}), expect=1)
-    contains(completed.stdout + completed.stderr, "remote Docker endpoint",
-             "a remote DOCKER_HOST must be refused")
-    local = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "unix:///var/run/docker.sock"}), expect=0)
-    truth(local.returncode == 0, "the local Unix Docker socket must remain supported")
-    loopback = bash_snippet(snippet, ROOT, env=clean_env({"DOCKER_HOST": "tcp://127.0.0.1:2375"}), expect=0)
-    truth(loopback.returncode == 0, "a loopback Docker endpoint must remain supported")
-
-
-
 def check_migration_cli_capability_guard(_tmp):
     snippet = """
 source "$1/scripts/lib/common.sh"
@@ -655,16 +532,11 @@ CHECKS = [
     ("psql_literal", check_psql_literal),
     ("time_helpers", check_time_helpers),
     ("manifest_validation", check_manifest_validation),
-    ("operational_files_guard", check_operational_files_guard),
-    ("require_free_resources", check_require_free_resources),
     ("backup_listing_and_pruning", check_list_and_prune_backups),
     ("backup_manifest_field", check_backup_manifest_field),
-    ("lock_environment_bypass", check_lock_does_not_trust_environment),
     ("protected_record_permissions", check_protected_record_permissions),
     ("make_literal_arguments", check_make_preserves_literal_arguments),
     ("pgadmin_credential_escaping", check_pgadmin_renderer_escapes_credentials),
-    ("tuning_and_shm_policy", check_tuning_and_shm_policy),
-    ("docker_endpoint_refusal", check_docker_endpoint_refusal),
     ("migration_cli_capability_guard", check_migration_cli_capability_guard),
 ]
 

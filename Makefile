@@ -27,7 +27,7 @@ _REF := $(if $(value REF),--ref $(call shell_quote,$(value REF)),)
 _TO := $(if $(value TO),--to $(call shell_quote,$(value TO)),)
 _TIMEOUT := $(if $(value TIMEOUT),--timeout $(call shell_quote,$(value TIMEOUT)),)
 
-.PHONY: help check tune deploy update rollback backup restore recover status
+.PHONY: help check deploy update rollback backup restore recover status
 
 help:
 	@printf '%s\n' \
@@ -38,13 +38,12 @@ help:
 	  'Targets:' \
 	  '  help                     show this help (the default target)' \
 	  '  check                    validate .env and report every problem at once' \
-	  '  tune                     preview PostgreSQL settings and shared-memory capacity' \
 	  '  deploy                   build and start a new stack, then verify it' \
 	  '  update                   back up, migrate, rebuild and verify a running stack' \
 	  '  rollback                 return to a previous revision when the schema is compatible' \
 	  '  backup                   write and verify a PostgreSQL backup' \
 	  '  restore                  restore into a separate database and switch to it' \
-	  '  recover                  reconcile an interrupted operation' \
+	  '  recover                  inspect an interrupted operation and print manual steps' \
 	  '  status                   health, schema, release and backup state' \
 	  '' \
 	  'Variables:' \
@@ -60,9 +59,6 @@ help:
 
 check:
 	@$(SCRIPTS)/check-env.sh
-
-tune:
-	@$(SCRIPTS)/tune.sh
 
 deploy:
 	@$(SCRIPTS)/deploy.sh $(_DRY) $(_YES) $(_TIMEOUT)

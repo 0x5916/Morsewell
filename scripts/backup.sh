@@ -18,7 +18,6 @@ COMMON_OPTS=('--dry-run')
 KEEP="${BACKUP_RETENTION:-14}"
 PRINT_PATH=0
 PINNED="${BACKUP_PINNED:-0}"
-ENCRYPT_TO=''
 
 usage() {
   print_help \
@@ -26,8 +25,7 @@ usage() {
     "scripts/backup.sh [options]" \
     "--keep N              keep the newest N rotating backups; 0 disables pruning (default ${KEEP})" \
     "--pinned              write a pinned backup that retention never removes" \
-    "--print-path          print only the new archive path on stdout" \
-    "--encrypt-to RECIPIENT  also write an age-encrypted copy for off-host storage"
+    "--print-path          print only the new archive path on stdout"
 }
 
 while (( $# )); do
@@ -38,10 +36,6 @@ while (( $# )); do
       KEEP="$1" ;;
     --pinned) PINNED=1 ;;
     --print-path) PRINT_PATH=1 ;;
-    --encrypt-to)
-      shift
-      [[ $# && -n $1 ]] || die "--encrypt-to needs an age recipient"
-      ENCRYPT_TO="$1" ;;
     --dry-run) DRY_RUN=1 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
@@ -59,8 +53,6 @@ require_db_running
 
 if (( PRINT_PATH )); then LOG_STREAM=2; fi
 ensure_backup_dir
-[[ -z ${ENCRYPT_TO} ]] || require_cmd age
-
 target_dir="${BACKUP_DIR}"
 (( PINNED == 0 )) || target_dir="${PINNED_DIR}"
 stamp="$(now_utc)"
@@ -72,21 +64,13 @@ if [[ -e ${archive} || -e ${archive%.sql.gz}.json ]]; then
   archive="${target_dir}/morsewell_${stamp}.sql.gz"
 fi
 manifest="${archive%.sql.gz}.json"
-APPROX_BYTES=''
 
 if [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "would dump database ${DEPLOYMENT_DATABASE} (deployment ${DEPLOYMENT_ID}), verify gzip/SQL completeness and checksum, then atomically publish ${archive} and ${manifest}"
+  dry_pipe "would dump database ${COMPOSE_DB_NAME}, verify gzip/SQL completeness and checksum, then publish ${archive} and ${manifest}"
   (( PINNED == 0 )) && prune_backups "${KEEP}"
   (( PRINT_PATH )) && printf '%s\n' "${archive}"
   exit 0
 fi
-
-# The dump is staged and published in the target directory, so it needs room
-# for the database-sized archive on top of the normal working reserve.
-db_size_mb="$(database_size_mb 2>/dev/null || true)"
-[[ ${db_size_mb} =~ ^[0-9]+$ ]] || db_size_mb="${MIN_FREE_MB}"
-required_mb=$(( db_size_mb > MIN_FREE_MB ? db_size_mb : MIN_FREE_MB ))
-require_free_space_mb "backup directory" "${target_dir}" "${required_mb}"
 
 umask 077
 work_dir="$(mktemp -d "${target_dir}/.backup.XXXXXX")" || die "cannot create a staging directory in ${target_dir}"
@@ -129,32 +113,20 @@ revision="$(git_in_root rev-parse HEAD 2>/dev/null || echo unknown)"
 # pg_dump opens its consistent snapshot when the dump transaction starts, so the
 # start time is the recovery point; the end time only bounds how long it took.
 cat > "${work_dir}/manifest.json" <<EOF
-{"version":1,"archive":"$(basename -- "${archive}")","format":"pg_dump-plain-gzip","deployment_id":"${DEPLOYMENT_ID}","environment":"${DEPLOYMENT_ENV}","project":"${PROJECT}","database":"${DEPLOYMENT_DATABASE}","recovery_point":"${recovery_start}","dump_started":"${recovery_start}","dump_completed":"${recovery_end}","recorded_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","revision":"${revision}","postgres_version":"${pg_version}","size_bytes":${size},"sha256":"${checksum}"}
+{"version":1,"archive":"$(basename -- "${archive}")","format":"pg_dump-plain-gzip","database":"${COMPOSE_DB_NAME}","recovery_point":"${recovery_start}","dump_started":"${recovery_start}","dump_completed":"${recovery_end}","recorded_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","revision":"${revision}","postgres_version":"${pg_version}","size_bytes":${size},"sha256":"${checksum}"}
 EOF
 chmod 600 "${work_dir}/data.sql.gz" "${work_dir}/manifest.json"
 
 # Publish the archive first, the manifest last: restore only accepts a pair, so
 # an interrupted publish leaves an ignored orphan rather than an incomplete backup.
 mv -f -- "${work_dir}/data.sql.gz" "${archive}" || die "cannot publish ${archive}"
-_sync_path "${archive}"
 # Verify the published bytes, not just the staging copy. The manifest is written
 # only after this succeeds, so a complete pair really was verified.
 published_checksum="$(sha256sum -- "${archive}" | cut -d' ' -f1)"
 [[ ${published_checksum} == "${checksum}" ]] || die "the published archive checksum changed; no manifest was written"
 verify_backup_archive "${archive}" || die "the published archive failed verification; no manifest was written"
 mv -f -- "${work_dir}/manifest.json" "${manifest}" || die "cannot publish ${manifest}"
-_sync_path "${manifest}"
 ok "backup published: ${archive} ($(human_size "${archive}"), recovery point ${recovery_start})"
-
-if [[ -n ${ENCRYPT_TO} ]]; then
-  offsite_dir="${BACKUP_DIR}/offsite"
-  mkdir -p -- "${offsite_dir}"
-  chmod 700 -- "${offsite_dir}"
-  age -r "${ENCRYPT_TO}" -o "${offsite_dir}/$(basename -- "${archive}").age" "${archive}" ||
-    die "age encryption failed; the local backup remains valid"
-  sha256sum -- "${offsite_dir}/$(basename -- "${archive}").age" > "${offsite_dir}/$(basename -- "${archive}").age.sha256"
-  ok "encrypted copy: ${offsite_dir}/$(basename -- "${archive}").age (copy it off host, then delete it here)"
-fi
 
 rm -rf -- "${work_dir}"
 trap - EXIT

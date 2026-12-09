@@ -57,56 +57,17 @@ ensure_backup_dir
 if [[ ${DRY_RUN} == 0 ]]; then
   mkdir -p -- "$(dirname -- "${DATA_PATH}")" || die "cannot create the database data parent directory"
 fi
-require_free_resources "deployment root=${ROOT_DIR}" "database data=$(dirname -- "${DATA_PATH}")" "backups=${BACKUP_DIR}"
-
-cleanup_deploy() {
-  local status=$?
-  trap - EXIT
-  case "$(operation_field phase 2>/dev/null || true)" in
-    preparing)
-      operation_set_phase aborted
-      warn "deployment aborted before the application services were started"
-      warn "re-run scripts/deploy.sh to resume; to start over deliberately remove the database container and ${DATA_PATH} (it holds no user data yet)"
-      ;;
-    complete) ;;
-    *) warn "deployment did not complete; run scripts/recover.sh" ;;
-  esac
-  release_lock
-  exit "${status}"
-}
-trap cleanup_deploy EXIT INT TERM
-
-assert_published_ports_available
 
 if [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "would verify project ${PROJECT} and ${DATA_PATH} are empty, build images, provision roles, migrate, start services and verify readiness for deployment ${DEPLOYMENT_ID}"
+  dry_pipe "would verify project ${PROJECT} and ${DATA_PATH}, build images, provision roles, migrate, start services and verify readiness"
   exit 0
 fi
 
-# A first deployment must not adopt an existing database or stack implicitly.
-# The only exception is resuming a previously aborted first deployment, which
-# by definition never started an application service against this database.
+# A first deployment must not adopt an existing stack or data directory.
 existing="$(compose ps -aq 2>/dev/null || true)"
-resume_deploy=0
-if [[ -n ${existing} ]]; then
-  if [[ "$(operation_field operation 2>/dev/null || true)" == deploy && \
-        "$(operation_field phase 2>/dev/null || true)" == aborted ]]; then
-    only_database=1
-    while IFS= read -r container; do
-      [[ -n ${container} ]] || continue
-      service="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "${container}" 2>/dev/null || true)"
-      [[ ${service} == db ]] || { only_database=0; break; }
-    done <<< "${existing}"
-    if (( only_database )); then
-      resume_deploy=1
-      info "resuming the previously aborted first deployment (database container only)"
-    fi
-  fi
-  (( resume_deploy )) ||
-    die "the enrolled Compose project already has containers; use scripts/update.sh to change a running deployment"
-fi
-if (( ! resume_deploy )) && [[ -d ${DATA_PATH} ]] && \
-   [[ -n "$(find "${DATA_PATH}" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
+[[ -z ${existing} ]] ||
+  die "the enrolled Compose project already has containers; use scripts/update.sh to change a running deployment"
+if [[ -d ${DATA_PATH} ]] && [[ -n "$(find "${DATA_PATH}" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
   die "${DATA_PATH} is not empty; this is not a first-time deployment (use scripts/update.sh or scripts/migrate.sh adopt)"
 fi
 
@@ -124,6 +85,7 @@ compose pull --ignore-buildable --policy missing >/dev/null 2>&1 || warn "could 
 mkdir -p -- "${DATA_PATH}" || die "cannot create the database data directory ${DATA_PATH}"
 compose up -d db || die "the database service did not start; inspect: docker compose logs db"
 wait_service_healthy db "${TIMEOUT}" || die "the database did not become healthy; nothing else was started"
+validate_running_target || die "the database container does not match the enrolled storage; no application service was started"
 
 "${SCRIPTS_DIR}/migrate.sh" roles || die "database role provisioning failed; no application service was started"
 "${SCRIPTS_DIR}/migrate.sh" up || die "database migration failed; no application service was started"

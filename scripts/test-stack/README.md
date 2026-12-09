@@ -7,7 +7,7 @@ This directory runs the real Morsewell application locally for manual acceptance
 | Frontend   | Root production image, including the service worker, plus an acceptance nginx proxy | `http://127.0.0.1:13000/en`        |
 | Backend    | Root Go API image, release mode, no profiling routes                                | `http://127.0.0.1:18080/v1`        |
 | Health     | Backend and same-origin nginx proxy                                                | `http://127.0.0.1:18080/v1/health` |
-| PostgreSQL | Root `db` service and tuner, data under `scripts/test-stack/runtime/postgres`       | `127.0.0.1:15432`                  |
+| PostgreSQL | Root `db` service, data under `scripts/test-stack/runtime/postgres`       | `127.0.0.1:15432`                  |
 
 The stack is the root [Compose file](../../docker-compose.yaml) plus [compose.override.yaml](compose.override.yaml): application services, images and healthchecks have one definition, and this stack only changes loopback ports, credentials and the services it omits (pgAdmin and the tunnel). The frontend uses `PUBLIC_API_BASE=/v1`, so browser requests stay same-origin and nginx proxies them to the backend. This makes the production service-worker/offline behavior meaningful.
 

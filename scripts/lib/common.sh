@@ -5,8 +5,7 @@
 #   source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 #
 # This file owns the generic shell layer (paths, logging, flags, prerequisites,
-# Compose access, port/space checks, .env parsing, container waits and git
-# helpers). Domain helpers live beside it and are sourced at the end so every
+# Compose access, .env parsing, container waits and git helpers). Domain helpers live beside it and are sourced at the end so every
 # command still has a single entry point:
 #   deployment.sh  enrollment and fail-closed target validation
 #   records.sh     operation lock and durable operation/release records
@@ -37,18 +36,6 @@ fi
 COMMON_SH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SCRIPTS_DIR="$(cd -- "${COMMON_SH_DIR}/.." && pwd -P)"
 ROOT_DIR="$(cd -- "${SCRIPTS_DIR}/.." && pwd -P)"
-
-# Compose reads these from the process environment and they would silently change
-# the effective stack; the checkout's files are the only supported inputs. Keep
-# the names so managed commands can refuse them explicitly instead of quietly
-# ignoring an operator's environment.
-COMPOSE_ENV_OVERRIDES=()
-for _compose_env_name in COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES; do
-  if [[ -n ${!_compose_env_name:-} ]]; then
-    COMPOSE_ENV_OVERRIDES+=("${_compose_env_name}=${!_compose_env_name}")
-  fi
-done
-unset _compose_env_name COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 ENV_FILE="${ENV_FILE:-${ROOT_DIR}/.env}"
 [[ ${ENV_FILE} == /* ]] || ENV_FILE="${PWD}/${ENV_FILE}"
@@ -183,42 +170,8 @@ require_linux() {
 
 require_docker() {
   require_cmd docker
-  # Refuse an obviously remote target before touching the daemon, so the
-  # diagnostic names the endpoint rather than a connection failure.
-  require_local_docker
   docker info >/dev/null 2>&1 || die "cannot talk to the Docker daemon (is it running, and is this user allowed to use it?)"
   docker compose version >/dev/null 2>&1 || die "the Docker Compose v2 plugin is required ('docker compose version' failed)"
-}
-
-# The scripts act on the daemon selected by the docker CLI. Refuse a remote
-# endpoint or context so a missing local socket cannot silently redirect an
-# operation to another host; local Unix sockets and loopback TCP endpoints used
-# by Docker Desktop/Colima remain supported.
-require_local_docker() {
-  local endpoint='' source
-  if [[ -n ${DOCKER_HOST:-} ]]; then
-    _assert_local_docker_endpoint "DOCKER_HOST" "${DOCKER_HOST}"
-  fi
-  if endpoint="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)"; then
-    if [[ -n ${endpoint} ]]; then
-      _assert_local_docker_endpoint "the selected Docker context" "${endpoint}"
-    fi
-  elif [[ -n ${DOCKER_CONTEXT:-} ]]; then
-    die "DOCKER_CONTEXT=${DOCKER_CONTEXT} could not be inspected; refusing to guess which Docker daemon this command targets"
-  fi
-  for source in DOCKER_TLS_VERIFY DOCKER_CERT_PATH; do
-    [[ -z ${!source:-} ]] || die "${source} is set; remote Docker TLS settings are not supported for deployment operations"
-  done
-}
-
-_assert_local_docker_endpoint() {
-  local label="$1" endpoint="$2"
-  case ${endpoint} in
-    unix://*|npipe://*|fd://*) return 0 ;;
-    tcp://127.0.0.1:*|tcp://localhost:*|tcp://\[::1\]:*) return 0 ;;
-    tcp://*|ssh://*) die "${label} points at a remote Docker endpoint (${endpoint}); deployment operations must target the local daemon" ;;
-    *) die "${label} uses an unsupported Docker endpoint (${endpoint}); deployment operations must target the local daemon" ;;
-  esac
 }
 
 require_compose_file() {
@@ -239,24 +192,8 @@ require_git_checkout() {
 
 # --- compose ----------------------------------------------------------------
 
-# The PostgreSQL tuner derives the /dev/shm capacity Docker must reserve before
-# the database container is created. An explicit POSTGRES_SHM_SIZE wins; scripts
-# pass the resolved value to Compose so direct `docker compose` is not required.
-compose_shm() {
-  local tuning_help='' shm
-  if [[ -f ${ROOT_DIR}/db/tune.sh ]]; then
-    tuning_help="$(/bin/sh "${ROOT_DIR}/db/tune.sh" --help)" || return 1
-  fi
-  case ${tuning_help} in
-    *--shm*) postgres_tune --shm ;;
-    *) shm="$(env_get POSTGRES_SHM_SIZE || true)"; printf '%s' "${shm:-2gb}" ;;
-  esac
-}
-
 _compose_exec() {
-  local shm=''
-  shm="$(compose_shm 2>/dev/null)" || shm=''
-  ( cd -- "${ROOT_DIR}" && POSTGRES_SHM_SIZE="${shm}" docker compose \
+  ( cd -- "${ROOT_DIR}" && docker compose \
       --project-name "${PROJECT}" \
       --project-directory "${ROOT_DIR}" \
       --env-file "${ENV_FILE}" \
@@ -271,71 +208,13 @@ compose() {
   _compose_exec "$@"
 }
 
-# Rendered, effective Compose configuration. Validation must inspect what
-# Compose will actually run (including overrides and interpolation), not just
-# .env, and must do so even during a dry run.
-compose_config_output() { _compose_exec config "$@"; }
+compose_config_validate() { _compose_exec config --quiet >/dev/null; }
 
-compose_config_validate() { compose_config_output --quiet >/dev/null 2>&1; }
-
-# Published host endpoints from the effective configuration, one per line:
-#   service|host_ip|published|target
-# Docker Compose normalizes short port syntax to a long mapping; the field order
-# and indentation differ between Compose versions, so this scans field lines
-# rather than relying on a fixed layout. Entries without a numeric published and
-# target port (for example a bare container port) are ignored.
-compose_published_ports() {
-  compose_config_output | awk '
-    function emit() {
-      if (published ~ /^[0-9]+$/ && target ~ /^[0-9]+$/) {
-        printf "%s|%s|%s|%s\n", service, host_ip, published, target
-      }
-      host_ip = ""; published = ""; target = ""; in_entry = 0
-    }
-    /^services:[[:space:]]*$/ { in_services = 1; next }
-    in_services && /^[^[:space:]]/ { emit(); in_services = 0 }
-    !in_services { next }
-    /^  [^[:space:]]+:[[:space:]]*$/ {
-      emit()
-      line = $0; sub(/^  /, "", line); sub(/:.*/, "", line); gsub(/["\047]/, "", line)
-      service = line; next
-    }
-    /^[[:space:]]+- / {
-      emit(); in_entry = 1
-      rest = $0; sub(/^[[:space:]]+- /, "", rest)
-      if (rest ~ /^mode:/) next
-      if (match(rest, /^(host_ip|target|published|protocol):/)) {
-        key = substr(rest, 1, RLENGTH - 1); value = substr(rest, RLENGTH + 1)
-        sub(/^[[:space:]]+/, "", value); gsub(/["\047]/, "", value)
-        if (key == "host_ip") host_ip = value
-        else if (key == "target") target = value
-        else if (key == "published") published = value
-      }
-      next
-    }
-    in_entry && /^[[:space:]]+[a-z_]+:/ {
-      line = $0; sub(/^[[:space:]]+/, "", line)
-      key = line; sub(/:.*/, "", key)
-      value = line; sub(/^[^:]*:[[:space:]]*/, "", value); gsub(/["\047]/, "", value)
-      if (key == "host_ip") host_ip = value
-      else if (key == "target") target = value
-      else if (key == "published") published = value
-      next
-    }
-    END { emit() }
-  '
-}
-
-# Effective published endpoint ("host:port") for a service target port. Uses
-# the running container mapping when available (authoritative for the effective
-# configuration) and falls back to the rendered configuration.
+# Published host endpoint ("host:port") for a running service. Docker Compose
+# owns the mapping; do not reimplement its configuration parser.
 compose_published_endpoint() {
   local service="$1" target="$2" endpoint
   endpoint="$(compose port "${service}" "${target}" 2>/dev/null | sed -n '1p')" || true
-  if [[ -z ${endpoint} ]]; then
-    endpoint="$(compose_published_ports | awk -F'|' -v service="${service}" -v target="${target}" \
-      '$1 == service && $4 == target { print $2 ":" $3; exit }')" || true
-  fi
   [[ -n ${endpoint} ]] || return 1
   printf '%s' "${endpoint}"
 }
@@ -350,83 +229,6 @@ compose_probe_url() {
   [[ ${host} == *:* && ${host} != \[* ]] && host="[${host}]"
   [[ ${port} =~ ^[0-9]+$ ]] || return 1
   printf 'http://%s:%s%s' "${host}" "${port}" "${path}"
-}
-
-# Refuse before replacing services when the effective configuration publishes a
-# duplicate host port or one already held by another Docker container.
-assert_published_ports_available() {
-  local published service host_ip port target seen='' id ports cname conflict=0
-  published="$(compose_published_ports)" || die "cannot read effective published ports"
-  while IFS='|' read -r service host_ip port target; do
-    [[ -n ${service} ]] || continue
-    if [[ ${seen} == *"|${host_ip}|${port}|"* ]]; then
-      die "the effective Compose configuration publishes ${host_ip:-all interfaces}:${port} more than once; no services were started"
-    fi
-    seen+="${host_ip}|${port}|${service}|"
-  done <<< "${published}"
-
-  local id project_label
-  [[ -n "$(docker ps -q --no-trunc 2>/dev/null)" ]] || return 0
-  while IFS= read -r id; do
-    [[ -n ${id} ]] || continue
-    # Compare the Compose project label rather than container IDs: Docker CLI
-    # versions disagree about short versus full IDs in `ps -q`.
-    project_label="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "${id}" 2>/dev/null || true)"
-    [[ -n ${project_label} && ${project_label} == "${PROJECT}" ]] && continue
-    cname="$(docker inspect -f '{{.Name}}' "${id}" 2>/dev/null || true)"
-    ports="$(docker inspect -f '{{range $p, $c := .NetworkSettings.Ports}}{{range $c}}{{.HostIp}}:{{.HostPort}}->{{$p}} {{end}}{{end}}' "${id}" 2>/dev/null || true)"
-    [[ -n ${ports} ]] || continue
-    while IFS='|' read -r service host_ip port target; do
-      [[ -n ${service} && -n ${port} ]] || continue
-      if [[ " ${ports} " == *"${host_ip}:${port}->${target}/tcp "* || \
-            " ${ports} " == *":${port}->${target}/tcp "* || \
-            ( ${host_ip} == 0.0.0.0 && " ${ports} " == *"0.0.0.0:${port}->${target}/tcp "* ) ]]; then
-        conflict=1
-        warn "published host port ${port} (${host_ip:-all interfaces}) required by service ${service} is already used by Docker container ${cname#/}; stop it or change the deployment override"
-      fi
-    done <<< "${published}"
-  done <<< "$(docker ps -q --no-trunc 2>/dev/null)"
-  (( conflict == 0 )) || die "published-port conflict detected; no services were started"
-  log "published host ports are available for this Compose configuration"
-}
-
-# --- resources --------------------------------------------------------------
-
-# Refuse when a filesystem is too full for the operation it will receive.
-# Sizes are whole MiB; inode checks catch tmpfs/small-volume exhaustion.
-MIN_FREE_MB="${MIN_FREE_MB:-1024}"
-MIN_FREE_INODES="${MIN_FREE_INODES:-1000}"
-
-_resource_parent() {
-  local path="$1"
-  while [[ ! -d ${path} && ${path} != / ]]; do path="$(dirname -- "${path}")"; done
-  [[ -d ${path} ]] || return 1
-  printf '%s' "${path}"
-}
-
-# require_free_space_mb <label> <path> <required MiB> [required inodes]
-require_free_space_mb() {
-  local label="$1" path="$2" required_mb="$3" required_inodes="${4:-${MIN_FREE_INODES}}" avail inodes probe
-  [[ ${required_mb} =~ ^[0-9]+$ ]] || die "internal error: invalid required space for ${label}"
-  path="$(_resource_parent "${path}")" ||
-    die "${label} path does not exist and has no existing parent: ${path}"
-  avail="$(df -Pm -- "${path}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
-  [[ ${avail} =~ ^[0-9]+$ ]] || die "cannot read free space for ${label} (${path})"
-  (( avail >= required_mb )) ||
-    die "${label} (${path}) has ${avail} MiB free; at least ${required_mb} MiB is required"
-  inodes="$(df -Pi -- "${path}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
-  [[ ${inodes} =~ ^[0-9]+$ ]] || inodes=999999
-  (( inodes >= required_inodes )) ||
-    die "${label} (${path}) has ${inodes} free inodes; at least ${required_inodes} is required"
-}
-
-require_free_resources() {
-  local label path
-  for spec in "$@"; do
-    label="${spec%%=*}"
-    path="${spec#*=}"
-    require_free_space_mb "${label}" "${path}" "${MIN_FREE_MB}" "${MIN_FREE_INODES}"
-  done
 }
 
 # --- .env access ------------------------------------------------------------
@@ -470,7 +272,7 @@ env_get() {
   mode="${value%%$'\n'*}"; value="${value#*$'\n'}"
   if [[ ${mode} == expand && ${value} == *'$'* ]]; then
     if [[ ${2:-} == literal ]]; then
-      warn "${key} tuning input must be literal; environment interpolation is not supported"
+      warn "${key} must be literal; environment interpolation is not supported"
       return 2
     fi
     # Compose already understands interpolation; ask it rather than evaluate
@@ -504,25 +306,6 @@ env_set() {
   mv -f -- "${tmp}" "${ENV_FILE}"
 }
 
-# Export only tuning inputs, parsed as data, and run the local PostgreSQL
-# tuner. Preview, validation and Compose all use this same path.
-postgres_tune() (
-  local key value status
-  for key in POSTGRES_TUNE_MODE POSTGRES_MEMORY_LIMIT POSTGRES_CPU_LIMIT \
-    POSTGRES_MAX_CONNECTIONS POSTGRES_HOST_MEMORY_SHARE POSTGRES_TUNE_DISABLE \
-    POSTGRES_TUNE_EXTRA POSTGRES_SHM_SIZE POSTGRES_TUNE_PROFILE \
-    POSTGRES_TUNE_STORAGE POSTGRES_TUNE_DB_SIZE; do
-    if value="$(env_get "$key" literal)"; then
-      export "$key=$value"
-    else
-      status=$?
-      [[ ${status} == 1 ]] || return "${status}"
-      unset "$key"
-    fi
-  done
-  /bin/sh "${ROOT_DIR}/db/tune.sh" "$@"
-)
-
 # --- container / service waits ---------------------------------------------
 
 container_state() {
@@ -535,7 +318,7 @@ container_state() {
 }
 
 wait_service_healthy() {
-  local service="$1" timeout start now cid state health restarts initial_restarts='' observed_cid=''
+  local service="$1" timeout start now cid state health
   timeout="$(parse_nonnegative_integer "${2:-180}" timeout)" || return 1
   if [[ ${DRY_RUN} == 1 ]]; then
     printf '%s[dry-run]%s wait for service %s to become healthy\n' "${C_DIM}" "${C_RESET}" "${service}" >&"${LOG_STREAM}"
@@ -555,13 +338,6 @@ wait_service_healthy() {
           esac ;;
         exited|dead) warn "${service} has exited; see: docker compose logs ${service}"; return 1 ;;
       esac
-      restarts="$(docker inspect -f '{{.RestartCount}}' "${cid}" 2>/dev/null || true)"
-      if [[ ${restarts} =~ ^[0-9]+$ ]]; then
-        if [[ ${cid} != "${observed_cid}" ]]; then observed_cid="${cid}"; initial_restarts="${restarts}"
-        elif (( restarts - initial_restarts >= 2 )); then
-          warn "${service} is crash-looping (two restarts during this check); see: docker compose logs ${service}"; return 1
-        fi
-      fi
     fi
     now="$(date +%s)"
     if (( now - start >= timeout )); then
@@ -627,14 +403,6 @@ require_clean_checkout() {
   [[ -z ${changes} ]] || die "the tracked working tree is not clean; commit or stash changes first"
 }
 
-# Refuse an update that would change the operational tooling mid-operation.
-assert_operational_files_unchanged() {
-  local from="$1" to="$2"
-  git_in_root diff --quiet --no-ext-diff "${from}" "${to}" -- scripts db/roles.sql db/tune.sh db/pgtune.sh \
-    db/README.md Makefile docker-compose.yaml example.env ||
-    die "the target revision changes operational tooling; perform a reviewed code-only checkout first (see DEPLOYMENT.md)"
-}
-
 # --- export helpers ---------------------------------------------------------
 
 # Print a value as a psql string literal (single-quoted) without executing it.
@@ -675,18 +443,7 @@ backend_migrate() {
 MIGRATION_CLI_LABEL='org.morsewell.schema-cli'
 MIGRATION_CLI_VALUE='explicit-migrations-v1'
 
-backend_service_image() {
-  local image
-  image="$(compose_config_output 2>/dev/null | awk '
-    $0 == "  backend:" { in_backend = 1; next }
-    in_backend && /^  [^[:space:]]+:[[:space:]]*$/ { exit }
-    in_backend && /^    image:[[:space:]]*/ { sub(/^    image:[[:space:]]*/, ""); gsub(/["\047]/, ""); print; exit }
-  ')" || true
-  if [[ -z ${image} ]]; then
-    image="${PROJECT:-morsewell}-backend"
-  fi
-  printf '%s' "${image}"
-}
+backend_service_image() { printf '%s-backend' "${PROJECT:-morsewell}"; }
 
 require_migration_cli() {
   local image label
@@ -725,27 +482,6 @@ schema_status() {
 
 migrate_up() { backend_migrate migrate up; }
 
-# Highest applied migration version, read directly from PostgreSQL without
-# executing an application image. Used by recovery to reason about an
-# interrupted migration even when the current checkout has no matching image.
-db_schema_version() {
-  local version
-  version="$(_compose_exec exec -T db sh -c \
-    "psql -tA -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT CASE WHEN to_regclass('public.schema_migrations') IS NULL THEN 0 ELSE COALESCE((SELECT max(version) FROM schema_migrations), 0) END\"" 2>/dev/null |
-    tr -d '[:space:]')" || return 1
-  [[ ${version} =~ ^[0-9]+$ ]] || return 1
-  printf '%s' "${version}"
-}
-
-database_size_mb() {
-  local size
-  size="$(_compose_exec exec -T db sh -c \
-    "psql -tA -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT pg_database_size(current_database())\"" 2>/dev/null |
-    tr -d '[:space:]')" || return 1
-  [[ ${size} =~ ^[0-9]+$ ]] || return 1
-  printf '%s' "$(( (size + 1048575) / 1048576 ))"
-}
-
 # --- operation lifecycle ----------------------------------------------------
 
 # Lock, prove the target, and refuse to run over an interrupted operation.
@@ -762,9 +498,6 @@ lock_deployment() {
 begin_operation() {
   local operation="$1"
   require_linux
-  if (( ${#COMPOSE_ENV_OVERRIDES[@]} )); then
-    die "unexpected Compose environment override(s): ${COMPOSE_ENV_OVERRIDES[*]}; use MORSEWELL_COMPOSE_FILES and the enrollment instead"
-  fi
   require_docker
   require_compose_file
   lock_deployment "${operation}"
@@ -777,14 +510,12 @@ begin_operation() {
 }
 
 # Bring the already-built release up, prove readiness and schema compatibility,
-# then record it. Returns non-zero after setting phase=failed; callers add the
-# operation-specific recovery guidance. Deploy, update, rollback and recovery all
-# use this path so they cannot drift in what "verified" means.
+# then record it. Deploy, update, rollback and restore use this path so they
+# cannot drift in what "verified" means. A failure is reported and recorded; the
+# caller decides what manual recovery guidance to print.
 activate_release() {
-  local revision="$1" timeout="${2:-240}" hint="$3" phase_mode="${4:-manage}"
-  # Recovery calls this with phase_mode=preserve: it resumes a recorded cutover,
-  # so a failed readiness check must leave the recorded phase retryable.
-  [[ ${phase_mode} == preserve ]] || operation_set_phase replacing
+  local revision="$1" timeout="${2:-240}" hint="$3"
+  operation_set_phase replacing
   local failure_phase=''
   if ! compose up -d --no-build; then
     failure_phase='service replacement failed'
@@ -794,7 +525,7 @@ activate_release() {
     failure_phase='the database schema does not match this checkout'
   fi
   if [[ -n ${failure_phase} ]]; then
-    if [[ ${phase_mode} != preserve ]]; then operation_set_phase failed; fi
+    operation_set_phase failed
     warn "${failure_phase}; ${hint}"
     return 1
   fi

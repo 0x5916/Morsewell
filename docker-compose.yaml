@@ -9,49 +9,16 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       PGDATA: /var/lib/postgresql/18/docker
-      # Read by db/tune.sh, which derives the server settings from the resources this
-      # container actually has before PostgreSQL starts. All optional; see example.env
-      # and the "PostgreSQL resource tuning" section of DEPLOYMENT.md.
-      POSTGRES_MEMORY_LIMIT: ${POSTGRES_MEMORY_LIMIT:-0}
-      POSTGRES_CPU_LIMIT: ${POSTGRES_CPU_LIMIT:-0}
-      POSTGRES_TUNE_MODE: ${POSTGRES_TUNE_MODE:-}
-      POSTGRES_TUNE_PROFILE: ${POSTGRES_TUNE_PROFILE:-}
-      POSTGRES_TUNE_STORAGE: ${POSTGRES_TUNE_STORAGE:-}
-      POSTGRES_TUNE_DB_SIZE: ${POSTGRES_TUNE_DB_SIZE:-}
-      POSTGRES_MAX_CONNECTIONS: ${POSTGRES_MAX_CONNECTIONS:-}
-      POSTGRES_SHM_SIZE: ${POSTGRES_SHM_SIZE:-${OPENCW_POSTGRES_SHM_SIZE:-2gb}}
-      POSTGRES_HOST_MEMORY_SHARE: ${POSTGRES_HOST_MEMORY_SHARE:-50}
-      POSTGRES_TUNE_DISABLE: ${POSTGRES_TUNE_DISABLE:-0}
-      POSTGRES_TUNE_EXTRA: ${POSTGRES_TUNE_EXTRA:-}
     volumes:
       - type: bind
         source: ${POSTGRES_DATA_PATH:-./data/postgres}
         target: /var/lib/postgresql
         bind:
           create_host_path: true
-      # Mounted rather than baked into a derived image, so `docker compose pull` and
-      # the image snapshots in scripts/update.sh keep working on postgres itself.
-      - type: bind
-        source: ./db/tune.sh
-        target: /usr/local/bin/morsewell-pg-tune.sh
-        read_only: true
-      - type: bind
-        source: ./db/pgtune.sh
-        target: /usr/local/bin/pgtune.sh
-        read_only: true
-    # The tuner derives the settings and then hands off to the image's own entrypoint,
-    # so initdb, pg_hba.conf and /docker-entrypoint-initdb.d behave exactly as before.
-    entrypoint: ["/bin/sh", "/usr/local/bin/morsewell-pg-tune.sh"]
-    command: ["postgres"]
-    # Optional hard ceilings: 0 means "no limit". When set, they are also the tuner's
-    # memory and CPU budget, so declaring them is the reliable way to size the database on
-    # an LXC or nested-container host, where /proc/meminfo reports the physical machine.
-    # Keep shm_size below the memory limit: /dev/shm is charged to the memory limit.
+    # Optional standard Compose resource limits; 0 means no limit.
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-0}
     cpus: ${POSTGRES_CPU_LIMIT:-0}
-    # The operational scripts pass the tuner-derived capacity before creation;
-    # the value below is the fallback for direct `docker compose` use.
-    shm_size: ${POSTGRES_SHM_SIZE:-${OPENCW_POSTGRES_SHM_SIZE:-2gb}}
+    shm_size: ${POSTGRES_SHM_SIZE:-2gb}
     # Cap the log files. Nothing else truncates them and they live in Docker's data root,
     # so an unattended host would otherwise fill its disk. 10 MB x 3 per container.
     logging:

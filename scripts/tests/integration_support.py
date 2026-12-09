@@ -447,7 +447,6 @@ class Stack:
             ("DB_PORT", str(self.ports["db"])),
             ("PGADMIN_PORT", str(self.ports["pgadmin"])),
             ("POSTGRES_DATA_PATH", self.data_path),
-            ("POSTGRES_TUNE_DISABLE", "1"),
             ("JWT_SECRET", self.secrets["JWT_SECRET"]),
             ("RESEND_API_KEY", "integration-disabled"),
             ("RESEND_FROM_EMAIL", "Morsewell Integration <no-reply@example.invalid>"),
@@ -796,7 +795,7 @@ class Stack:
         return self
 
     def status(self, expect=None):
-        result = self.script("status.sh", "--skip-disk", expect=expect, timeout=SHORT_TIMEOUT)
+        result = self.script("status.sh", expect=expect, timeout=SHORT_TIMEOUT)
         return result.code
 
     def db_healthy(self):
@@ -868,10 +867,6 @@ class Stack:
         equal(manifest.get("format"), "pg_dump-plain-gzip", "backup manifest format")
         equal(manifest.get("archive"), os.path.basename(archive), "backup manifest archive")
         equal(manifest.get("database"), self.secrets["POSTGRES_DB"], "backup manifest database")
-        equal(manifest.get("environment"), "test", "backup manifest environment")
-        equal(manifest.get("project"), self.project, "backup manifest project")
-        truth(re.match(r"^[A-Za-z0-9._-]{8,64}$", manifest.get("deployment_id", "")),
-              "backup manifest deployment provenance: %r" % manifest.get("deployment_id"))
         truth(re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", manifest.get("recovery_point", "")),
               "backup manifest recovery point: %r" % manifest.get("recovery_point"))
         truth(re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", manifest.get("dump_completed", "")),

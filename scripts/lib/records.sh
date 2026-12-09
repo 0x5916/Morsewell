@@ -6,38 +6,23 @@
 
 # --- operation lock ---------------------------------------------------------
 
-# One advisory lock serialises every mutating operation. Child scripts inherit
-# the locked descriptor through MW_LOCK_FD, so backup.sh called from update.sh
-# reuses the lock instead of deadlocking. An inherited descriptor is trusted
-# only after proving it is open on the enrolled lock path and that this process
-# actually holds (or can immediately take) the lock; environment variables alone
-# are never enough to bypass it.
+# One advisory lock serialises mutating operations. A child script called by
+# update/restore inherits MW_LOCK_FD and reuses the parent's lock. The lock is
+# released when the owning process exits; there is no unlock call that a child
+# could use to release its parent's lock.
 acquire_lock() {
-  local operation="$1" holder='' fd_target expected_target inherited_fd="${MW_LOCK_FD:-}"
+  local operation="$1" holder=''
   [[ -n ${LOCK_FILE:-} ]] || die "no deployment lock path is configured; validate the enrollment first"
   [[ ${LOCK_FILE} == /* ]] || die "the deployment lock path must be absolute: ${LOCK_FILE}"
   [[ -d "$(dirname -- "${LOCK_FILE}")" ]] ||
     die "the deployment lock directory does not exist: $(dirname -- "${LOCK_FILE}")"
-  expected_target="$(realpath -m -- "${LOCK_FILE}")" || die "cannot resolve the lock path ${LOCK_FILE}"
 
-  if [[ ${MW_LOCKED:-0} == 1 && ${inherited_fd} =~ ^[0-9]+$ ]] &&
-     fd_target="$(readlink -f -- "/proc/self/fd/${inherited_fd}" 2>/dev/null)" &&
-     [[ -n ${fd_target} && ${fd_target} == "${expected_target}" ]]; then
-    if flock -n "${inherited_fd}"; then
-      MW_LOCK_FD="${inherited_fd}"
-      MW_LOCKED=1
-      MW_LOCK_INHERITED=1
-      export MW_LOCKED MW_LOCK_FD MW_LOCK_INHERITED
-      return 0
-    fi
-    holder="$(cat -- "${LOCK_FILE}" 2>/dev/null | tr -d '\n' || true)"
-    die "another operation is already running${holder:+ (${holder})}; wait for it to finish"
+  if [[ ${MW_LOCKED:-0} == 1 && ${MW_LOCK_FD:-} =~ ^[0-9]+$ ]] && flock -n "${MW_LOCK_FD}"; then
+    return 0
   fi
 
-  # The inherited markers were not usable; ignore them and take a real lock.
   unset MW_LOCK_FD
   MW_LOCKED=0
-  MW_LOCK_INHERITED=0
   exec {MW_LOCK_FD}>>"${LOCK_FILE}" || die "cannot open ${LOCK_FILE}"
   chmod 600 -- "${LOCK_FILE}" 2>/dev/null || true
   if ! flock -n "${MW_LOCK_FD}"; then
@@ -46,29 +31,17 @@ acquire_lock() {
   fi
   printf 'pid=%s operation=%s started=%s\n' "$$" "${operation}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&"${MW_LOCK_FD}"
   MW_LOCKED=1
-  export MW_LOCKED MW_LOCK_FD MW_LOCK_INHERITED
+  export MW_LOCKED MW_LOCK_FD
 }
 
-release_lock() {
-  [[ ${MW_LOCKED:-0} == 1 ]] || return 0
-  # An inherited descriptor belongs to the parent operation; closing it here
-  # would release the parent's lock, so let the owner release it.
-  if [[ ${MW_LOCK_INHERITED:-0} != 1 ]]; then
-    flock -u "${MW_LOCK_FD}" 2>/dev/null || true
-  fi
-  MW_LOCKED=0
-}
-
-# Flush a file or directory to durable storage. `sync -f` is the conventional
-# Linux interface; fall back to a global sync on filesystems/tools without it.
-_sync_path() { sync -f -- "$1" 2>/dev/null || sync; }
+# The descriptor is closed by process exit; explicit unlocking is unnecessary
+# and would be wrong in an inherited child.
+release_lock() { :; }
 
 _atomic_publish() {
   local target="$1" tmp="$2"
   chmod 600 "${tmp}"
-  _sync_path "${tmp}"
   mv -f -- "${tmp}" "${target}"
-  _sync_path "$(dirname -- "${target}")"
 }
 
 # --- durable operation record ----------------------------------------------

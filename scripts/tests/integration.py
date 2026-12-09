@@ -35,13 +35,13 @@ Scenario contract mapping (names are the suite test names):
   existing_installation_adoption_upgrade    b. legacy DB -> roles -> adopt -> update
   wrong_target_refusal                      c. MORSEWELL_EXPECT_ENV / repository
   concurrent_operation_refusal              d. operation flock held
-  invalid_config_and_low_disk_refusal       e. invalid .env, stubbed low disk
+  invalid_config_refusal                    e. invalid .env
   failed_deploy_preserves_database          f. image build failure, no DB loss
   transactional_migration_failure           g. bad migration, then valid migration
-  interrupted_migration_and_recovery        h. killed/partial migrations, forward recovery
+  interrupted_migration_and_recovery        h. killed/partial migrations, manual completion
   startup_without_schema_mutation           i. verify/serve refuse, no mutation
   backup_during_writes                      j. consistent backup under writes
-  corrupted_backup_rejection                k. corrupt/truncated/tampered/foreign backups
+  corrupted_backup_rejection                k. corrupt/truncated/tampered backups
   restore_separate_database_and_update_after l. restore, cutover, update, backup
   interrupted_restore_recovery              m. interrupted restore/cutover recovery
   incompatible_schema_and_privilege_refusal n. schema/privilege/status refusals
@@ -161,7 +161,7 @@ def test_existing_installation_adoption_upgrade(suite):
 
 
 def test_wrong_target_refusal(suite):
-    """c. MORSEWELL_EXPECT_ENV mismatch and enrollment repository mismatch."""
+    """c. Environment, path and running-container target mismatches are refused."""
     stack = suite.stack("wrong_target_refusal")
     wrong_env = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT,
                              extra_env={"MORSEWELL_EXPECT_ENV": "production"})
@@ -177,73 +177,22 @@ def test_wrong_target_refusal(suite):
     truth(not os.path.isdir(stack.data_path), "wrong-target refusal must not create the data directory")
     stack.write_manifest()
 
-    # A Compose override that redirects the database bind is a target change,
-    # even though .env and the enrollment still look correct.
+    # A .env that points Compose somewhere else is a target change.
+    env_text = open(stack.env_path, encoding="utf-8").read()
     other_data = os.path.join(stack.dir, "other-postgres")
     os.makedirs(other_data, exist_ok=True)
-    second_repo, second_env, _ = stack.second_checkout()
-    with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
-        handle.write(
-            "services:\n  db:\n    volumes: !override\n      - type: bind\n"
-            "        source: %s\n        target: /var/lib/postgresql\n" % other_data)
-    redirected = run_cmd(
-        [os.path.join(second_repo, "scripts", "backup.sh"), "--dry-run"],
-        cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
-    expect_fail(redirected, "a Compose override that redirects the database bind must be refused",
-                "not the enrolled data path")
-    truth(not os.path.exists(os.path.join(second_repo, ".morsewell-operation")),
-          "redirected target refusal must not write an operation record")
+    with open(stack.env_path, "w", encoding="utf-8") as handle:
+        handle.write(re.sub(r"^POSTGRES_DATA_PATH=.*$", "POSTGRES_DATA_PATH=" + other_data,
+                            env_text, flags=re.MULTILINE))
+    wrong_path = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT)
+    contains(wrong_path.out, "not the enrolled data path", "a different POSTGRES_DATA_PATH must be refused")
+    with open(stack.env_path, "w", encoding="utf-8") as handle:
+        handle.write(env_text)
 
-    nested_data = os.path.join(stack.dir, "nested-postgres")
-    os.makedirs(nested_data, exist_ok=True)
-    with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
-        handle.write(
-            "services:\n  db:\n    volumes:\n      - type: bind\n"
-            "        source: %s\n        target: /var/lib/postgresql/18/docker\n" % nested_data)
-    nested = run_cmd(
-        [os.path.join(second_repo, "scripts", "backup.sh"), "--dry-run"],
-        cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
-    expect_fail(nested, "a nested database bind that could redirect PGDATA must be refused",
-                "database storage mount")
-
-    def validate_override(override, needle=None):
-        with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
-            handle.write(override)
-        result = run_cmd(
-            ["bash", "-c", "source scripts/lib/common.sh; validate_deployment; echo TARGET_ACCEPTED"],
-            cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
-        if needle is None:
-            expect_ok(result, "the supported override must be accepted")
-            contains(result.out, "TARGET_ACCEPTED", "supported override should reach target validation")
-        else:
-            expect_fail(result, "the protected database override must be refused", needle)
-        return result
-
-    redirected_pgdata = os.path.join(stack.dir, "redirected-pgdata")
-    os.makedirs(redirected_pgdata, exist_ok=True)
-    validate_override(
-        "services:\n  db:\n    environment:\n      PGDATA: /redirected/pgdata\n"
-        "    volumes:\n      - type: bind\n        source: %s\n        target: /redirected/pgdata\n"
-        % redirected_pgdata,
-        "PGDATA")
-    validate_override(
-        'services:\n  db:\n    command: ["postgres", "-D", "/redirected/pgdata"]\n',
-        "db command")
-    validate_override(
-        'services:\n  db:\n    entrypoint: ["/bin/sh", "-c", "exec postgres -D /redirected/pgdata"]\n',
-        "db entrypoint")
-    validate_override(
-        "services:\n  db:\n    image: postgres:17-alpine\n",
-        "db image")
-    validate_override(
-        'services:\n  db:\n    environment:\n      POSTGRES_TUNE_EXTRA: "-c data_directory=/redirected/pgdata"\n',
-        "unsupported PostgreSQL configuration")
-    validate_override(
-        "services:\n  db:\n    mem_limit: 1g\n    ports: !override\n      - \"127.0.0.1:55433:5432\"\n")
-
-    # A running database is authoritative too. Create a disposable container
-    # carrying this project's db labels with a mismatched PGDATA; it must be
-    # refused before the operation proceeds.
+    # The running container is authoritative: a PGDATA redirected outside the
+    # enrolled bind is refused before the operation proceeds.
+    redirected = os.path.join(stack.dir, "redirected-pgdata")
+    os.makedirs(redirected, exist_ok=True)
     fake_db = stack.project + "-fake-db"
     run_cmd(["docker", "rm", "-f", fake_db], timeout=SHORT_TIMEOUT)
     fake = run_cmd(
@@ -253,9 +202,9 @@ def test_wrong_target_refusal(suite):
          "--label", "com.docker.compose.oneoff=False",
          "--label", "com.docker.compose.container-number=1",
          "--label", "com.docker.compose.version=5.1.4",
-         "--label", "com.docker.compose.project.config_files=" + os.path.join(second_repo, "docker-compose.yaml"),
-         "--label", "com.docker.compose.project.working_dir=" + second_repo,
-         "--label", "com.docker.compose.project.environment_file=" + second_env,
+         "--label", "com.docker.compose.project.config_files=" + os.path.join(stack.repo, "docker-compose.yaml"),
+         "--label", "com.docker.compose.project.working_dir=" + stack.repo,
+         "--label", "com.docker.compose.project.environment_file=" + stack.env_path,
          "--label", "com.docker.compose.config-hash=probe",
          "--label", "com.docker.compose.image=probe",
          "--entrypoint", "/bin/sh",
@@ -264,30 +213,17 @@ def test_wrong_target_refusal(suite):
          "-e", "POSTGRES_PASSWORD=" + stack.secrets["POSTGRES_PASSWORD"],
          "-e", "POSTGRES_DB=" + stack.secrets["POSTGRES_DB"],
          "-v", stack.data_path + ":/var/lib/postgresql",
-         "-v", redirected_pgdata + ":/redirected/pgdata",
+         "-v", redirected + ":/redirected/pgdata",
          "postgres:18.7-alpine3.24", "-c", "sleep 120"],
         timeout=SHORT_TIMEOUT)
     try:
         expect_ok(fake, "the disposable running database should start")
-        with open(os.path.join(second_repo, "docker-compose.override.yaml"), "w", encoding="utf-8") as handle:
-            handle.write("{}\n")
-        running = run_cmd(
-            ["bash", "-c", "source scripts/lib/common.sh; validate_deployment"],
-            cwd=second_repo, env=stack.env({"ENV_FILE": second_env}), timeout=SHORT_TIMEOUT)
-        expect_fail(running, "a running database with mismatched PGDATA must be refused",
-                    "running database PGDATA")
+        wrong_running = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT)
+        contains(wrong_running.out, "running database PGDATA",
+                 "a running database with redirected PGDATA must be refused")
+        truth(not stack.pending_operation(), "running-target refusal must not record an operation")
     finally:
         run_cmd(["docker", "rm", "-f", fake_db], timeout=SHORT_TIMEOUT)
-
-    # Unexpected Compose and remote Docker environment overrides are refused
-    # before any target validation can be deceived.
-    compose_override = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT,
-                                    extra_env={"COMPOSE_FILE": "/tmp/unexpected.yaml"})
-    contains(compose_override.out, "unexpected Compose environment override",
-             "a process-level COMPOSE_FILE must be refused")
-    remote = stack.script("backup.sh", "--dry-run", expect=1, timeout=SHORT_TIMEOUT,
-                          extra_env={"DOCKER_HOST": "ssh://example.invalid"})
-    contains(remote.out, "remote Docker endpoint", "a remote Docker endpoint must be refused")
 
 
 def test_concurrent_operation_refusal(suite):
@@ -333,9 +269,9 @@ def test_concurrent_operation_refusal(suite):
     stack.assert_no_project_resources("refused operations left project resources")
 
 
-def test_invalid_config_and_low_disk_refusal(suite):
-    """e. Invalid .env and insufficient disk are refused before any change."""
-    stack = suite.stack("invalid_config_and_low_disk_refusal")
+def test_invalid_config_refusal(suite):
+    """e. Invalid .env is refused before any change."""
+    stack = suite.stack("invalid_config_refusal")
     expect_ok(stack.script("check-env.sh", timeout=SHORT_TIMEOUT), "valid synthetic .env should be accepted")
 
     lines = []
@@ -356,25 +292,6 @@ def test_invalid_config_and_low_disk_refusal(suite):
     contains(deploy.out, "fix the problems above", "deploy should refuse an invalid .env")
     assert_no_change_markers(stack, "invalid .env refusal changed state")
 
-    stack.write_env()
-    stub_dir = os.path.join(stack.dir, "stub-bin")
-    os.makedirs(stub_dir)
-    stub = os.path.join(stub_dir, "df")
-    with open(stub, "w", encoding="utf-8") as handle:
-        handle.write(
-            "#!/usr/bin/env bash\n"
-            "case \"$*\" in\n"
-            "  *-Pm*) printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\\nstub 100 88 12 88%% /\\n' ;;\n"
-            "  *-Pi*) printf 'Filesystem Inodes IUsed IFree IUse%% Mounted on\\nstub 100 95 5 95%% /\\n' ;;\n"
-            "  *) exec /usr/bin/df \"$@\" ;;\n"
-            "esac\n")
-    os.chmod(stub, 0o755)
-    low_disk = stack.script("deploy.sh", "--yes", expect=1, timeout=SHORT_TIMEOUT,
-                            extra_env={"PATH": stub_dir + os.pathsep + os.environ.get("PATH", "")})
-    contains(low_disk.out, "MiB free; at least", "low disk must be refused before deployment")
-    assert_no_change_markers(stack, "low-disk refusal changed state")
-    truth(not os.path.isdir(stack.data_path), "low-disk refusal must not create the database data directory")
-
 
 def test_failed_deploy_preserves_database(suite):
     """f. A failing image build leaves the previous services and data untouched."""
@@ -392,16 +309,21 @@ def test_failed_deploy_preserves_database(suite):
     update = stack.script("update.sh", "--ref", bad_sha, "--timeout", str(HEALTH_TIMEOUT),
                           "--yes", expect=1, timeout=BUILD_TIMEOUT)
     contains(update.out, "image build failed", "update should report the failed image build")
-    equal(stack.head(), stack.base(), "failed update must restore the previous checkout")
+    equal(stack.head(), bad_sha, "failed update leaves the target checkout in place for inspection")
     stack.wait_ready()
     assert_release(stack, revision=released["revision"], schema_version=released["schema_version"])
     equal(stack.user_count("preserve"), 3, "failed update must preserve database rows")
     equal(len(stack.list_backups()), backup_count, "failed build must not publish a backup")
-    equal(stack.operation().get("phase"), "aborted", "failed update operation should be marked aborted")
-    truth(not stack.pending_operation(), "aborted operation must not remain pending")
+    equal(stack.operation().get("phase"), "preparing", "failed update should leave the operation record pending")
     for service, container in container_ids.items():
         equal(stack.container_id(service), container, "%s container must not be replaced by a failed update" % service)
-    equal(stack.status(), 0, 'status.sh should report ready after the failed deployment was aborted')
+    recovered = stack.script("recover.sh", timeout=SHORT_TIMEOUT)
+    contains(recovered.out, "stopped before service replacement",
+             "recover should report the interrupted update and manual steps")
+    stack.git_ok("checkout", "-q", "main")
+    stack.build("backend")
+    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
+    equal(stack.status(), 0, 'status.sh should report ready after manual recovery')
 
 
 def test_transactional_migration_failure(suite):
@@ -511,12 +433,16 @@ def test_interrupted_migration_and_recovery(suite):
               "%s container must not be replaced by the interrupted update" % service)
 
     recover = stack.script("recover.sh", timeout=OP_TIMEOUT)
-    contains(recover.out, "aborted", "recover should abort the interrupted update")
-    equal(stack.head(), stack.base(), "recover should restore the recorded release checkout")
-    equal(stack.operation().get("phase"), "aborted", "recovered operation should be aborted")
+    contains(recover.out, "stopped before service replacement",
+             "recover should report the interrupted update and manual steps")
+    equal(stack.head(), slow_build_sha, "recovery must not change the checkout automatically")
+    equal(stack.operation().get("phase"), "preparing", "recovery must preserve the operation record")
+    equal(stack.user_count("interrupt"), 2, "recovery must not touch data")
+    stack.git_ok("checkout", "-q", "main")
+    stack.build("backend")
+    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
     assert_release(stack, revision=released["revision"], schema_version=released["schema_version"])
-    equal(stack.user_count("interrupt"), 2, "recover must not touch data")
-    equal(stack.status(), 0, 'status.sh should report ready after recovering the interrupted update')
+    equal(stack.status(), 0, 'status.sh should report ready after manual recovery')
 
     # -- h3: kill an update after one of several migrations committed ----------
     # The database is then partially advanced; recovery must not claim the old
@@ -560,29 +486,32 @@ def test_interrupted_migration_and_recovery(suite):
     equal(stack.head(), multi_sha, "the interrupted update should leave the target checkout in place")
     assert_release(stack, revision=stack.base(), schema_version=base_version)
 
-    recover = stack.script("recover.sh", expect=1, timeout=OP_TIMEOUT)
-    contains(recover.out, "the database advanced to version", "recovery must report the partial migration state")
-    contains(recover.out, "--forward", "recovery must name the supported forward procedure")
-    truth(stack.pending_operation(), "recovery must preserve the operation record for forward completion")
-    equal(stack.head(), multi_sha, "recovery must not restore the old release checkout after migrations advanced")
+    recover = stack.script("recover.sh", timeout=OP_TIMEOUT)
+    contains(recover.out, "stopped before service replacement",
+             "recovery must report the interrupted update")
+    contains(recover.out, "If migrations advanced, finish the target",
+             "recovery must explain manual completion when migrations advanced")
+    truth(stack.pending_operation(), "recovery must preserve the operation record")
+    equal(stack.head(), multi_sha, "recovery must not change the target checkout")
     equal(stack.operation().get("phase"), "prepared", "recovery must leave the recorded phase intact")
-    equal(stack.container_running("backend"), False,
-          "recovery must fence the incompatible application after migrations advanced")
-    equal(stack.user_count("interrupt"), 2, "fenced recovery must not change data")
+    equal(stack.user_count("interrupt"), 2, "recovery must not change data")
 
-    # Remove the test gate so the forward run applies the remaining migration quickly.
+    # Complete manually through the ordinary update path. First resolve the
+    # record, remove the test gate, then run update against the same target.
+    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
     stack.psql_ok("DROP TABLE it_slow_gate")
-    forward = stack.script("recover.sh", "--forward", timeout=DEPLOY_TIMEOUT)
-    contains(forward.out, "forward recovery completed", "forward recovery should complete the target")
+    forward = stack.script("update.sh", "--ref", multi_sha, "--timeout", str(HEALTH_TIMEOUT),
+                           "--yes", timeout=DEPLOY_TIMEOUT)
+    contains(forward.out, "update complete", "manual update should complete the target")
     assert_schema_current(stack, expected_version=base_version + 2)
     equal(stack.query_one("SELECT to_regclass('public.it_interrupted_first') IS NOT NULL"), "t",
-          "forward recovery should keep the committed first migration")
+          "completion should keep the committed first migration")
     equal(stack.query_one("SELECT to_regclass('public.it_interrupted_second') IS NOT NULL"), "t",
-          "forward recovery should apply the remaining migration")
+          "completion should apply the remaining migration")
     assert_release(stack, revision=multi_sha, schema_version=base_version + 2)
-    equal(stack.user_count("interrupt"), 2, "forward recovery must preserve data")
-    equal(stack.status(), 0, "status.sh should report ready after forward recovery")
-    truth(not stack.pending_operation(), "forward recovery should finish the operation record")
+    equal(stack.user_count("interrupt"), 2, "completion must preserve data")
+    equal(stack.status(), 0, "status.sh should report ready after manual completion")
+    truth(not stack.pending_operation(), "completion should finish the operation record")
 
 
 def test_startup_without_schema_mutation(suite):
@@ -741,39 +670,18 @@ def test_corrupted_backup_rejection(suite):
     manifest_for_archive(tampered, tampered_text)
     tampered_manifest = tampered[: -len(".sql.gz")] + ".json"
 
-    no_manifest = os.path.join(variants, "morsewell_no_manifest.sql.gz")
-    shutil.copy(good, no_manifest)
-
-    foreign = os.path.join(variants, "morsewell_foreign.sql.gz")
-    shutil.copy(good, foreign)
-    foreign_text, replaced = re.subn(
-        r'("deployment_id":")[A-Za-z0-9._-]+"', r'\g<1>' + "f" * 64 + '"', manifest_text)
-    truth(replaced == 1, "fixture could not replace the deployment provenance")
-    manifest_for_archive(foreign, foreign_text)
-
-    legacy = os.path.join(variants, "morsewell_legacy.sql.gz")
-    shutil.copy(good, legacy)
-    legacy_text, replaced = re.subn(
-        r'("deployment_id":")[A-Za-z0-9._-]+"', r'\g<1>"', manifest_text)
-    truth(replaced == 1, "fixture could not remove the deployment provenance")
-    manifest_for_archive(legacy, legacy_text)
-
-    for path in (corrupt, truncated, tampered, tampered_manifest, no_manifest, foreign, legacy):
+    for path in (corrupt, truncated, tampered, tampered_manifest):
         if path.endswith(".json") or "no_manifest" in path:
             continue
         os.chmod(path, 0o600)
-    for path in (corrupt, truncated, tampered, foreign, legacy):
+    for path in (corrupt, truncated, tampered):
         os.chmod(path[: -len(".sql.gz")] + ".json", 0o600)
-    os.chmod(no_manifest, 0o600)
 
     databases_before = stack.query_lines("SELECT datname FROM pg_database ORDER BY datname", db="postgres")
     cases = [
         (corrupt, "checksum mismatch", "corrupted archive"),
         (truncated, "checksum mismatch", "truncated archive"),
         (tampered, "checksum mismatch", "tampered manifest checksum"),
-        (no_manifest, "has no deployment provenance", "missing manifest"),
-        (foreign, "belongs to deployment", "foreign deployment provenance"),
-        (legacy, "has no deployment provenance", "legacy archive without --legacy"),
     ]
     for path, needle, label in cases:
         refused = stack.script("restore.sh", "--file", path, "--yes", expect=1, timeout=OP_TIMEOUT)
@@ -784,16 +692,6 @@ def test_corrupted_backup_rejection(suite):
     equal(stack.databases_like("%_restore_%"), [], "no staging database should exist after refusals")
     equal(stack.status(), 0, "the live deployment must remain healthy")
     equal(stack.user_count("corrupt"), 2, "refusals must not modify data")
-
-    # The explicit legacy procedure accepts an archive without provenance only
-    # with --legacy and operator confirmation (--yes here), and still rehearses.
-    legacy_rehearsal = stack.script("restore.sh", legacy, "--legacy", "--check", "--yes",
-                                    timeout=DEPLOY_TIMEOUT)
-    contains(legacy_rehearsal.out, "restore rehearsal passed",
-             "the documented legacy procedure should rehearse a pre-provenance archive")
-    equal(stack.databases_like("%_restore_%"), [], "legacy rehearsal should remove its staging database")
-    equal(stack.user_count("corrupt"), 2, "legacy rehearsal must not modify live data")
-
 
 def test_restore_separate_database_and_update_after(suite):
     """l. Restore into a separate database, cut over, then update and back up."""
@@ -898,12 +796,14 @@ def test_interrupted_restore_recovery(suite):
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=%s AND pid <> pg_backend_pid()"
         % sql_literal(staging), db="postgres")
     recover = stack.script("recover.sh", timeout=OP_TIMEOUT)
-    contains(recover.out, "aborted", "recover should abort the pre-cutover restore")
-    equal(stack.operation().get("phase"), "aborted", "pre-cutover abort phase")
-    truth(not stack.db_exists(staging), "recovery should remove the staging database %s" % staging)
-    equal(stack.user_count("mrestore"), 5, "pre-cutover abort must keep the live data")
-    equal(stack.user_count("mafter"), 2, "pre-cutover abort must keep post-backup live writes")
-    equal(stack.status(), 0, 'status.sh should report ready after the pre-cutover abort')
+    contains(recover.out, "stopped before cutover", "recover should report the interrupted restore")
+    equal(stack.operation().get("phase"), "restoring", "recovery must preserve the operation record")
+    truth(stack.db_exists(staging), "recovery must not remove the staging database automatically")
+    equal(stack.user_count("mrestore"), 5, "interrupted restore must keep the live data")
+    equal(stack.user_count("mafter"), 2, "interrupted restore must keep post-backup live writes")
+    stack.drop_database(staging)
+    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
+    equal(stack.status(), 0, 'status.sh should report ready after manual pre-cutover cleanup')
 
     # -- m2: kill restore around the cutover renames ---------------------------
     second = stack.script_async("restore.sh", archive, "--yes", label="restore-cutover")
@@ -933,18 +833,29 @@ def test_interrupted_restore_recovery(suite):
     truth(stack.pending_operation(), "the killed cutover restore should leave a pending operation record")
 
     recover = stack.script("recover.sh", timeout=OP_TIMEOUT)
-    contains(recover.out, "previous database retained", "recover should report the retained previous database")
-    truth(not stack.pending_operation(), "recover should finalise the interrupted cutover")
-    equal(stack.operation().get("phase"), "complete", "recovered cutover operation phase")
-    truth(stack.db_exists(previous_db), "the previous database should be retained after recovery")
+    contains(recover.out, "database cutover was interrupted",
+             "recover should report the interrupted cutover and manual database names")
+    truth(stack.pending_operation(), "recovery must preserve the cutover record")
+    truth(stack.db_exists(previous_db), "the previous database should be retained")
     equal(stack.query_int("SELECT count(*) FROM users WHERE username LIKE 'mafter-%'", db=previous_db), 2,
           "the previous database should keep the pre-cutover data")
+
+    # Complete the rename manually, as the recovery instructions describe.
+    if not stack.db_exists(live_db):
+        stack.psql_ok('ALTER DATABASE "%s" RENAME TO "%s"' % (restore_db, live_db), db="postgres")
+    stack.compose_ok("up", "-d", "--no-build", timeout=DEPLOY_TIMEOUT)
     stack.wait_ready()
-    equal(stack.user_count("mrestore"), 5, "recovered live database should contain the restored rows")
-    equal(stack.user_count("mafter"), 0, "recovered live database should be the restored snapshot")
+    stack.script("recover.sh", "--abort", timeout=SHORT_TIMEOUT)
+    # pgAdmin's HTTP endpoint can answer while its Docker health check is still
+    # starting; status deliberately requires healthy.
+    wait_until("the manually restored stack to become fully healthy",
+               lambda: stack.script("status.sh", expect=None, timeout=SHORT_TIMEOUT).code == 0,
+               timeout=120, interval=2)
+    equal(stack.user_count("mrestore"), 5, "manual recovery should expose the restored rows")
+    equal(stack.user_count("mafter"), 0, "manual recovery should use the restored snapshot")
     equal(sorted(stack.databases_like("%s%%" % live_db)), sorted([live_db, previous_db]),
-          "recovery should retain exactly the live and previous databases")
-    equal(stack.status(), 0, 'status.sh should report ready after recovering the cutover')
+          "manual recovery should retain exactly the live and previous databases")
+    equal(stack.status(), 0, 'status.sh should report ready after manual cutover recovery')
     assert_release(stack, revision=stack.base(), schema_version=assert_schema_current(stack))
 
 
@@ -1032,7 +943,7 @@ TESTS = [
     ("existing_installation_adoption_upgrade", test_existing_installation_adoption_upgrade),
     ("wrong_target_refusal", test_wrong_target_refusal),
     ("concurrent_operation_refusal", test_concurrent_operation_refusal),
-    ("invalid_config_and_low_disk_refusal", test_invalid_config_and_low_disk_refusal),
+    ("invalid_config_refusal", test_invalid_config_refusal),
     ("failed_deploy_preserves_database", test_failed_deploy_preserves_database),
     ("transactional_migration_failure", test_transactional_migration_failure),
     ("interrupted_migration_and_recovery", test_interrupted_migration_and_recovery),

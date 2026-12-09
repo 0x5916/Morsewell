@@ -15,13 +15,10 @@ fail() { failures+=("$1"); }
 usage() {
   print_help \
     "Report service health, schema, release and backup state." \
-    "scripts/status.sh [--skip-disk]" \
-    "--skip-disk           omit disk and Docker storage details"
+    "scripts/status.sh"
 }
-SKIP_DISK=0
 while (( $# )); do
   case "$1" in
-    --skip-disk) SKIP_DISK=1 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -129,13 +126,6 @@ else
   warn "no complete rotating backup found in ${BACKUP_DIR}; run make backup"
 fi
 info "pinned backups: ${pinned_count} in ${PINNED_DIR} (never pruned automatically)"
-
-if (( SKIP_DISK == 0 )); then
-  header "Disk"
-  df -h -- "${ROOT_DIR}" "${BACKUP_DIR}" "$(dirname -- "${DATA_PATH}")" 2>/dev/null || log "df unavailable"
-  printf '\n'
-  docker system df || true
-fi
 
 header "Verdict"
 if (( ${#failures[@]} )); then

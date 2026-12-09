@@ -53,7 +53,6 @@ CURRENT_REVISION="$(git_in_root rev-parse HEAD)"
 TARGET_REVISION="$(git_in_root rev-parse --verify --end-of-options "${TO_REF}^{commit}" 2>/dev/null)" ||
   die "revision '${TO_REF}' does not resolve to a commit"
 [[ ${TARGET_REVISION} != "${CURRENT_REVISION}" ]] || die "the requested revision is the one already checked out"
-assert_operational_files_unchanged "${CURRENT_REVISION}" "${TARGET_REVISION}"
 compose_config_validate || die "the effective Compose configuration is invalid; nothing was changed"
 
 if [[ ${DRY_RUN} == 1 ]]; then
@@ -61,25 +60,6 @@ if [[ ${DRY_RUN} == 1 ]]; then
   release_lock
   exit 0
 fi
-
-restore_checkout_on_failure() {
-  local status=$?
-  trap - EXIT INT TERM
-  case "$(operation_field phase 2>/dev/null || true)" in
-    preparing|prepared)
-      git_in_root checkout --no-overwrite-ignore --detach "${CURRENT_REVISION}" >/dev/null 2>&1 ||
-        warn "could not restore the checkout at ${CURRENT_REVISION:0:12}; resolve Git state manually"
-      operation_set_phase aborted
-      warn "rollback aborted; no services were replaced"
-      ;;
-    replacing|failed)
-      warn "rollback services were replaced; the checkout stays at ${TARGET_REVISION:0:12}. Run scripts/recover.sh"
-      ;;
-  esac
-  release_lock
-  exit "${status}"
-}
-trap restore_checkout_on_failure EXIT INT TERM
 
 OPERATION_TO="${TARGET_REVISION}"
 operation_begin rollback "${CURRENT_REVISION}" "${TARGET_REVISION}"
@@ -106,6 +86,5 @@ operation_set_phase prepared
 activate_release "${TARGET_REVISION}" "${TIMEOUT}" "the database was not changed; run scripts/recover.sh or scripts/status.sh" ||
   die "rollback verification failed; the database was not changed"
 
-trap - EXIT INT TERM
 release_lock
 ok "rollback complete: running ${TARGET_REVISION:0:12} (was ${CURRENT_REVISION:0:12}); the checkout is detached at the target revision"

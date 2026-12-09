@@ -1,6 +1,6 @@
 # Morsewell deployment
 
-Deploy the root [Compose stack](docker-compose.yaml) on one trusted Linux host. This guide covers installation, explicit schema management, updates, backups, recovery and adoption of an existing installation. [scripts/README.md](scripts/README.md) owns command options and safety behaviour; [example.env](example.env) owns configuration defaults; [db/README.md](db/README.md) owns PostgreSQL tuning.
+Deploy the root [Compose stack](docker-compose.yaml) on one trusted Linux host. This guide covers installation, explicit schema management, updates, backups, recovery and adoption of an existing installation. [scripts/README.md](scripts/README.md) owns command options and safety behaviour; [example.env](example.env) owns configuration defaults; [db/README.md](db/README.md) owns PostgreSQL operation.
 
 ## Architecture and trust boundary
 
@@ -13,8 +13,8 @@ The trust boundary is one trusted operator who controls the host, Docker and dat
 | Path                         | Purpose                                                                                                                               |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `.env`                       | Configuration and secrets; mode `0600`, never committed.                                                                              |
-| `.morsewell-deployment.json` | Enrollment; mode `0600`, git-ignored. Binds operations to one environment, project, checkout, config file, backup directory and data path; optional `deployment_id` and `database` strengthen provenance. |
-| `.morsewell-operation`       | Record of an in-flight deploy, update, rollback or restore; mode `0600`, fsynced before publication. Resolved by `scripts/recover.sh`. |
+| `.morsewell-deployment.json` | Enrollment; mode `0600`, git-ignored. Binds operations to one environment, project, checkout, config file, backup directory and data path. |
+| `.morsewell-operation`       | Record of an in-flight deploy, update, rollback or restore; mode `0600`. Read by `scripts/recover.sh`. |
 | `.morsewell-release`         | Last verified release: revision, environment, schema version, operation and timestamp; mode `0600`, fsynced.                           |
 | `backups/`                   | Complete rotating archives plus JSON manifests, git-ignored, mode `0700`; `backups/pinned/` is never pruned automatically.            |
 
@@ -24,17 +24,14 @@ Every deploy, update, rollback, backup, restore, recovery, migration and status 
 
 ```json
 {"version": 1, "environment": "production", "project": "morsewell", "repository": "/opt/morsewell",
- "env_file": "/opt/morsewell/.env", "backup_dir": "/opt/morsewell/backups", "data_path": "/data/postgres",
- "database": "morsewell", "deployment_id": "prod-morsewell-2026"}
+ "env_file": "/opt/morsewell/.env", "backup_dir": "/opt/morsewell/backups", "data_path": "/data/postgres"}
 ```
 
-- `environment` is `test`, `production` or `private`; `project` is the Compose project name (letters, digits, `-`, `_`). `repository`, `env_file`, `backup_dir` and `data_path` are physical absolute paths of the checkout, `.env`, `backups/` and the host path mounted at `/var/lib/postgresql`; the parent of `data_path` must already exist. `data_path` must equal the canonical physical path the rendered Compose configuration binds, not just what `POSTGRES_DATA_PATH` says. Scripts render the effective Compose configuration (base plus every override in `MORSEWELL_COMPOSE_FILES`), verify the project, database bind, `POSTGRES_DB`, `POSTGRES_USER`, backend `DB_NAME`/`DB_USER`, and reject a long-running backend that receives `DB_MIGRATION_*`. They also require the effective `db` image, `PGDATA`, entrypoint, command, PostgreSQL startup arguments and storage mounts to match the protected deployment contract (overrides may change ports, resource limits and tuning but not these), compare the running container's image, entrypoint, command, `PGDATA`, mounts and database identity, and require `BACKUP_DIR`/`ENV_FILE` to resolve to the enrolled paths. Create the file with mode `0600` (`cat > .morsewell-deployment.json`, then `chmod 600`); a missing, mode-mismatched or symlinked file is refused.
-- `database` is optional; when set it must equal the effective `POSTGRES_DB`. `deployment_id` is optional; when set it is recorded in every backup manifest and restore refuses a manifest with a different value. Without it, a stable identifier is derived from the environment, project, canonical data path and database name, so a separate test deployment that uses the same database name still has different provenance. Enrolments created before these fields remain valid; their older backups have no provenance and require the explicit legacy restore procedure.
-
+- `environment` is `test`, `production` or `private`; `project` is the Compose project name (letters, digits, `-`, `_`). `repository`, `env_file`, `backup_dir` and `data_path` are physical absolute paths of the checkout, `.env`, `backups/` and the host path mounted at `/var/lib/postgresql`; the parent of `data_path` must already exist. `POSTGRES_DATA_PATH` must resolve to `data_path`. When the database container exists, the scripts inspect its `/var/lib/postgresql` mount and `PGDATA`; an inconsistent running target stops the operation. Replacing the database image, `PGDATA`, startup command or storage mount in Compose is outside the managed workflow. Create the file with mode `0600` (`cat > .morsewell-deployment.json`, then `chmod 600`); a missing, mode-mismatched or symlinked file is refused.
 ## Requirements
 
-- A Linux deployment host; Debian 12/13 LXC or an equivalent Debian-family host is expected. Docker Engine with Compose v2, Bash 4+, Git, GNU coreutils and findutils, `flock`, `gzip`, `openssl`, and `curl` or `wget` are required. `make` is a convenience wrapper; Python is not required, and `age` is needed only for encrypted off-host copies. Operations target the local Docker daemon: a remote `DOCKER_HOST`/`DOCKER_CONTEXT`, remote Docker TLS variables, or a process-level `COMPOSE_FILE`/`COMPOSE_PROJECT_NAME`/`COMPOSE_PROFILES`/`COMPOSE_ENV_FILES` are refused rather than silently forwarded.
-- Free space and inodes for builds, database growth and retained backups: deploy, update and restore refuse under 1 GiB or 1000 free inodes on the deployment root, database data parent and backup directory. Backup and restore additionally size the request from the live database and archive sizes; a restore reserves space for both the live and restored copies. The enrolled loopback ports must be free; a conflict with another Docker container fails before any service is stopped. Docker must start at boot; services use `restart: unless-stopped`.
+- A Linux deployment host; Debian 12/13 LXC or an equivalent Debian-family host is expected. Docker Engine with Compose v2, Bash 4+, Git, GNU coreutils and findutils, `flock`, `gzip`, `openssl`, and `curl` or `wget` are required. `make` is a convenience wrapper; Python is not required. The scripts use the Docker daemon selected by the host's `docker` command; run them from the same host and mount namespace as scheduled jobs.
+- Docker must start at boot; services use `restart: unless-stopped`. Docker and PostgreSQL report disk, port and startup failures directly; the scripts do not preflight those resources.
 
 ## Fresh installation
 
@@ -52,7 +49,7 @@ Attach a separate disk or mount point before this step if you use one: the bind-
 
 ### 2. Clone and configure
 
-The checkout is the deployment root; Compose bind-mounts `db/tune.sh` and `scripts/render-pgadmin.py`, so keep the whole repository.
+The checkout is the deployment root; Compose bind-mounts `scripts/render-pgadmin.py`, so keep the whole repository.
 
 ```bash
 git clone https://github.com/0x5916/Morsewell.git /opt/morsewell
@@ -70,15 +67,15 @@ Fill at least:
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                   | Bootstrap administrator for database creation, role provisioning and pgAdmin only; the API never uses it. Password at least 16 characters. |
 | `APP_DB_USER`, `APP_DB_PASSWORD`                                      | Least-privilege runtime role (DML only), distinct from `POSTGRES_USER`; independent password of at least 16 characters.                |
 | `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`                          | Schema-owning migration role, distinct from `APP_DB_USER`; used only by explicit migration commands.                                   |
-| `POSTGRES_DATA_PATH`, `POSTGRES_MEMORY_LIMIT`                         | Absolute PostgreSQL data path (default `./data/postgres`) and PostgreSQL's RAM budget; see [PostgreSQL resource tuning](#postgresql-resource-tuning).     |
+| `POSTGRES_DATA_PATH`, `POSTGRES_MEMORY_LIMIT`                         | Absolute PostgreSQL data path (default `./data/postgres`) and optional standard Compose memory limit; see [PostgreSQL operation](#postgresql-operation). |
 | `JWT_SECRET`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`                   | Base64 JWT secret (at least 32 decoded bytes) and the required Resend sender settings.                                                 |
 | `PUBLIC_API_BASE`, `CORS_ORIGINS`, `PRERENDER_ORIGIN`, `PGADMIN_DEFAULT_*` | Browser-facing API URL and origins (rebuild the frontend after build-time changes) and the separate pgAdmin login.              |
 
-A `production` enrollment requires `PUBLIC_API_BASE` and every `CORS_ORIGINS` entry to use `https://`; scripts refuse otherwise. Optional settings (Google sign-in, owner email, proxy attribution, empty `CLOUDFLARED_TUNNEL_TOKEN`) are documented in [backend/README.md](backend/README.md) and [example.env](example.env); keep `AUTH_TRUSTED_PROXY_CIDRS` empty unless the owner approves exact proxy CIDRs. Never source `.env` as shell code. Create the enrollment (see [Deployment enrollment](#deployment-enrollment)), then validate with `MORSEWELL_EXPECT_ENV=production make check` and preview tuning with `make tune`.
+A `production` enrollment requires `PUBLIC_API_BASE` and every `CORS_ORIGINS` entry to use `https://`; scripts refuse otherwise. Optional settings (Google sign-in, owner email, proxy attribution, empty `CLOUDFLARED_TUNNEL_TOKEN`) are documented in [backend/README.md](backend/README.md) and [example.env](example.env); keep `AUTH_TRUSTED_PROXY_CIDRS` empty unless the owner approves exact proxy CIDRs. Never source `.env` as shell code. Create the enrollment (see [Deployment enrollment](#deployment-enrollment)), then validate with `MORSEWELL_EXPECT_ENV=production make check`.
 
 ### 3. Deploy and verify
 
-`make deploy` refuses a non-empty Compose project or database data path, builds the images, starts the database, runs `scripts/migrate.sh roles` and `scripts/migrate.sh up`, starts and verifies the application, and writes the release record. If `JWT_SECRET` is empty it offers to generate one. A first deployment aborted after the database started but before the application services can be resumed by re-running `make deploy`; to start over deliberately, remove the `db` container and the data path.
+`make deploy` refuses a non-empty Compose project or database data path, builds the images, starts the database, runs `scripts/migrate.sh roles` and `scripts/migrate.sh up`, starts and verifies the application, and writes the release record. If `JWT_SECRET` is empty it offers to generate one. A failed first deployment leaves the operation record and any started `db` container for inspection. Re-running `make deploy` refuses an existing project/data path; remove the `db` container and the data path deliberately before starting over, or follow `scripts/recover.sh` instructions.
 
 ```bash
 MORSEWELL_EXPECT_ENV=production make deploy
@@ -111,8 +108,6 @@ MORSEWELL_EXPECT_ENV=production make rollback TO=<sha>
 
 `make update` needs a clean tracked working tree. It fetches, resolves a branch, tag or commit (default: upstream of the current branch, and branch updates must fast-forward; detached checkouts need an explicit `REF`), publishes the operation record before changing the checkout, builds the images, writes a pinned pre-update backup, applies migrations, replaces the services, verifies health and schema, then advances the branch and records the release. An interruption after the checkout but before the backup still leaves a recoverable record. `make rollback TO=<sha>` returns only the application to an earlier revision when the live schema version equals that release's required version, never changes the database, writes a new release record and leaves the checkout detached; without `TO` it uses the `from_revision` recorded by the last operation, and if migrations advanced the schema, restore a compatible backup with `make restore` instead.
 
-A target revision may not change operational tooling (`scripts/`, `db/roles.sql`, `db/tune.sh`, `db/pgtune.sh`, `db/README.md`, `Makefile`, `docker-compose.yaml`, `example.env`): `update` refuses it. Deploy such a change in a reviewed maintenance window by checking out the reviewed revision manually after `make check`, then running `make update`; bind-mounted files can become visible to running containers immediately.
-
 If a failure happens before service replacement (config, build, backup, migration), the running stack and database are untouched. After replacement the database is never restored automatically: the operation record, pinned pre-update backup and previous images remain for `make recover`.
 
 ## Backups and restore
@@ -120,21 +115,18 @@ If a failure happens before service replacement (config, build, backup, migratio
 ```bash
 MORSEWELL_EXPECT_ENV=production make backup
 MORSEWELL_EXPECT_ENV=production scripts/backup.sh --keep 30
-MORSEWELL_EXPECT_ENV=production scripts/backup.sh --pinned --encrypt-to <age-recipient>
+MORSEWELL_EXPECT_ENV=production scripts/backup.sh --pinned
 ```
 
-Each completed backup is a gzip plain-SQL `pg_dump` plus a JSON manifest (archive, format, deployment identifier, environment, project, database, recovery point/dump start, dump completion, recording time, deployed revision, PostgreSQL version, size, SHA-256). The recovery point is when `pg_dump` opened its consistent snapshot, so writes after it are the possible loss window; `backup.sh` displays that same recorded recovery point. A backup is published only after the dump completion marker, gzip integrity and checksum pass, and the published archive is re-read and verified before the manifest is written; incomplete pairs are ignored and failed runs never replace an existing backup.
+Each completed backup is a gzip plain-SQL `pg_dump` plus a JSON manifest (archive, format, database, recovery point/dump start, dump completion, recording time, deployed revision, PostgreSQL version, size, SHA-256). The recovery point is when `pg_dump` opened its consistent snapshot, so writes after it are the possible loss window; `backup.sh` displays that same recorded recovery point. A backup is published only after the dump completion marker, gzip integrity and checksum pass, and the published archive is re-read and verified before the manifest is written; incomplete pairs are ignored and failed runs never replace an existing backup.
 
-- Rotating backups live in `backups/`; retention defaults to 14 (`BACKUP_RETENTION` or `--keep N`; `0` disables pruning). Pinned backups in `backups/pinned/` are never pruned automatically and are created before update and before a restore cutover; remove them manually after accepting the change. `--encrypt-to` writes `backups/offsite/<archive>.age` plus a checksum and tells you to copy it off the host and delete the local copy. Requires `age`; keep the decryption key independent of this host. Retention is not off-host storage, and the backup directory is mode `0700`.
+- Rotating backups live in `backups/`; retention defaults to 14 (`BACKUP_RETENTION` or `--keep N`; `0` disables pruning). Pinned backups in `backups/pinned/` are never pruned automatically and are created before update and before a restore cutover; remove them manually after accepting the change. Retention is not off-host storage; copy backups off-host manually, and the backup directory is mode `0700`.
 
-Restore never drops or overwrites the live database. It validates the manifest version and format, archive name, database identity, deployment provenance, checksum, size and recovery-point timestamps before creating the staging database, restores into `<db>_restore_<stamp>`, verifies the restored schema with the current release, then asks you to type the staging database name before switching. With no file the newest complete rotating backup (then a pinned one) is used.
-
-An archive that predates deployment provenance (no manifest, or a manifest without `deployment_id`) is refused unless `--legacy` is given; the restore then requires an explicit `LEGACY` confirmation in addition to the staging-database name, and still performs the gzip, completion-marker and restored-schema checks. A manifest whose database or deployment identifier belongs to another installation is never accepted, even with `--legacy`. Keep such archives out of the normal rotation and document the source and recovery point when exercising the legacy procedure.
+Restore never drops or overwrites the live database. If a manifest is present it validates the version, format, archive name, database identity, checksum and size before creating the staging database; without a manifest it warns that identity and checksum cannot be verified, restores into `<db>_restore_<stamp>`, verifies the restored schema with the current release, then asks you to type the staging database name before switching. With no file the newest complete rotating backup is used; pass a pinned archive explicitly.
 
 ```bash
 MORSEWELL_EXPECT_ENV=production scripts/restore.sh --check   # rehearse: restore + verify, no cutover
 MORSEWELL_EXPECT_ENV=production make restore FILE=backups/morsewell_<stamp>.sql.gz
-MORSEWELL_EXPECT_ENV=production scripts/restore.sh --legacy /path/to/old.sql.gz
 ```
 
 Rehearse with `--check` periodically (monthly is a reasonable default): it performs the archive verification, restore and application verification against the real PostgreSQL server, prints the recovery point and possible data-loss window, then drops its staging database and leaves the live database untouched. A backup is only demonstrated to be restorable when this rehearsal (or a full cutover) has actually loaded it; a matching checksum alone is not sufficient.
@@ -143,19 +135,14 @@ On confirmation it stops application writers, takes a pinned pre-cutover backup,
 
 ## Recovery
 
-```bash
-MORSEWELL_EXPECT_ENV=production make recover
-MORSEWELL_EXPECT_ENV=production scripts/recover.sh --abort
-MORSEWELL_EXPECT_ENV=production scripts/recover.sh --forward
-```
+An interrupted deploy, update, rollback or restore leaves `.morsewell-operation` with the phase and relevant revisions/databases. `scripts/recover.sh` reports that record and prints manual steps; it never restores data, renames databases or starts services automatically. Use `scripts/recover.sh --abort` only after inspecting the stack to clear the record.
 
-An interrupted deploy, update, rollback or restore leaves `.morsewell-operation` with a recorded phase; deploy, update, rollback, restore and standalone migrations refuse to start until it is resolved, while backup and status do not. Recovery reconciles the record against the actual services and migration history, changes nothing when the state is ambiguous, never restores a database and never retries service replacement.
+- Deploy/update before service replacement: inspect `scripts/status.sh`; re-run the operation, finish a partially applied target with `scripts/migrate.sh up`, or return to the previous application revision with `scripts/rollback.sh --to <revision>` only when the schema is compatible.
+- Deploy/update after service replacement: inspect `scripts/status.sh` and container logs; re-run update for the target or roll back the application when the schema is compatible. The database is never restored automatically.
+- Restore before cutover: the live database is untouched. Remove the staging database manually if desired, then clear the record.
+- Restore during cutover: both database names are printed; inspect `\l`, complete or undo the rename manually, then verify the stack. Do not drop either database until the restored data is accepted.
 
-- No record, or an already `complete`/`aborted` record: nothing to recover, exit 0. Deploy/update/rollback at `preparing`/`prepared`: compares the live migration history with the last release's schema and the target's migration set. If the history is unchanged, it restores the recorded checkout and aborts. If one or more migrations committed, it stops the incompatible application, preserves the record and exits nonzero; it never claims the old release is safe.
-- Complete a partially or fully migrated update/deploy forward with `scripts/recover.sh --forward`. It checks out the recorded target, validates the deployment again, applies the remaining migrations with the candidate image (history and checksums are still enforced), activates and verifies the target, records the release and advances the update branch. This is the supported forward-recovery procedure; it is never invoked implicitly.
-- Deploy/update/rollback at `replacing`/`failed`: verifies services and schema and records the release when the target converged; otherwise keeps the record and pinned backup, suggests `rollback --to <from_revision>` or re-running update, and exits nonzero.
-- Restore at `restoring` removes the staging database, ensures the application is running and aborts (the live database was never replaced); at `cutover`/`cutover-done` it completes or undoes the rename from the databases that exist, restarts services and finalises the release when possible. An unrecognised state is refused for manual inspection.
-- `--abort` marks an operation aborted without restoring data. It refuses to abort an update/deploy whose migrations advanced the database, because that would leave the previous release with an incompatible schema; use `--forward` instead. Recovery does not cover manual Docker or Git changes, filesystem loss or other incompatible migrations; preserve the operation record and pinned backups when reporting an incident.
+The pre-change/pinned backups and operation record are retained for inspection. Recovery does not cover manual Docker, filesystem or Git changes; preserve the record and backups when reporting an incident.
 
 ## Adoption of an existing installation
 
@@ -179,14 +166,14 @@ If adoption commits the `0001` baseline and a later pending migration fails, the
 
 ```bash
 MORSEWELL_EXPECT_ENV=production make status
-MORSEWELL_EXPECT_ENV=production scripts/status.sh --skip-disk
+MORSEWELL_EXPECT_ENV=production scripts/status.sh
 ```
 
-`status` reports deployment identity, environment validation, containers, endpoints, database readiness, schema version and pending migrations, the release against HEAD, interrupted operations, backup age and pinned count, and disk/Docker storage unless `--skip-disk` is used. Exit 0 requires a valid enrollment and `.env`, running `db`, `backend`, `frontend` and `pgadmin` containers (with health checks passing where defined), responding backend and frontend HTTP probes, an accepting database, an exact schema match, a recorded release matching HEAD, and no pending operation; a pgAdmin HTTP probe failure and a newest backup older than 7 days are warnings.
+`status` reports deployment identity, environment validation, containers, endpoints, database readiness, schema version and pending migrations, the release against HEAD, interrupted operations, backup age and pinned count. Exit 0 requires a valid enrollment and `.env`, running `db`, `backend`, `frontend` and `pgadmin` containers (with health checks passing where defined), responding backend and frontend HTTP probes, an accepting database, an exact schema match, a recorded release matching HEAD, and no pending operation; a pgAdmin HTTP probe failure and a newest backup older than 7 days are warnings.
 
 ```cron
 15 3 * * * MORSEWELL_EXPECT_ENV=production /opt/morsewell/scripts/backup.sh >> /var/log/morsewell-backup.log 2>&1
-*/5 * * * * MORSEWELL_EXPECT_ENV=production /opt/morsewell/scripts/status.sh --skip-disk >> /var/log/morsewell-status.log 2>&1
+*/5 * * * * MORSEWELL_EXPECT_ENV=production /opt/morsewell/scripts/status.sh >> /var/log/morsewell-status.log 2>&1
 ```
 
 Configure cron's `PATH` with Bash, Docker, gzip and curl/wget. Scheduled jobs are managed invocations: set `MORSEWELL_EXPECT_ENV` and never run them concurrently with a manual operation; Compose caps log files at three 10 MB files.
@@ -198,24 +185,13 @@ Configure cron's `PATH` with Bash, Docker, gzip and curl/wget. Scheduled jobs ar
 | Backend keeps restarting             | `docker compose logs --tail=100 backend`; configuration errors, missing `RESEND_*`, or schema/privilege mismatch.         |
 | No public site                       | `CLOUDFLARED_TUNNEL_TOKEN` and tunnel ingress; check `docker compose logs cloudflared`.                                     |
 
-## Public access, pgAdmin and tuning
+## Public access and pgAdmin
 
 For Cloudflare Tunnel set `CLOUDFLARED_TUNNEL_TOKEN` and route public hostnames to `http://frontend:80`, `http://backend:8080` and, only if needed, `http://pgadmin:80` on the Compose network; guard pgAdmin with a Cloudflare Access policy. `CLOUDFLARED_PROTOCOL` selects the transport; an empty token restart-loops the service, which a stack start recreates, so stop it explicitly for LAN-only use. A host reverse proxy must terminate TLS and forward the frontend to port 3000 and the API to port 8080, preserving `/v1` and `/v2`; set `PUBLIC_API_BASE` accordingly and rebuild the frontend after changing it. pgAdmin's login uses `PGADMIN_DEFAULT_*` while its database connection uses `POSTGRES_*`. Bring the stack up after credential changes so `pgadmin-config` reruns [scripts/render-pgadmin.py](scripts/render-pgadmin.py), which writes `servers.json` and a private per-login `.pgpass` into the pgAdmin volume; restarting pgAdmin alone does not. Update any password saved separately in pgAdmin too. The volume holds the database password in plain text and deleting it discards accounts, servers and preferences, so protect it like `.env`.
 
-### PostgreSQL resource tuning
+### PostgreSQL operation
 
-Tuning inputs live in `.env`; [db/README.md](db/README.md) owns defaults, detection and troubleshooting. New installations select `POSTGRES_TUNE_MODE=pgtune` and need a database RAM budget in `POSTGRES_MEMORY_LIMIT`; `.env` files without a mode keep `legacy`, and `off` uses image defaults. Preview with `make tune` or `scripts/tune.sh --env-file PATH`. Apply changes with `make deploy`/`make update` so the container is recreated with the new environment (a plain restart does not reload it), and never edit cluster files.
-
-### Domain migration
-
-This project's normal path is a fresh deployment; a rename from the former DitPath/OpenCW domains is a separate, reviewed operation.
-
-1. Verify ownership and DNS delegation of the target hostname and keep the old hostname, tunnel ingress, TLS, Resend sender and checkout working until the new names are proven. Add proxied tunnel DNS records and ingress for the new apex/`www`/API hostnames before any catch-all route and keep the private pgAdmin Access policy; verify certificates and the new HTTPS API health endpoint.
-2. Add the sending domain in Resend (DKIM/CNAME records, verification, scoped key) and test delivery to a controlled inbox. Set `PUBLIC_API_BASE`, `PRERENDER_ORIGIN` and `CORS_ORIGINS` (and the Google origin if enabled), deploy and probe both API hostnames. Keep permanent redirects from the old web host with the `/recover-device.html` and `/service-worker.js` exceptions, keep both Search Console properties, and submit the new sitemap plus a Change of Address after validation. For rollback restore the previous environment, revision and edge rules and keep serving a compatible frontend at the new origin: clients cache redirects and may have unsynchronised local sessions; restore a database only for confirmed data damage.
-
-### Authentication source attribution
-
-`AUTH_TRUSTED_PROXY_CIDRS` defaults to empty, so public login and registration use the canonical transport peer; users behind the same tunnel or proxy peer therefore share its admission quotas. Enable an allowlist only with explicit owner authorization after verifying the actual peer CIDRs and that each proxy sanitizes the complete `X-Forwarded-For` chain. [backend/README.md](backend/README.md#authentication-source-attribution) owns the resolver behaviour and [backend/API.md](backend/API.md#authentication-resource-admission) owns responses and precedence.
+The database uses the upstream image's normal entrypoint and PostgreSQL defaults. Optional resource limits (`POSTGRES_MEMORY_LIMIT`, `POSTGRES_CPU_LIMIT`) and `POSTGRES_SHM_SIZE` are passed directly to Compose; invalid values are reported by Docker. See [db/README.md](db/README.md) for the supported configuration. Replacing the database image, `PGDATA`, entrypoint, command or storage mount in Compose is outside the managed workflow; the scripts verify the running container's storage and stop on a mismatch.
 
 ## Owner dashboard
 
@@ -223,7 +199,7 @@ To find the owner's permanent ID, run `docker compose exec db sh -c 'exec psql -
 
 ## Limits and accepted risks
 
-- Single-operator trust boundary: host, Docker and database administration are trusted; interlocks do not defend against a privileged operator or a compromised host. There is no point-in-time recovery or WAL archiving by requirement; the recovery point objective is the backup schedule. Failed updates never restore data automatically: recovery reconciles state or stops for an operator decision. Backup retention is local; off-host copies are manual encrypted `--encrypt-to` artifacts, so host or disk loss loses the rotator unless copies were exported.
+- Single-operator trust boundary: host, Docker and database administration are trusted; interlocks do not defend against a privileged operator or a compromised host. There is no point-in-time recovery or WAL archiving by requirement; the recovery point objective is the backup schedule. Failed updates never restore data automatically: recovery reports the record and leaves the decision to the operator. Backup retention is local; copy backups off-host manually, so host or disk loss loses the rotation unless copies were exported.
 - Adoption requires the exact baseline schema and refuses unknown databases; rollback is application-only and schema-compatible. pgAdmin, tunnel and application exposure remain the operator's responsibility.
 - Backups are plain-SQL `pg_dump` output from the pinned PostgreSQL 18 image, whose `psql` trailer commands require a PostgreSQL 18 client; restore with the same pinned image. A future major PostgreSQL upgrade needs a fresh backup and a rehearsal with the new image before switching. Migrations must remain transaction-safe (no `CREATE INDEX CONCURRENTLY`), which the runner's one-transaction-per-migration design relies on.
 
@@ -232,9 +208,9 @@ To find the owner's permanent ID, run `docker compose exec db sh -c 'exec psql -
 | Command                                                         | Purpose                                            | Notes                                                                                  |
 | --------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `MORSEWELL_EXPECT_ENV=production make deploy`                   | First installation from an empty project/data path | Runs roles and migrations; refuses existing containers/data; records the release.       |
-| `MORSEWELL_EXPECT_ENV=production make update [REF=<rev>]`       | Build, pinned backup, migrate, replace, verify     | Clean tree; operational tooling changes refused; failures never restore the database.   |
+| `MORSEWELL_EXPECT_ENV=production make update [REF=<rev>]`       | Build, pinned backup, migrate, replace, verify     | Clean tree; failures never restore the database.   |
 | `MORSEWELL_EXPECT_ENV=production make rollback [TO=<sha>]`      | Application rollback with a compatible schema      | Never changes the database; use restore when migrations advanced the schema.            |
-| `MORSEWELL_EXPECT_ENV=production make backup`                   | Verified dump plus manifest                        | `KEEP=N`; use `scripts/backup.sh` for `--pinned`/`--encrypt-to`; retention defaults to 14. |
+| `MORSEWELL_EXPECT_ENV=production make backup`                   | Verified dump plus manifest                        | `KEEP=N`; use `scripts/backup.sh` for `--pinned`; retention defaults to 14. |
 | `MORSEWELL_EXPECT_ENV=production make restore [FILE=<archive>]` | Restore into a separate database and cut over      | Typed confirmation; keeps the previous database; never drops the live database.         |
-| `MORSEWELL_EXPECT_ENV=production make recover`                  | Reconcile an interrupted operation                 | `--abort` only for a safe record; `scripts/recover.sh --forward` completes a migration-advanced update; never restores data. |
-| `MORSEWELL_EXPECT_ENV=production make status`                   | Health, schema, release and backup verdict         | Exit 0 only when ready; `--skip-disk` for a compact scheduled check.                    |
+| `MORSEWELL_EXPECT_ENV=production make recover`                  | Inspect an interrupted operation                   | Prints manual steps; never restores data or changes services. |
+| `MORSEWELL_EXPECT_ENV=production make status`                   | Health, schema, release and backup verdict         | Exit 0 only when ready.                    |
