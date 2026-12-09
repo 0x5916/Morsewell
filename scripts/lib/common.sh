@@ -271,10 +271,6 @@ env_get() {
   value="${value%$'\001'}"
   mode="${value%%$'\n'*}"; value="${value#*$'\n'}"
   if [[ ${mode} == expand && ${value} == *'$'* ]]; then
-    if [[ ${2:-} == literal ]]; then
-      warn "${key} must be literal; environment interpolation is not supported"
-      return 2
-    fi
     # Compose already understands interpolation; ask it rather than evaluate
     # shell code or maintain a second implementation. Never log the result.
     value="$(compose config --environment 2>/dev/null | awk -v key="${key}" \
