@@ -91,7 +91,7 @@ jobs:
         run: npm run build
 
   deployment-scripts:
-    name: Deployment script tests
+    name: Deployment script unit checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -99,21 +99,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run operational regression checks
+      - name: Shell syntax
         run: |
-          python3 scripts/tests/test-deployment-locks.py
-          python3 scripts/tests/test-operations.py
+          for script in scripts/*.sh scripts/lib/*.sh; do bash -n "$script"; done
+      - name: Pure helper and validation checks
+        run: python3 scripts/tests/test-scripts.py
 
-  deployment-identity:
-    name: Disposable deployment identity and locking
+  deployment-integration:
+    name: Disposable deployment integration
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Certify empty disposable runner and exercise Compose and PostgreSQL
+      - name: Certify a disposable runner
         env:
           RUNNER_KIND: ${{ runner.environment }}
         run: |
@@ -122,12 +123,9 @@ jobs:
           test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_CONFIG:-}"
           test -z "$(docker ps -aq)"
           test -z "$(docker volume ls -q)"
-          docker info --format '{{.ID}}' | sudo tee /run/morsewell-disposable-test >/dev/null
-          trap 'sudo rm -f /run/morsewell-disposable-test' EXIT
-          sudo install -d -m 0700 -o root -g root /run/morsewell-locks
-          git rev-parse HEAD
-          sha256sum scripts/tests/test-deployment-identity.py
-          sudo -H python3 scripts/tests/test-deployment-identity.py
+          docker compose version
+      - name: Run the disposable deployment integration suite
+        run: python3 scripts/tests/integration.py --verbose
 
   nginx-routing:
     name: Nginx SEO routing
@@ -254,6 +252,8 @@ jobs:
           go-version-file: backend/go.mod
           cache: true
           cache-dependency-path: backend/go.sum
+      - name: Formatting
+        run: test -z "$(gofmt -l .)"
       - name: Vet
         run: go vet ./...
       - name: Test

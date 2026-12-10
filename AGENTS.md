@@ -7,6 +7,8 @@ This repository contains the sound-first Morsewell trainer. See [README.md](READ
 - Keep SvelteKit 3 with Svelte 5, the static adapter, and the Go backend. Do not migrate frameworks or runtimes.
 - Implement one discrete packet per session with explicit acceptance criteria and targeted checks, typically fewer than 400 changed lines.
 - Never force-push, reset across uncommitted work, or clean untracked files without confirmation.
+- Name implementation branches created by DeepSeek Harness with the `deepseek/` prefix (for example
+  `deepseek/simplify-deployment-safety`), and never commit directly to `main`.
 - Backend database schemas, endpoints, authentication semantics, and deployment configuration require an approved API specification and explicit authorization before alteration.
 - Do not add external dependencies without approval.
 - Never declare completion without capturing command exit codes, test counts, and `git status --short`. Report blocked or failing checks accurately.
@@ -19,9 +21,9 @@ Run frontend commands from `frontend/` with Node 26 on `PATH` (for example, `exp
 | ---------- | ---------------------------------------------------------------------------------------- |
 | Frontend   | `npm run verify`, `npm run lint`, `npm run build`; focused `npm run test -- <test-path>` |
 | Backend    | `go test ./...`, `go vet ./...`                                                          |
-| Operations | `make check` validates `.env`; `make status` reports service health and disk usage       |
+| Operations | `make check` validates `.env`; `make status` reports health, schema and release state    |
 
-Use the [frontend guide](frontend/README.md) for individual gates and the [script reference](scripts/README.md) for operational options. Do not run deploy, update, restore, or database-changing commands as documentation checks.
+Use the [frontend guide](frontend/README.md) for individual gates and the [script reference](scripts/README.md) for operational options. Do not run deploy, update, rollback, restore, recovery or database-changing commands as documentation checks.
 
 ## Documentation maintenance
 

@@ -1,0 +1,39 @@
+# Disposable full-stack acceptance overrides, layered on the root stack so the
+# application services, images and healthchecks have one definition. The test
+# stack only changes published ports, credentials and the services it omits.
+name: morsewell-final-acceptance
+
+services:
+  db:
+    ports: !override
+      - "127.0.0.1:${TEST_DB_PORT}:5432"
+
+  backend:
+    environment:
+      # Acceptance-only convenience: the bootstrap administrator is the runtime
+      # role. Production rejects this (scripts/check-env.sh).
+      DB_USER: ${APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      DB_ALLOW_ADMIN_RUNTIME: "1"
+    ports: !override
+      - "127.0.0.1:${TEST_API_PORT}:8080"
+
+  frontend:
+    build:
+      args:
+        PUBLIC_API_BASE: ${PUBLIC_API_BASE}
+        PRERENDER_ORIGIN: ${PRERENDER_ORIGIN}
+        PUBLIC_TEST_ENVIRONMENT: ${PUBLIC_TEST_ENVIRONMENT}
+    ports: !override
+      - "127.0.0.1:${TEST_FRONTEND_PORT}:80"
+    volumes:
+      - ./scripts/test-stack/runtime/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  # Not part of a disposable UI stack. The profile keeps them out of `up` while
+  # leaving the root file unchanged for a real deployment.
+  pgadmin-config:
+    profiles: ["test-stack-disabled"]
+  pgadmin:
+    profiles: ["test-stack-disabled"]
+  cloudflared:
+    profiles: ["test-stack-disabled"]

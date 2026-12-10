@@ -5,82 +5,24 @@
  * pristine database is required.
  */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import crypto from "node:crypto";
-import path from "node:path";
 
-const args = process.argv.slice(2);
-const runtimeIndex = args.indexOf("--runtime");
-if (runtimeIndex < 0 || !args[runtimeIndex + 1]) {
-  console.error("error: --runtime PATH is required");
-  process.exit(2);
-}
-const runtime = path.resolve(args[runtimeIndex + 1]);
+import {
+  apiBase,
+  login,
+  readRuntime,
+  requestFor,
+  requireRuntimeArg,
+} from "./stack-runtime.mjs";
 
-function parseEnv(text) {
-  const values = {};
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.trim().startsWith("#")) continue;
-    const index = line.indexOf("=");
-    if (index > 0) values[line.slice(0, index)] = line.slice(index + 1);
-  }
-  return values;
-}
-
-const env = parseEnv(await readFile(path.join(runtime, "stack.env"), "utf8"));
-const accounts = JSON.parse(
-  await readFile(path.join(runtime, "accounts.json"), "utf8"),
-).accounts;
-const API = `http://127.0.0.1:${env.TEST_API_PORT}/v1`;
+const runtime = requireRuntimeArg();
+const { env, accounts } = await readRuntime(runtime);
+const request = requestFor(apiBase(env));
 const checks = [];
 
 function check(name) {
   checks.push(name);
   console.log(`PASS ${name}`);
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function request(method, route, body, token, expected = 200) {
-  const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const response = await fetch(`${API}${route}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await response.text();
-    let payload = null;
-    if (text) {
-      try {
-        payload = JSON.parse(text);
-      } catch {
-        payload = text;
-      }
-    }
-    if (response.status === 429 && attempt < 3) {
-      const retry = Number(response.headers.get("retry-after") ?? "2");
-      await sleep(Math.min(30, Math.max(1, retry)) * 1000);
-      continue;
-    }
-    if (response.status !== expected) {
-      throw new Error(
-        `${method} ${route.split("?")[0]} expected ${expected}, got ${response.status}: ${text}`,
-      );
-    }
-    return payload;
-  }
-  throw new Error(`${method} ${route.split("?")[0]} remained rate-limited`);
-}
-
-async function login(account) {
-  return request("POST", "/auth/login", {
-    identifier: account.username,
-    password: account.password,
-  });
 }
 
 const health = await request("GET", "/health");
@@ -90,8 +32,8 @@ check("public health endpoint");
 await request("GET", "/training/changes", undefined, undefined, 401);
 check("training history requires authentication");
 
-const a = await login(accounts.A);
-const b = await login(accounts.B);
+const a = await login(request, accounts.A);
+const b = await login(request, accounts.B);
 assert.equal(
   (await request("GET", "/user/me", undefined, a.access_token)).username,
   accounts.A.username,
@@ -210,7 +152,7 @@ await request(
 );
 check("change feed is scoped to the authenticated account");
 
-const logout = await login(accounts.B);
+const logout = await login(request, accounts.B);
 await request("POST", "/auth/logout", { refresh_token: logout.refresh_token });
 await request(
   "POST",

@@ -1,252 +1,214 @@
 #!/usr/bin/env bash
-# Restore a Morsewell database dump created by scripts/backup.sh.
+# Restore a backup into a separate database, verify it, then switch the
+# application to it. The live database is never dropped or overwritten.
 #
-# Destructive by design: the default mode drops and recreates the target
-# database so the restore is a clean replacement rather than a merge into
-# whatever happens to be there. A pre-restore backup is always taken first
-# (unless --no-backup), and the operator has to confirm by typing the database
-# name.
+#   restore -> verify -> stop writers -> pinned backup -> rename databases
+#   -> start services -> verify -> report
+#
+# Interrupted cutovers are left for scripts/recover.sh and the printed manual
+# instructions; this script does not rename databases back automatically.
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
+COMMON_OPTS=('--dry-run' '--yes')
 DUMP_FILE=''
-GLOBALS_FILE=''
-MODE='recreate'
-WITH_GLOBALS=1
-NO_BACKUP=0
-KEEP="${BACKUP_RETENTION:-14}"
+CHECK=0
+UNVERIFIED=0
 
 usage() {
   print_help \
-    "Restore a Morsewell database dump. Overwrites the target database." \
+    "Restore a Morsewell backup into a separate database and switch to it." \
     "scripts/restore.sh [FILE] [options]" \
-    "FILE                  dump to restore (.sql.gz or .sql); default: newest in ${BACKUP_DIR}" \
+    "FILE                  backup archive (.sql.gz); default: newest complete backup" \
     "--file PATH           same as the positional FILE" \
-    "--globals PATH        restore roles/grants from a pg_dumpall --globals-only dump" \
-    "--no-globals          do not look for a companion .globals.sql.gz next to FILE" \
-    "--append              apply the dump on top of the existing schema instead of recreating it" \
-    "--no-backup           skip the automatic pre-restore backup (not recommended)" \
-    "--keep N              retention after a successful restore; 0 disables pruning (default ${KEEP})"
+    "--check               only restore and verify into the separate database; no cutover" \
+    "--unverified           explicitly authorize an archive without a matching manifest"
 }
-
-operation_args=("$@")
 while (( $# )); do
   case "$1" in
     --file)
       shift
-      [[ $# ]] || die "--file needs a path"
-      DUMP_FILE="$1"
-      ;;
-    --globals)
-      shift
-      [[ $# ]] || die "--globals needs a path"
-      GLOBALS_FILE="$1"
-      ;;
-    --no-globals) WITH_GLOBALS=0 ;;
-    --append) MODE='append' ;;
-    --no-backup) NO_BACKUP=1 ;;
-    --keep)
-      shift
-      [[ $# && $1 =~ ^[0-9]+$ ]] || die "--keep needs a non-negative integer"
-      KEEP="$1"
-      ;;
+      [[ $# && -n $1 ]] || die "--file needs a path"
+      DUMP_FILE="$1" ;;
+    --check) CHECK=1 ;;
+    --unverified) UNVERIFIED=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --yes) ASSUME_YES=1 ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      [[ -z ${DUMP_FILE} ]] || die "unexpected argument: $1 (try --help)"
-      DUMP_FILE="$1"
-      ;;
+    -h|--help) usage; exit 0 ;;
+    *) [[ -z ${DUMP_FILE} ]] || die "unexpected argument: $1 (try --help)"; DUMP_FILE="$1" ;;
   esac
   shift
 done
 
-KEEP="$(parse_nonnegative_integer "${KEEP}" 'restore retention')"
-begin_operation restore "${operation_args[@]+"${operation_args[@]}"}"
-require_docker
-require_compose_file
-require_env_file
-
-db_name="$(env_get POSTGRES_DB || true)"
-[[ -n ${db_name} ]] || die "POSTGRES_DB is not set in ${ENV_FILE}"
-
-# --- resolve the dump -------------------------------------------------------
+begin_operation restore
+require_db_running
+LIVE_DB="${COMPOSE_DB_NAME}"
+[[ ${LIVE_DB} =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
+  die "POSTGRES_DB must be a plain identifier to create a separate restore database"
 
 resolve_file() {
   local candidate="$1"
-  if [[ -f ${candidate} ]]; then
-    printf '%s\n' "${candidate}"
-  elif [[ -f ${ROOT_DIR}/${candidate} ]]; then
-    printf '%s\n' "${ROOT_DIR}/${candidate}"
-  elif [[ -f ${BACKUP_DIR}/${candidate} ]]; then
-    printf '%s\n' "${BACKUP_DIR}/${candidate}"
-  else
-    return 1
-  fi
+  [[ -f ${candidate} ]] && { printf '%s\n' "${candidate}"; return 0; }
+  [[ -f "${BACKUP_DIR}/${candidate}" ]] && { printf '%s\n' "${BACKUP_DIR}/${candidate}"; return 0; }
+  [[ -f "${PINNED_DIR}/${candidate}" ]] && { printf '%s\n' "${PINNED_DIR}/${candidate}"; return 0; }
+  return 1
 }
-
 if [[ -z ${DUMP_FILE} ]]; then
-  DUMP_FILE="$(latest_backup)"
-  [[ -n ${DUMP_FILE} ]] ||
-    die "no dumps in ${BACKUP_DIR}; pass a file: scripts/restore.sh /path/to/morsewell_<date>.sql.gz"
+  DUMP_FILE="$(latest_backup)" || true
+  [[ -n ${DUMP_FILE} ]] || die "no complete backup found in ${BACKUP_DIR}; pass a file explicitly"
 else
-  DUMP_FILE="$(resolve_file "${DUMP_FILE}")" || die "cannot find dump '${DUMP_FILE}'"
+  DUMP_FILE="$(resolve_file "${DUMP_FILE}")" || die "cannot find backup '${DUMP_FILE}'"
+fi
+DUMP_FILE="$(cd -- "$(dirname -- "${DUMP_FILE}")" && pwd -P)/$(basename -- "${DUMP_FILE}")"
+[[ -f ${DUMP_FILE} && ! -L ${DUMP_FILE} ]] || die "backup must be a regular file: ${DUMP_FILE}"
+[[ "$(stat -c '%a' -- "${DUMP_FILE}")" == 600 ]] || die "backup ${DUMP_FILE} must have mode 0600"
+[[ -s ${DUMP_FILE} ]] || die "backup is empty: ${DUMP_FILE}"
+
+MANIFEST="${DUMP_FILE%.sql.gz}.json"
+RECOVERY_POINT='unknown'
+IDENTITY_UNVERIFIED=0
+if [[ -f ${MANIFEST} ]]; then
+  manifest_version="$(backup_manifest_field "${MANIFEST}" version || true)"
+  manifest_format="$(backup_manifest_field "${MANIFEST}" format || true)"
+  manifest_archive="$(backup_manifest_field "${MANIFEST}" archive || true)"
+  manifest_environment="$(backup_manifest_field "${MANIFEST}" environment || true)"
+  manifest_project="$(backup_manifest_field "${MANIFEST}" project || true)"
+  manifest_database="$(backup_manifest_field "${MANIFEST}" database || true)"
+  manifest_checksum="$(backup_manifest_field "${MANIFEST}" sha256 || true)"
+  manifest_size="$(backup_manifest_field "${MANIFEST}" size_bytes || true)"
+  RECOVERY_POINT="$(backup_manifest_field "${MANIFEST}" recovery_point || true)"
+  [[ ${manifest_version} == 1 ]] || die "backup manifest version '${manifest_version:-missing}' is not supported: ${MANIFEST}"
+  [[ ${manifest_format} == "pg_dump-plain-gzip" ]] || die "backup manifest format '${manifest_format:-missing}' is not supported: ${MANIFEST}"
+  [[ ${manifest_archive} == "$(basename -- "${DUMP_FILE}")" ]] ||
+    die "backup manifest names '${manifest_archive:-missing}', not $(basename -- "${DUMP_FILE}")"
+  if [[ -z ${manifest_environment} || -z ${manifest_project} || -z ${manifest_database} ]]; then
+    [[ ${UNVERIFIED} == 1 ]] ||
+      die "backup manifest has no complete deployment identity: ${MANIFEST}; pass --unverified only for an intentional import"
+    IDENTITY_UNVERIFIED=1
+  elif [[ ${manifest_environment} != "${DEPLOYMENT_ENV}" || ${manifest_project} != "${PROJECT}" || ${manifest_database} != "${LIVE_DB}" ]]; then
+    [[ ${UNVERIFIED} == 1 ]] ||
+      die "backup belongs to ${manifest_environment}/${manifest_project}/${manifest_database}, not ${DEPLOYMENT_ENV}/${PROJECT}/${LIVE_DB}; pass --unverified only for an intentional import"
+    IDENTITY_UNVERIFIED=1
+  fi
+  [[ ${manifest_checksum} =~ ^[0-9a-f]{64}$ ]] || die "backup manifest has no valid checksum: ${MANIFEST}"
+  actual_checksum="$(sha256sum -- "${DUMP_FILE}" | cut -d' ' -f1)"
+  [[ ${actual_checksum} == "${manifest_checksum}" ]] ||
+    die "checksum mismatch for ${DUMP_FILE}; the archive is corrupted or was modified"
+  [[ ${manifest_size} =~ ^[0-9]+$ ]] && (( manifest_size == $(stat -c '%s' -- "${DUMP_FILE}") )) ||
+    die "backup manifest size does not match ${DUMP_FILE}"
+  [[ -n ${RECOVERY_POINT} ]] || RECOVERY_POINT='unknown'
+else
+  [[ ${UNVERIFIED} == 1 ]] ||
+    die "no backup manifest next to ${DUMP_FILE}; normal restores require a manifest, checksum and deployment identity (pass --unverified only for a historical archive)"
+  warn "no manifest next to ${DUMP_FILE}; accepting under --unverified authorization"
+  IDENTITY_UNVERIFIED=1
 fi
 
-if [[ -n ${GLOBALS_FILE} ]]; then
-  GLOBALS_FILE="$(resolve_file "${GLOBALS_FILE}")" || die "cannot find globals dump '${GLOBALS_FILE}'"
+if [[ ${IDENTITY_UNVERIFIED:-0} == 1 ]]; then
+  typed_confirm UNVERIFIED \
+    "This archive cannot be verified as a backup of ${DEPLOYMENT_ENV}/${PROJECT}/${LIVE_DB}. Type UNVERIFIED only if you intentionally imported it."
 fi
 
-# A companion globals dump sits next to the chosen dump (in backups/globals) when
-# backup.sh wrote one.
-if (( WITH_GLOBALS )) && [[ -z ${GLOBALS_FILE} ]]; then
-  sibling="$(companion_globals_for "${DUMP_FILE}")"
-  if [[ -f ${sibling} ]]; then
-    GLOBALS_FILE="${sibling}"
+verify_backup_archive "${DUMP_FILE}" || die "backup failed integrity validation: ${DUMP_FILE}"
+info "archive:        ${DUMP_FILE} ($(human_size "${DUMP_FILE}"))"
+info "recovery point: ${RECOVERY_POINT}"
+if [[ ${RECOVERY_POINT} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+  rp_epoch="$(date -u -d "${RECOVERY_POINT}" +%s 2>/dev/null || true)"
+  if [[ ${rp_epoch} =~ ^[0-9]+$ ]]; then
+    loss_seconds=$(( $(date -u +%s) - rp_epoch ))
+    (( loss_seconds >= 0 )) || loss_seconds=0
+    info "possible data loss window: up to $(( loss_seconds / 3600 ))h $(( (loss_seconds % 3600) / 60 ))m after the recovery point"
   fi
 fi
 
-stage_dir='' recovery_backup='' recovery_pin=''
-cleanup_restore() {
-  [[ -z ${stage_dir} ]] || rm -rf -- "${stage_dir}"
-  [[ -z ${recovery_pin} || ! -f ${recovery_pin} ]] ||
-    warn "recovery backup retained: ${recovery_backup}; remove ${recovery_pin} only after recovery"
-  return 0
-}
-trap cleanup_restore EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
-stage_sql() {
-  [[ -f $1 && -r $1 && -s $1 ]] || die "dump is missing, unreadable, or empty: $1"
-  case "$1" in
-    *.gz) gzip -dc -- "$1" > "$2" || die "cannot decompress dump: $1" ;;
-    *) cat -- "$1" > "$2" || die "cannot read dump: $1" ;;
-  esac
-  [[ -s $2 ]] || die "dump contains no SQL: $1"
-}
-
-if [[ ${DRY_RUN} == 0 ]]; then
-  stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/morsewell-restore.XXXXXX")" || die "cannot create restore staging directory"
-  stage_sql "${DUMP_FILE}" "${stage_dir}/data.sql"
-  if [[ -n ${GLOBALS_FILE} ]]; then
-    stage_sql "${GLOBALS_FILE}" "${stage_dir}/globals.sql"
-    # Preserve pg_dumpall's quoted identifiers verbatim. A delimiter absent from
-    # the input lets existing roles be skipped without masking other SQL errors.
-    role_tag='$morsewell_restore$'
-    while grep -Fq -- "${role_tag}" "${stage_dir}/globals.sql"; do role_tag="${role_tag%\$}_\$"; done
-    final_newline=1
-    [[ -z $(tail -c 1 -- "${stage_dir}/globals.sql") ]] || final_newline=0
-    awk -v role_tag="${role_tag}" -v final_newline="${final_newline}" -f "${SCRIPTS_DIR}/lib/prepare-globals.awk" \
-      "${stage_dir}/globals.sql" > "${stage_dir}/prepared-globals.sql"
-  fi
-  db_state="$(container_state db)"
-  case ${db_state} in
-    running*) ;;
-    *) die "the 'db' service is ${db_state}; verify the enrolled database and arrange an approved restart" ;;
-  esac
-  db_name="$(compose exec -T db sh -c 'printf "%s\n" "$POSTGRES_DB"')" || die "cannot read the running database name"
-  [[ -n ${db_name} ]] || die "the running db service has no POSTGRES_DB"
-else
-  dry_pipe "stage and validate nonempty data/globals before confirmation or database changes"
+STAMP="$(now_utc)"
+RESTORE_DB="${LIVE_DB}_restore_${STAMP}"
+PREVIOUS_DB="${LIVE_DB}_previous_${STAMP}"
+if database_exists "${RESTORE_DB}"; then
+  die "the staging database ${RESTORE_DB} already exists; run scripts/recover.sh for a previous interrupted restore"
 fi
-
-# --- confirm ----------------------------------------------------------------
-
-info "dump:     ${DUMP_FILE} ($(human_size "${DUMP_FILE}"))"
-if [[ -n ${GLOBALS_FILE} ]]; then
-  info "globals:  ${GLOBALS_FILE}"
-else
-  info "globals:  none"
-fi
-info "target:   database '${db_name}' in the 'db' service"
-
-if [[ ${MODE} == 'recreate' ]]; then
-  warn "the database '${db_name}' will be DROPPED and recreated, then loaded from the dump"
-else
-  warn "the dump will be applied ON TOP of the existing '${db_name}' schema"
-fi
-
-typed_confirm "${db_name}" "This replaces data in the running Morsewell stack."
-
-# --- pre-restore backup -----------------------------------------------------
-
-if (( NO_BACKUP )); then
-  warn "--no-backup: skipping the pre-restore backup"
-elif [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "${SCRIPTS_DIR}/backup.sh --keep 0 --print-path   # retain recovery through restore"
-else
-  info "taking a pre-restore backup first"
-  recovery_backup="$(BACKUP_PIN=1 "${SCRIPTS_DIR}/backup.sh" --keep 0 --print-path)" ||
-    die "the pre-restore backup failed; not touching the database"
-  recovery_pin="${recovery_backup}.restore-pin"
-  [[ -f ${recovery_backup} && -s ${recovery_backup} ]] || die "pre-restore backup is missing; not touching the database"
-  [[ -f ${recovery_pin} ]] || die "pre-restore backup protection is missing; not touching the database"
-  info "recovery backup: ${recovery_backup}"
-fi
-
-# --- restore ----------------------------------------------------------------
-
+info "restore target: database ${RESTORE_DB} (the live database ${LIVE_DB} is untouched until cutover)"
 if [[ ${DRY_RUN} == 1 ]]; then
-  [[ -z ${GLOBALS_FILE} ]] || dry_pipe "apply staged globals, ignoring only duplicate-role errors, before restoring data"
-  if [[ ${MODE} == 'recreate' ]]; then
-    dry_pipe "recreate the enrolled database under the shared deployment operation locks"
+  if (( CHECK )); then
+    dry_pipe "would restore into ${RESTORE_DB} and verify it, then remove the rehearsal database (no cutover)"
+  else
+    dry_pipe "would restore into ${RESTORE_DB}, verify it, stop writers, take a pinned backup, rename databases and verify the result"
   fi
-  extra=''
-  [[ ${MODE} == 'recreate' ]] && extra=' --single-transaction'
-  dry_pipe "compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1${extra} -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' < staged-data.sql"
-  dry_pipe "after successful verification, prune backups with retention ${KEEP}"
+  exit 0
+fi
+typed_confirm "${RESTORE_DB}" "This will restore recovery point ${RECOVERY_POINT} into ${RESTORE_DB}, then switch the running application from ${LIVE_DB} to it."
+
+OPERATION=restore
+CURRENT_RELEASE="$(release_field revision 2>/dev/null || true)"
+[[ -n ${CURRENT_RELEASE} ]] || CURRENT_RELEASE="$(git_in_root rev-parse HEAD)"
+pre_cutover_backup=''
+write_restore_record() {
+  local phase="$1"
+  {
+    printf 'version=1\noperation=restore\nphase=%s\n' "${phase}"
+    printf 'from_revision=%s\nto_revision=%s\nstarted_at=%s\npid=%s\n' \
+      "${CURRENT_RELEASE}" "${CURRENT_RELEASE}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$"
+    printf 'live_db=%s\nrestore_db=%s\nprevious_db=%s\nrecovery_point=%s\narchive=%s\n' \
+      "${LIVE_DB}" "${RESTORE_DB}" "${PREVIOUS_DB}" "${RECOVERY_POINT}" "${DUMP_FILE}"
+    [[ -z ${pre_cutover_backup} ]] || printf 'pre_cutover_backup=%s\n' "${pre_cutover_backup}"
+  } | operation_write
+}
+write_restore_record restoring
+
+info "creating ${RESTORE_DB}"
+compose exec -T db sh -c "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d postgres -c 'CREATE DATABASE \"${RESTORE_DB}\"'" >/dev/null ||
+  die "could not create the staging database; the live database is untouched"
+
+info "loading the archive into ${RESTORE_DB}"
+restore_log="$(mktemp "${TMPDIR:-/tmp}/morsewell-restore.XXXXXX")"
+if ! gzip -dc -- "${DUMP_FILE}" | compose exec -T db sh -c \
+    "psql -v ON_ERROR_STOP=1 --single-transaction -q -U \"\$POSTGRES_USER\" -d \"${RESTORE_DB}\"" \
+    >/dev/null 2>"${restore_log}"; then
+  warn "restore load failed; first errors:"
+  sed -n '1,5p' "${restore_log}" >&2 || true
+  rm -f -- "${restore_log}"
+  die "restoration into ${RESTORE_DB} failed; the live database is untouched"
+fi
+rm -f -- "${restore_log}"
+
+info "verifying the restored database with the application"
+compose run --rm --no-deps -T -e "DB_NAME=${RESTORE_DB}" backend verify ||
+  die "the restored database is not compatible with this release; the live database is untouched"
+
+if (( CHECK )); then
+  compose exec -T db sh -c "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d postgres -c 'DROP DATABASE \"${RESTORE_DB}\"'" >/dev/null ||
+    warn "could not remove the rehearsal database ${RESTORE_DB}"
+  operation_set_phase complete
+  ok "restore rehearsal passed for recovery point ${RECOVERY_POINT}; no data was switched"
   exit 0
 fi
 
-# Owners and grants in the data dump may reference these roles. Prepare them
-# before dropping the existing database so globals errors remain recoverable.
-if [[ -n ${GLOBALS_FILE} ]]; then
-  log "restoring roles and grants from ${GLOBALS_FILE}"
-  compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' \
-    < "${stage_dir}/prepared-globals.sql" >/dev/null || die "globals restore failed; database was not recreated"
-fi
+info "stopping application writers"
+compose stop backend pgadmin >/dev/null
 
-if [[ ${MODE} == 'recreate' ]]; then
-  log "dropping and recreating '${db_name}'"
-  compose exec -T db sh -c \
-    'dropdb -U "$POSTGRES_USER" --if-exists --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" -O "$POSTGRES_USER" "$POSTGRES_DB"' ||
-    die "could not recreate the database"
-fi
+info "writing a pinned pre-cutover backup of ${LIVE_DB}"
+pre_cutover_backup="$(BACKUP_PINNED=1 "${SCRIPTS_DIR}/backup.sh" --print-path)" ||
+  die "the pre-cutover backup failed; nothing was switched"
+[[ -n ${pre_cutover_backup} ]] || die "the pre-cutover backup did not report a path; nothing was switched"
+write_restore_record cutover
 
-log "loading ${DUMP_FILE}"
-if [[ ${MODE} == 'recreate' ]]; then
-  # --single-transaction keeps a failed restore from leaving the database in a
-  # half-loaded state.
-  if ! compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-    < "${stage_dir}/data.sql" >/dev/null; then
-    die "restore failed; recovery backup: ${recovery_backup:-none (--no-backup)}"
-  fi
-else
-  if ! compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-    < "${stage_dir}/data.sql" >/dev/null; then
-    die "restore failed; recovery backup: ${recovery_backup:-none (--no-backup)}"
-  fi
-fi
+info "switching ${LIVE_DB} -> ${PREVIOUS_DB} and ${RESTORE_DB} -> ${LIVE_DB}"
+compose exec -T db sh -c "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d postgres -c 'ALTER DATABASE \"${LIVE_DB}\" RENAME TO \"${PREVIOUS_DB}\"'" >/dev/null ||
+  die "renaming the live database failed; both databases are retained. Run scripts/recover.sh"
+write_restore_record cutover-done
+compose exec -T db sh -c "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d postgres -c 'ALTER DATABASE \"${RESTORE_DB}\" RENAME TO \"${LIVE_DB}\"'" >/dev/null ||
+  die "renaming the restored database failed; run scripts/recover.sh"
 
-# --- verify -----------------------------------------------------------------
+info "starting and verifying the restored stack"
+activate_release "${CURRENT_RELEASE}" 240 \
+  "the restored database is live but readiness failed; both databases are retained. Run scripts/recover.sh" ||
+  die "the restored application did not become healthy; both databases are retained"
 
-table_count="$(compose exec -T db sh -c \
-  "psql -tA -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"select count(*) from information_schema.tables where table_schema = 'public'\"" |
-  tr -d '[:space:]')"
-
-if [[ ${table_count} =~ ^[0-9]+$ ]] && (( table_count > 0 )); then
-  ok "restore complete: ${table_count} table(s) in the public schema of '${db_name}'"
-else
-  die "restore verification found no public tables; recovery backup: ${recovery_backup:-none (--no-backup)}"
-fi
-
-if (( NO_BACKUP == 0 )); then
-  rm -f -- "${recovery_pin}"
-  prune_backups "${KEEP}"
-fi
-info "verify the restored database and arrange an approved backend restart on the enrolled project"
+write_restore_record complete
+ok "restore complete: application ${CURRENT_RELEASE:0:12} is running on the restored data (${RECOVERY_POINT})"
+info "previous database retained: ${PREVIOUS_DB}"
+info "pre-cutover backup retained: ${pre_cutover_backup}"
+warn "keep the previous database until the restore is accepted, then remove it with:"
+printf '  docker compose exec -T db psql -U "$POSTGRES_USER" -d postgres -c %s\n' \
+  "$(printf 'DROP DATABASE \\"%s\\"' "${PREVIOUS_DB}")"

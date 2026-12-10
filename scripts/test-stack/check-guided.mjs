@@ -6,35 +6,19 @@
  */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+
+import {
+  dismissTestEnvironmentNotice,
+  readRuntime,
+  requireRuntimeArg,
+} from "./stack-runtime.mjs";
 
 const require = createRequire(
   new URL("../../frontend/package.json", import.meta.url),
 );
 const { chromium } = require("@playwright/test");
-const args = process.argv.slice(2);
-const runtimeIndex = args.indexOf("--runtime");
-if (runtimeIndex < 0 || !args[runtimeIndex + 1]) {
-  console.error("error: --runtime PATH is required");
-  process.exit(2);
-}
-const runtime = path.resolve(args[runtimeIndex + 1]);
-
-function parseEnv(text) {
-  const values = {};
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.trim().startsWith("#")) continue;
-    const index = line.indexOf("=");
-    if (index > 0) values[line.slice(0, index)] = line.slice(index + 1);
-  }
-  return values;
-}
-
-const env = parseEnv(await readFile(path.join(runtime, "stack.env"), "utf8"));
-const accounts = JSON.parse(
-  await readFile(path.join(runtime, "accounts.json"), "utf8"),
-).accounts;
+const runtime = requireRuntimeArg();
+const { env, accounts } = await readRuntime(runtime);
 const baseURL = `http://127.0.0.1:${env.TEST_FRONTEND_PORT}`;
 const EVIDENCE_DB = "opencw_learning_evidence_v1";
 
@@ -43,6 +27,7 @@ const context = await browser.newContext({
   viewport: { width: 1280, height: 1000 },
 });
 const page = await context.newPage();
+await dismissTestEnvironmentNotice(page);
 const pageErrors = [];
 page.on("pageerror", (error) => pageErrors.push(String(error)));
 
@@ -51,6 +36,8 @@ await page.addInitScript(() => {
     value = 0;
     setValueAtTime() {}
     linearRampToValueAtTime() {}
+    setTargetAtTime() {}
+    cancelScheduledValues() {}
   }
   class FakeGain {
     gain = new FakeParam();
@@ -188,7 +175,9 @@ try {
         await option.waitFor({ state: "visible", timeout: 10_000 });
         await option.click();
       }
-      const proceed = page.getByRole("button", { name: "Continue" });
+      const proceed = page.getByRole("button", {
+        name: /^(Continue|Play next sound)$/,
+      });
       await proceed.waitFor({ timeout: 10_000 });
       await proceed.click();
     }

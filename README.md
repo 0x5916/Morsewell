@@ -25,7 +25,7 @@ Set `PUBLIC_API_BASE` in the frontend environment to the backend's `/v1` URL. Gu
 | [Frontend](frontend/README.md)           | Setup, scripts, static build, localization              |
 | [Backend](backend/README.md)             | Local API development and tests                         |
 | [API](backend/API.md)                    | Registered endpoints and request/response contracts     |
-| [Deployment](DEPLOYMENT.md)              | Host setup, configuration, exposure, recovery           |
+| [Deployment](DEPLOYMENT.md)              | Host setup, migrations, backups, exposure, recovery     |
 | [Operational scripts](scripts/README.md) | Commands, flags, safety behavior                        |
 | [Database tuning](db/README.md)          | Resource detection and PostgreSQL overrides             |
 | [Agent rules](AGENTS.md)                 | Repository boundaries and verification evidence         |
@@ -34,7 +34,7 @@ For the full stack, configure the root `example.env` as `.env`, then follow the 
 
 ## Architecture
 
-`frontend/` uses SvelteKit 3 with Svelte 5, TypeScript 6, Tailwind CSS v4, Paraglide, and the static adapter. `backend/` uses Go, Gin, and GORM. `db/` supplies PostgreSQL tuning; `scripts/` supplies operational automation. The root `docker-compose.yaml` connects these services, pgAdmin, and Cloudflare Tunnel.
+`frontend/` uses SvelteKit 3 with Svelte 5, TypeScript 6, Tailwind CSS v4, Paraglide, and the static adapter. `backend/` uses Go, Gin, and GORM; its database schema is embedded versioned SQL applied explicitly through the `api-server migrate` commands. `db/` supplies PostgreSQL tuning and role SQL; `scripts/` supplies operational automation. The root `docker-compose.yaml` connects these services, pgAdmin, and Cloudflare Tunnel.
 
 ## License
 

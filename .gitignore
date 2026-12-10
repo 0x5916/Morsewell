@@ -1,3 +1,7 @@
+# Python bytecode (operational test tooling)
+__pycache__/
+*.pyc
+
 # OS
 .DS_Store
 Thumbs.db
@@ -8,9 +12,11 @@ Thumbs.db
 
 .env*
 
-# Operational state written by scripts/ (database dumps, last-release record)
+# Operational state written by scripts/ (database dumps, operation and release records)
 backups/
-.deploy-state
+.morsewell-operation
+.morsewell-operation.lock
+.morsewell-release
 .morsewell-deployment.json
 
 # Live PostgreSQL data directory (bind mount target when POSTGRES_DATA_PATH is unset)
@@ -29,5 +35,3 @@ backups/
 
 # Disposable local acceptance stack credentials and runtime configuration
 /scripts/test-stack/runtime/
-
-/.morsewell-operations/

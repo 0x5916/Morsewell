@@ -1,162 +1,137 @@
 #!/usr/bin/env bash
-# Create a portable logical backup of the Morsewell database.
+# Create and publish a consistent logical PostgreSQL backup.
 #
-# Uses the same pg_dump pipeline that DEPLOYMENT.md section 6 documents, so the
-# documented restore command keeps working, and writes gzip-compressed plain-SQL
-# dumps into ${BACKUP_DIR}. Old dumps are rotated afterwards.
+# Each completed backup is a plain-SQL `pg_dump` archive (gzip compressed) plus a
+# small JSON manifest recording the database recovery point, checksum, size,
+# PostgreSQL version and deployed revision. A backup is published only after
+# the dump completed, gzip and SQL completeness checks passed, and the checksum
+# was recorded. Failed runs never replace or remove an existing backup.
 #
-# Credentials are read from inside the `db` container (POSTGRES_USER /
-# POSTGRES_DB are part of its environment), so the host never needs to handle
-# them.
+# Backups live in ${BACKUP_DIR}; the rotating retention applies there. Pinned
+# backups (pre-update, pre-cutover) live in ${BACKUP_DIR}/pinned and are never
+# pruned automatically: remove them manually after the operation is accepted.
 
 set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
-# backup.sh never prompts, so it has no --yes.
 COMMON_OPTS=('--dry-run')
-
 KEEP="${BACKUP_RETENTION:-14}"
-WITH_GLOBALS=1
 PRINT_PATH=0
+PINNED="${BACKUP_PINNED:-0}"
 
 usage() {
   print_help \
-    "Dump the Morsewell database to ${BACKUP_DIR} and rotate old dumps." \
+    "Dump the Morsewell database into ${BACKUP_DIR} with a verified manifest." \
     "scripts/backup.sh [options]" \
-    "--keep N              keep the newest N dumps; 0 disables pruning (default ${KEEP})" \
-    "--dir PATH            write dumps to PATH instead of ${BACKUP_DIR}" \
-    "--no-globals          skip the companion pg_dumpall --globals-only dump" \
-    "--print-path          print the new dump path on stdout and nothing else"
+    "--keep N              keep the newest N rotating backups; 0 disables pruning (default ${KEEP})" \
+    "--pinned              write a pinned backup that retention never removes" \
+    "--print-path          print only the new archive path on stdout"
 }
 
-operation_args=("$@")
 while (( $# )); do
   case "$1" in
     --keep)
       shift
       [[ $# && $1 =~ ^[0-9]+$ ]] || die "--keep needs a non-negative integer"
-      KEEP="$1"
-      ;;
-    --dir)
-      shift
-      [[ $# ]] || die "--dir needs a path"
-      BACKUP_DIR="$1"
-      ;;
-    --no-globals) WITH_GLOBALS=0 ;;
+      KEEP="$1" ;;
+    --pinned) PINNED=1 ;;
     --print-path) PRINT_PATH=1 ;;
     --dry-run) DRY_RUN=1 ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
+    -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
   shift
 done
-
 KEEP="$(parse_nonnegative_integer "${KEEP}" 'backup retention')"
-begin_operation backup "${operation_args[@]+"${operation_args[@]}"}"
+
+require_linux
 require_docker
 require_compose_file
+lock_deployment backup
+validate_deployment
+require_db_running
 
-# --print-path promises a clean stdout, so move the log stream aside before any
-# other output is produced.
-if (( PRINT_PATH )); then
-  LOG_STREAM=2
-fi
-
-# The dump has to run against a live server, so refuse early with a clear
-# message rather than emitting an empty file.
-if [[ ${DRY_RUN} == 0 ]]; then
-  db_state="$(container_state db)"
-  case ${db_state} in
-    running*) ;;
-    *) die "the 'db' service is ${db_state}; verify the enrolled database and arrange an approved restart" ;;
-  esac
-fi
-
+if (( PRINT_PATH )); then LOG_STREAM=2; fi
 ensure_backup_dir
-
-work_dir='' unpublished_globals='' unpublished_pin=''
-cleanup_backup() {
-  [[ -z ${unpublished_pin} ]] || rm -f -- "${unpublished_pin}"
-  [[ -z ${unpublished_globals} ]] || rm -f -- "${unpublished_globals}"
-  [[ -z ${work_dir} ]] || rm -rf -- "${work_dir}"
-  return 0
-}
-trap cleanup_backup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-if [[ ${DRY_RUN} == 0 ]]; then
-  umask 077
-  work_dir="$(mktemp -d "${BACKUP_DIR}/.backup.XXXXXX")" || die "cannot create backup staging directory"
-fi
-
+target_dir="${BACKUP_DIR}"
+(( PINNED == 0 )) || target_dir="${PINNED_DIR}"
 stamp="$(now_utc)"
-target="${BACKUP_DIR}/morsewell_${stamp}.sql.gz"
-if [[ -n ${BACKUP_RECOVERY_ID:-} ]]; then
-  [[ ${BACKUP_RECOVERY_ID} =~ ^[0-9a-f]{32}$ && ${BACKUP_PIN:-0} == 1 ]] ||
-    die "invalid pinned update recovery backup identifier"
-  target="${BACKUP_DIR}/morsewell_recovery_${BACKUP_RECOVERY_ID}.sql.gz"
-  [[ ! -e ${target} && ! -L ${target} ]] || die "planned recovery backup already exists"
-fi
-# Timestamps have one-second resolution, so two runs inside the same second would
-# otherwise silently overwrite each other. Keep both.
-if [[ -e ${target} ]]; then
+archive="${target_dir}/morsewell_${stamp}.sql.gz"
+if [[ -e ${archive} || -e ${archive%.sql.gz}.json ]]; then
   n=2
-  while [[ -e "${BACKUP_DIR}/morsewell_${stamp}-${n}.sql.gz" ]]; do
-    n=$(( n + 1 ))
-  done
-  target="${BACKUP_DIR}/morsewell_${stamp}-${n}.sql.gz"
+  while [[ -e "${target_dir}/morsewell_${stamp}-${n}.sql.gz" ]]; do n=$(( n + 1 )); done
+  stamp="${stamp}-${n}"
+  archive="${target_dir}/morsewell_${stamp}.sql.gz"
 fi
-partial="${work_dir:-${BACKUP_DIR}/.backup.XXXXXX}/data.sql"
-
-# Never publish a name that retention/default restore can discover until the
-# complete, nonempty SQL has been compressed and validated successfully.
-compress_sql() {
-  [[ -s $1 ]] || return 1
-  gzip -c -- "$1" > "$2" || return 1
-  gzip -t -- "$2"
-}
+manifest="${archive%.sql.gz}.json"
 
 if [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "acquire the shared deployment operation locks; stage and validate nonempty SQL/gzip before publishing ${target}"
-  dry_pipe "compose exec -T db sh -c 'pg_dump -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"' > ${partial}"
-  if (( WITH_GLOBALS )); then
-    dry_pipe "stage and validate pg_dumpall --globals-only before publishing $(companion_globals_for "${target}")"
-  fi
-  prune_backups "${KEEP}"
-else
-  info "dumping database to ${target}"
-  if ! compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > "${partial}"; then
-    die "pg_dump failed; no backup published. Check 'docker compose logs db'."
-  fi
-  compress_sql "${partial}" "${work_dir}/data.sql.gz" || die "empty SQL or failed gzip validation; no backup published"
-
-  if (( WITH_GLOBALS )); then
-    globals="$(companion_globals_for "${target}")"
-    if compose exec -T db sh -c 'pg_dumpall --globals-only -U "$POSTGRES_USER"' > "${work_dir}/globals.sql" &&
-       compress_sql "${work_dir}/globals.sql" "${work_dir}/globals.sql.gz"; then
-      mkdir -p -- "$(dirname -- "${globals}")"
-      mv -- "${work_dir}/globals.sql.gz" "${globals}"
-      unpublished_globals="${globals}"
-      log "wrote ${globals}"
-    else
-      [[ -z ${BACKUP_RECOVERY_ID:-} ]] || die "required pre-update globals backup failed"
-      warn "globals dump or validation failed; continuing without a roles/grants dump"
-    fi
-  fi
-
-  # Protect the returned path even when another dump has a future mtime.
-  unpublished_pin="${target}.restore-pin"
-  : > "${unpublished_pin}"
-  mv -- "${work_dir}/data.sql.gz" "${target}" || die "cannot publish validated backup"
-  [[ ${BACKUP_PIN:-0} != 1 ]] || unpublished_pin=''
-  unpublished_globals=''
-  ok "backup written: ${target} ($(human_size "${target}"))"
-  prune_backups "${KEEP}"
+  dry_pipe "would dump database ${COMPOSE_DB_NAME}, verify gzip/SQL completeness and checksum, then publish ${archive} and ${manifest}"
+  (( PINNED == 0 )) && prune_backups "${KEEP}"
+  (( PRINT_PATH )) && printf '%s\n' "${archive}"
+  exit 0
 fi
 
-if (( PRINT_PATH )); then
-  printf '%s\n' "${target}"
+umask 077
+work_dir="$(mktemp -d "${target_dir}/.backup.XXXXXX")" || die "cannot create a staging directory in ${target_dir}"
+cleanup() {
+  local status=$?
+  rm -rf -- "${work_dir}"
+  exit "${status}"
+}
+trap cleanup EXIT INT TERM
+
+db_recovery_point() {
+  compose exec -T db sh -c 'psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -c "SELECT to_char(current_timestamp AT TIME ZONE '\''UTC'\'', '\''YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'\'')"' |
+    tr -d '[:space:]'
+}
+
+db_version() {
+  compose exec -T db sh -c 'psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SHOW server_version"' |
+    tr -d '[:space:]'
+}
+
+info "dumping ${COMPOSE_DB_NAME} to ${archive}"
+recovery_start="$(db_recovery_point)" || die "cannot read the database recovery-point time"
+pg_version="$(db_version)" || pg_version=unknown
+
+if ! compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > "${work_dir}/data.sql" 2> "${work_dir}/dump.err"; then
+  warn "pg_dump failed: $(sed -n '1,3p' "${work_dir}/dump.err" | tr '\n' ' ')"
+  die "no backup was published; inspect: docker compose logs db"
 fi
+recovery_end="$(db_recovery_point)" || die "cannot read the database recovery-point time"
+
+[[ -s ${work_dir}/data.sql ]] || die "pg_dump produced no SQL; no backup was published"
+gzip -c -- "${work_dir}/data.sql" > "${work_dir}/data.sql.gz" || die "gzip compression failed; no backup was published"
+verify_backup_archive "${work_dir}/data.sql.gz" || die "no backup was published"
+checksum="$(sha256sum -- "${work_dir}/data.sql.gz" | cut -d' ' -f1)"
+[[ ${checksum} =~ ^[0-9a-f]{64}$ ]] || die "cannot checksum the backup; no backup was published"
+size="$(stat -c '%s' -- "${work_dir}/data.sql.gz")"
+revision="$(git_in_root rev-parse HEAD 2>/dev/null || echo unknown)"
+
+# pg_dump opens its consistent snapshot when the dump transaction starts, so the
+# start time is the recovery point; the end time only bounds how long it took.
+cat > "${work_dir}/manifest.json" <<EOF
+{"version":1,"archive":"$(basename -- "${archive}")","format":"pg_dump-plain-gzip","environment":"${DEPLOYMENT_ENV}","project":"${PROJECT}","database":"${COMPOSE_DB_NAME}","recovery_point":"${recovery_start}","dump_started":"${recovery_start}","dump_completed":"${recovery_end}","recorded_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","revision":"${revision}","postgres_version":"${pg_version}","size_bytes":${size},"sha256":"${checksum}"}
+EOF
+chmod 600 "${work_dir}/data.sql.gz" "${work_dir}/manifest.json"
+
+# Publish the archive first, the manifest last: restore only accepts a pair, so
+# an interrupted publish leaves an ignored orphan rather than an incomplete backup.
+mv -f -- "${work_dir}/data.sql.gz" "${archive}" || die "cannot publish ${archive}"
+# Verify the published bytes, not just the staging copy. The manifest is written
+# only after this succeeds, so a complete pair really was verified.
+published_checksum="$(sha256sum -- "${archive}" | cut -d' ' -f1)"
+[[ ${published_checksum} == "${checksum}" ]] || die "the published archive checksum changed; no manifest was written"
+verify_backup_archive "${archive}" || die "the published archive failed verification; no manifest was written"
+mv -f -- "${work_dir}/manifest.json" "${manifest}" || die "cannot publish ${manifest}"
+ok "backup published: ${archive} ($(human_size "${archive}"), recovery point ${recovery_start})"
+
+rm -rf -- "${work_dir}"
+trap - EXIT
+if (( PINNED == 0 )); then
+  prune_backups "${KEEP}"
+fi
+(( PRINT_PATH )) && printf '%s\n' "${archive}"
+exit 0

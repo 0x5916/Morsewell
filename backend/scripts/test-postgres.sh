@@ -4,8 +4,8 @@
 # Why: the PostgreSQL-backed integration tests are skipped unless
 # MORSEWELL_TEST_DATABASE_DSN points at an already-migrated, disposable database
 # (see backend/README.md). This script creates that database, bootstraps the
-# current schema through the repository's own migration test, runs the suite,
-# and removes the container and all of its data afterwards.
+# current schema through the repository's own `api-server migrate up` command,
+# runs the suite, and removes the container and all of its data afterwards.
 #
 # Safety properties:
 #   * A uniquely named container, a random password, and an ephemeral loopback
@@ -169,19 +169,23 @@ if (( ! HOST_TZ )); then
   ENVIRONMENT+=(TZ=UTC)
 fi
 
-echo "bootstrapping schema through TestHistoryMigrationPreservesData"
-"${ENVIRONMENT[@]}" MORSEWELL_TEST_DATABASE_DSN="$DSN" \
-  go test -count=1 -run '^TestHistoryMigrationPreservesData$' ./internal/databases
+echo "bootstrapping schema through the migrate command"
+"${ENVIRONMENT[@]}" go run ./cmd/api-server migrate up --dsn "$DSN"
+
+echo "checking migrate status is clean"
+"${ENVIRONMENT[@]}" go run ./cmd/api-server migrate status --dsn "$DSN"
 
 TABLES_AFTER="$(docker exec "$NAME" psql -U "$DB_USER" -d "$DB_NAME" -tAc \
   "select count(*) from information_schema.tables where table_schema='public';")"
 INDEX_PRESENT="$(docker exec "$NAME" psql -U "$DB_USER" -d "$DB_NAME" -tAc \
   "select count(*) from pg_indexes where schemaname='public' and indexname='idx_users_verified_email';")"
-if [[ ${TABLES_AFTER//[[:space:]]/} -lt 1 || ${INDEX_PRESENT//[[:space:]]/} != 1 ]]; then
-  echo "migration landed somewhere else: container tables=$TABLES_AFTER index=$INDEX_PRESENT" >&2
+HISTORY_ROWS="$(docker exec "$NAME" psql -U "$DB_USER" -d "$DB_NAME" -tAc \
+  "select count(*) from schema_migrations;")"
+if [[ ${TABLES_AFTER//[[:space:]]/} -lt 20 || ${INDEX_PRESENT//[[:space:]]/} != 1 || ${HISTORY_ROWS//[[:space:]]/} -lt 2 ]]; then
+  echo "migration landed somewhere else: container tables=$TABLES_AFTER index=$INDEX_PRESENT history=$HISTORY_ROWS" >&2
   exit 1
 fi
-echo "verified: schema and required index exist inside $NAME (DSN target proven)"
+echo "verified: schema, required index and migration history exist inside $NAME (DSN target proven)"
 
 if (( RACE )); then
   TEST_ARGS=(-count=1 -race -p 1
