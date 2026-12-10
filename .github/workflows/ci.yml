@@ -204,9 +204,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('frontend/package-lock.json') }}
+          key: playwright-ubuntu-24.04-${{ matrix.browser }}-${{ hashFiles('frontend/package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ matrix.browser }}-
+            playwright-ubuntu-24.04-${{ matrix.browser }}-
       - name: Install Playwright browsers
         run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Build with the synthetic Google client ID
