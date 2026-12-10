@@ -168,7 +168,7 @@ jobs:
     name: Frontend browser tests (${{ matrix.browser }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
