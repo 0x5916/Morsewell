@@ -15,7 +15,7 @@ On `start`, the script starts `db`, waits for it, applies the same explicit `bac
 
 ## Commands
 
-Run from the repository root. `start` and `stop` preserve data; `reset` and `clean` require the explicit `--yes` safety flag.
+Run from the repository root. `start` and `stop` preserve data. `reset` and `clean` require the explicit `--yes` safety flag and delete this stack's test database and runtime credentials; no test data is migrated.
 
 ```sh
 scripts/test-stack/manage.sh start          # start, reusing the existing test database
@@ -34,7 +34,7 @@ scripts/test-stack/manage.sh smoke          # cross-browser navigation/login/off
 
 After a Mac restart, start Docker Desktop and run `manage.sh start`. The PostgreSQL data volume and mode-600 runtime credentials remain until `reset --yes` or `clean --yes`.
 
-A stack created for the previous standalone Compose file (or before explicit migrations) must be recreated once with `scripts/test-stack/manage.sh reset --yes`. `start` refuses an older `runtime/stack.env` instead of guessing. The same reset is required once for stack version 2, which bind-mounted PostgreSQL data under `runtime/postgres`; stack version 3 uses a Docker-managed volume so the image's postgres user can initialise it on Linux hosts.
+A stack created for the previous standalone Compose file (or before explicit migrations) must be recreated once with `scripts/test-stack/manage.sh reset --yes`. `start` refuses an older `runtime/stack.env` instead of guessing. The same reset is required once for stack version 2, which bind-mounted PostgreSQL data under `runtime/postgres`; stack version 3 uses a Docker-managed volume so the image's postgres user can initialise it on Linux hosts. `reset --yes` deletes the version-2 test data and credentials rather than migrating them.
 
 ## Test accounts
 

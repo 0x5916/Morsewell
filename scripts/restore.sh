@@ -207,7 +207,7 @@ activate_release "${CURRENT_RELEASE}" 240 \
   die "the restored application did not become healthy; both databases are retained"
 
 # Cleanup is deliberately manual: print one command that uses the enrolled
-# project, environment file and database administrator, and passes the SQL as a
+# project, environment file and canonical Compose file, and passes the SQL as a
 # single quoted argument. The operator decides when the previous database is
 # no longer needed, then runs it unchanged.
 previous_database_cleanup_command() {
@@ -215,8 +215,8 @@ previous_database_cleanup_command() {
   admin_user="$(env_get POSTGRES_USER || true)"
   [[ -n ${admin_user} ]] ||
     die "${ENV_FILE}: POSTGRES_USER is required to print the previous-database cleanup command"
-  printf "docker compose --project-name %q --project-directory %q --env-file %q exec -T db psql -U %q -d postgres -c 'DROP DATABASE \"%s\"'" \
-    "${PROJECT}" "${ROOT_DIR}" "${ENV_FILE}" "${admin_user}" "${PREVIOUS_DB}"
+  printf "docker compose --project-name %q --project-directory %q --env-file %q -f %q exec -T db psql -U %q -d postgres -c 'DROP DATABASE \"%s\"'" \
+    "${PROJECT}" "${ROOT_DIR}" "${ENV_FILE}" "${COMPOSE_BASE_FILE}" "${admin_user}" "${PREVIOUS_DB}"
 }
 
 write_restore_record complete

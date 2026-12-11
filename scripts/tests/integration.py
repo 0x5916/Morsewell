@@ -826,21 +826,38 @@ def test_restore_separate_database_and_update_after(suite):
           "live and previous databases should be the only databases for this installation")
 
     # The printed cleanup command must run unchanged from outside the checkout:
-    # it names the enrolled project and env file and passes the SQL as one argument.
+    # it names the enrolled project, env file and canonical Compose file, and
+    # passes the SQL as one argument. Pin the file so a stray override cannot
+    # change what the operator executes.
     cleanup = [line.strip() for line in restored.out.splitlines()
                if line.strip().startswith("docker compose ") and "DROP DATABASE" in line]
     truth(len(cleanup) == 1,
           "restore should print exactly one previous-database cleanup command: %r" % cleanup)
     cleanup_command = cleanup[0]
+    compose_file = os.path.join(stack.repo, BASE_COMPOSE)
     truth("--project-name %s" % stack.project in cleanup_command,
           "the printed cleanup command must name the enrolled project: %s" % cleanup_command)
     truth("--env-file %s" % stack.env_path in cleanup_command,
           "the printed cleanup command must name the enrolled env file: %s" % cleanup_command)
+    truth("-f %s" % compose_file in cleanup_command,
+          "the printed cleanup command must pin the canonical Compose file: %s" % cleanup_command)
     truth("'DROP DATABASE \"%s\"'" % previous_db in cleanup_command,
           "the printed cleanup command must quote the SQL as one psql argument: %s" % cleanup_command)
-    cleaned = run_cmd(["/bin/bash", "-c", cleanup_command], cwd="/tmp", env=stack.env(),
-                      timeout=OP_TIMEOUT)
-    expect_ok(cleaned, "the printed previous-database cleanup command must be executable as printed")
+    override = os.path.join(stack.repo, "docker-compose.override.yaml")
+    with open(override, "w", encoding="utf-8") as handle:
+        handle.write(
+            "services:\n"
+            "  db:\n"
+            "    environment:\n"
+            "      MORSEWELL_OVERRIDE_GUARD: ${MORSEWELL_OVERRIDE_GUARD:?unsupported override must not load}\n"
+        )
+    try:
+        cleaned = run_cmd(["/bin/bash", "-c", cleanup_command], cwd="/tmp", env=stack.env(),
+                          timeout=OP_TIMEOUT)
+        expect_ok(cleaned,
+                  "the printed previous-database cleanup command must ignore an unsupported Compose override")
+    finally:
+        os.remove(override)
     truth(not stack.db_exists(previous_db),
           "the printed cleanup command should drop the previous database")
     equal(stack.user_count("restore"), 5,
