@@ -534,6 +534,52 @@ require_local_docker
     truth(local.returncode == 0, "a local Docker socket must remain supported")
 
 
+def check_operation_lock_metadata(_tmp):
+    lock = os.path.join(_tmp, "data.lock")
+    snippet = """
+source "$1/scripts/lib/common.sh"
+LOCK_FILE="$2"
+acquire_lock "$3"
+"""
+    history = "".join(
+        "pid=%d operation=historical-%d started=2026-01-01T00:00:00Z\n" % (1000 + index, index)
+        for index in range(20)
+    )
+    with open(lock, "w", encoding="utf-8") as handle:
+        handle.write(history)
+    inode = os.stat(lock).st_ino
+
+    handle = open(lock, "r+", encoding="utf-8")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        before = open(lock, "rb").read()
+        refused = bash_snippet(snippet, ROOT, lock, "backup", expect=1)
+        combined = refused.stdout + refused.stderr
+        contains(combined, "another operation is already running", "a held lock must refuse a second operation")
+        contains(combined, "operation=historical-19", "the refusal must name the current holder")
+        truth("operation=historical-0 " not in combined,
+              "the refusal must not concatenate historical lock holders")
+        truth(open(lock, "rb").read() == before, "a refused acquirer must not rewrite lock metadata")
+        truth(os.stat(lock).st_ino == inode, "a refused acquirer must not replace the lock inode")
+    finally:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+
+    accepted = bash_snippet(snippet, ROOT, lock, "update")
+    truth(accepted.returncode == 0, "an uncontended acquisition must succeed")
+    content = open(lock, "r", encoding="utf-8").read()
+    truth(len(content.splitlines()) == 1, "acquiring the lock must replace stale metadata, got %r" % content)
+    truth(content.startswith("pid="), "the lock must record the current holder: %r" % content)
+    truth(os.stat(lock).st_ino == inode, "metadata replacement must keep the lock inode")
+
+    for operation in ("backup", "restore", "update"):
+        bash_snippet(snippet, ROOT, lock, operation)
+        content = open(lock, "r", encoding="utf-8").read()
+        truth(len(content.splitlines()) == 1,
+              "repeated %s operations must not accumulate lock metadata, got %r" % (operation, content))
+        truth(os.path.getsize(lock) < 200,
+              "the lock file must stay bounded, got %s bytes" % os.path.getsize(lock))
+
 
 def check_data_directory_validation(_tmp):
     target = os.path.join(_tmp, "postgres")
@@ -597,6 +643,7 @@ CHECKS = [
     ("pgadmin_credential_escaping", check_pgadmin_renderer_escapes_credentials),
     ("migration_cli_capability_guard", check_migration_cli_capability_guard),
     ("local_docker_endpoint", check_local_docker_endpoint),
+    ("operation_lock_metadata", check_operation_lock_metadata),
     ("data_directory_validation", check_data_directory_validation),
 ]
 

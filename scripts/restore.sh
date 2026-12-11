@@ -58,7 +58,8 @@ if [[ -z ${DUMP_FILE} ]]; then
   DUMP_FILE="$(latest_backup)" || true
   [[ -n ${DUMP_FILE} ]] || die "no complete backup found in ${BACKUP_DIR}; pass a file explicitly"
 else
-  DUMP_FILE="$(resolve_file "${DUMP_FILE}")" || die "cannot find backup '${DUMP_FILE}'"
+  requested_file="${DUMP_FILE}"
+  DUMP_FILE="$(resolve_file "${requested_file}")" || die "cannot find backup '${requested_file}'"
 fi
 DUMP_FILE="$(cd -- "$(dirname -- "${DUMP_FILE}")" && pwd -P)/$(basename -- "${DUMP_FILE}")"
 [[ -f ${DUMP_FILE} && ! -L ${DUMP_FILE} ]] || die "backup must be a regular file: ${DUMP_FILE}"
@@ -205,10 +206,23 @@ activate_release "${CURRENT_RELEASE}" 240 \
   "the restored database is live but readiness failed; both databases are retained. Run scripts/recover.sh" ||
   die "the restored application did not become healthy; both databases are retained"
 
+# Cleanup is deliberately manual: print one command that uses the enrolled
+# project, environment file and database administrator, and passes the SQL as a
+# single quoted argument. The operator decides when the previous database is
+# no longer needed, then runs it unchanged.
+previous_database_cleanup_command() {
+  local admin_user
+  admin_user="$(env_get POSTGRES_USER || true)"
+  [[ -n ${admin_user} ]] ||
+    die "${ENV_FILE}: POSTGRES_USER is required to print the previous-database cleanup command"
+  printf "docker compose --project-name %q --project-directory %q --env-file %q exec -T db psql -U %q -d postgres -c 'DROP DATABASE \"%s\"'" \
+    "${PROJECT}" "${ROOT_DIR}" "${ENV_FILE}" "${admin_user}" "${PREVIOUS_DB}"
+}
+
 write_restore_record complete
 ok "restore complete: application ${CURRENT_RELEASE:0:12} is running on the restored data (${RECOVERY_POINT})"
 info "previous database retained: ${PREVIOUS_DB}"
 info "pre-cutover backup retained: ${pre_cutover_backup}"
-warn "keep the previous database until the restore is accepted, then remove it with:"
-printf '  docker compose exec -T db psql -U "$POSTGRES_USER" -d postgres -c %s\n' \
-  "$(printf 'DROP DATABASE \\"%s\\"' "${PREVIOUS_DB}")"
+warn "the previous database still holds the pre-restore data; do not remove it until the restore is accepted and you have verified it is no longer needed"
+warn "removing it is irreversible and is not automated; after that verification, run:"
+printf '  %s\n' "$(previous_database_cleanup_command)"

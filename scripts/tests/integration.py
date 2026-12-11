@@ -756,6 +756,10 @@ def test_corrupted_backup_rejection(suite):
                                    expect=1, timeout=OP_TIMEOUT)
     contains(foreign_refused.out, "belongs to production",
              "a cross-environment archive must require explicit authorization")
+    missing = stack.script("restore.sh", "--file", "/tmp/morsewell-missing-backup.sql.gz",
+                           "--check", "--yes", expect=1, timeout=SHORT_TIMEOUT)
+    contains(missing.out, "cannot find backup '/tmp/morsewell-missing-backup.sql.gz'",
+             "a missing backup refusal must keep the requested path in the diagnostic")
     equal(stack.databases_like("%_restore_%"), [], "no staging database should exist after refusals")
     equal(stack.status(), 0, "the live deployment must remain healthy")
     equal(stack.user_count("corrupt"), 2, "refusals must not modify data")
@@ -820,6 +824,28 @@ def test_restore_separate_database_and_update_after(suite):
           "previous database should keep the pre-restore data")
     equal(sorted(stack.databases_like("%s%%" % live_db)), sorted([live_db, previous_db]),
           "live and previous databases should be the only databases for this installation")
+
+    # The printed cleanup command must run unchanged from outside the checkout:
+    # it names the enrolled project and env file and passes the SQL as one argument.
+    cleanup = [line.strip() for line in restored.out.splitlines()
+               if line.strip().startswith("docker compose ") and "DROP DATABASE" in line]
+    truth(len(cleanup) == 1,
+          "restore should print exactly one previous-database cleanup command: %r" % cleanup)
+    cleanup_command = cleanup[0]
+    truth("--project-name %s" % stack.project in cleanup_command,
+          "the printed cleanup command must name the enrolled project: %s" % cleanup_command)
+    truth("--env-file %s" % stack.env_path in cleanup_command,
+          "the printed cleanup command must name the enrolled env file: %s" % cleanup_command)
+    truth("'DROP DATABASE \"%s\"'" % previous_db in cleanup_command,
+          "the printed cleanup command must quote the SQL as one psql argument: %s" % cleanup_command)
+    cleaned = run_cmd(["/bin/bash", "-c", cleanup_command], cwd="/tmp", env=stack.env(),
+                      timeout=OP_TIMEOUT)
+    expect_ok(cleaned, "the printed previous-database cleanup command must be executable as printed")
+    truth(not stack.db_exists(previous_db),
+          "the printed cleanup command should drop the previous database")
+    equal(stack.user_count("restore"), 5,
+          "dropping the previous database must not touch the restored live database")
+
     pre_cutover = record.get("pre_cutover_backup")
     truth(pre_cutover and os.path.isfile(pre_cutover), "pinned pre-cutover backup should be retained: %r" % pre_cutover)
     equal(os.path.dirname(pre_cutover), stack.pinned_dir, "pre-cutover backup should live in the pinned directory")

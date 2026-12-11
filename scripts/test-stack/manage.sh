@@ -13,7 +13,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 RUNTIME="$SCRIPT_DIR/runtime"
 STACK_ENV="$RUNTIME/stack.env"
 PROJECT="morsewell-final-acceptance"
-STACK_VERSION=2
+STACK_VERSION=3
 COMPOSE_FILES=(-f "$REPO_ROOT/docker-compose.yaml" -f "$SCRIPT_DIR/compose.override.yaml")
 # Stacks initialized before the rebrand keep their containers and database until reset.
 if [[ -f "$STACK_ENV" ]] && ! grep -Fxq "COMPOSE_PROJECT_NAME=$PROJECT" "$STACK_ENV"; then
@@ -109,7 +109,6 @@ PUBLIC_API_BASE=/v1
 PRERENDER_ORIGIN=http://127.0.0.1:$frontend_port
 PUBLIC_TEST_ENVIRONMENT=true
 PUBLIC_OFFICIAL_URL=https://morsewell.com
-POSTGRES_DATA_PATH=$RUNTIME/postgres
 PGADMIN_DEFAULT_EMAIL=acceptance@example.invalid
 PGADMIN_DEFAULT_PASSWORD=$password
 CLOUDFLARED_TUNNEL_TOKEN=
@@ -194,7 +193,7 @@ stack_status() {
   echo "Containers:"
   docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
     --format '  {{.Names}}  {{.Status}}  {{.Ports}}'
-  echo "Data directory: $RUNTIME/postgres"
+  echo "Database volume: ${PROJECT}_postgres_data"
 
   if curl --fail --silent --show-error --max-time 3 \
     "http://127.0.0.1:$api_port/v1/health"; then
@@ -278,7 +277,36 @@ remove_runtime() {
     "$SCRIPT_DIR/runtime") ;;
     *) die "refusing to remove unexpected runtime path: $RUNTIME" ;;
   esac
+  remove_legacy_data_directory
   rm -rf -- "$RUNTIME"
+}
+
+# Earlier stacks bind-mounted PostgreSQL data under runtime/postgres. On Linux
+# that directory can contain files owned by the image's postgres user, so a
+# plain rm cannot traverse it. Remove only that subtree in a one-shot root
+# container using a local PostgreSQL image; never chown host files or remove
+# anything outside the checked runtime path.
+remove_legacy_data_directory() {
+  local legacy="$RUNTIME/postgres" image=''
+  [[ -e "$legacy" ]] || return 0
+  if rm -rf -- "$legacy" 2>/dev/null; then return 0; fi
+  if [[ -f "$STACK_ENV" ]]; then
+    image="$(run_compose config --images 2>/dev/null | sed -n '/^postgres:/{p;q}')" || true
+  fi
+  if [[ -z "$image" ]]; then
+    # A previous interrupted reset may already have removed stack.env; any local
+    # PostgreSQL image can run the scoped rm, because the entrypoint is bypassed.
+    image="$(docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | sed -n '/^postgres:/{p;q}')" || true
+  fi
+  [[ -n "$image" ]] ||
+    die "cannot remove legacy data directory $legacy; remove it manually"
+  echo "Removing legacy bind-mounted database data in $legacy with $image..."
+  docker run --rm --network none --user 0:0 --entrypoint sh \
+    --tmpfs /var/lib/postgresql \
+    -v "$RUNTIME:/legacy-runtime" "$image" \
+    -c 'rm -rf /legacy-runtime/postgres' ||
+    die "could not remove legacy data directory $legacy"
+  rmdir -- "$legacy" 2>/dev/null || true
 }
 
 down_stack() {
@@ -302,8 +330,6 @@ start_stack() {
   require_node
   ensure_environment
   render_nginx
-  mkdir -p "$RUNTIME/postgres"
-  chmod 700 "$RUNTIME/postgres"
   run_compose build backend frontend
   run_compose up -d db
   wait_for_db
