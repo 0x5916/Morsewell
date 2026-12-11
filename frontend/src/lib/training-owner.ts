@@ -22,6 +22,38 @@ export function getTrainingOwner(): string {
   return epoch === 1 ? `account:${id}` : `account:${id}:${epoch}`;
 }
 
+/**
+ * Render-safe owner resolution. Fenced mutation paths keep using the throwing
+ * `getTrainingOwner()`; pages and components use this so corrupt storage shows
+ * a recovery state instead of crashing the route.
+ */
+export type TrainingOwnerResolution = { ok: true; owner: string } | { ok: false };
+
+export function tryGetTrainingOwner(): TrainingOwnerResolution {
+  try {
+    return { ok: true, owner: getTrainingOwner() };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Remove a corrupt generation pointer for the signed-in account after explicit
+ * user confirmation. No learning records are deleted; the account falls back to
+ * its generation-one partition and the next load recovers normally.
+ */
+export function resetInvalidTrainingEpoch(): boolean {
+  const id = getAuthAccountId();
+  if (!id || typeof window === 'undefined') return false;
+  try {
+    window.localStorage?.removeItem(trainingEpochKey(id));
+  } catch {
+    return false;
+  }
+  window.dispatchEvent(new Event(changedEvent));
+  return true;
+}
+
 export function publishTrainingEpoch(accountId: string, epoch: number) {
   localStorage.setItem(trainingEpochKey(accountId), String(epoch));
   window.dispatchEvent(new Event(changedEvent));

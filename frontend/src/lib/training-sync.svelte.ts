@@ -112,9 +112,18 @@ async function refreshStatus(owner: string, generation: number) {
     });
 }
 
+function currentOwner(): string | null {
+  try {
+    return getTrainingOwner();
+  } catch {
+    return null;
+  }
+}
+
 function scheduleRetry(error: unknown) {
   clearTimeout(timer);
-  if (!mounted || !getTrainingOwner().startsWith('account:')) return;
+  const retryOwner = currentOwner();
+  if (!mounted || !retryOwner?.startsWith('account:')) return;
   const delay = Math.max(
     error instanceof RequestTimeoutError ? REQUEST_TIMEOUT_MS : 0,
     error instanceof TrainingSyncError ? error.retryAfterMs : 0,
@@ -133,18 +142,23 @@ export interface TrainingSyncOptions {
 
 /** Run one account's uploads and downloads under an origin-wide cooperative lock. */
 export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promise<void> {
-  if (!mounted || !getTrainingOwner().startsWith('account:') || !navigator.onLine) return;
+  const resolvedOwner = currentOwner();
+  if (!mounted || !resolvedOwner?.startsWith('account:') || !navigator.onLine) {
+    if (mounted && resolvedOwner === null)
+      publish({ syncing: false, error: 'TRAINING_OWNER_UNAVAILABLE' });
+    return;
+  }
   const reason = options.reason ?? 'other';
   countTrigger(reason);
   const session = getAuthSession();
-  const owner = getTrainingOwner();
+  const owner = resolvedOwner;
   if (inFlight?.generation === session.generation && inFlight.owner === owner) {
     inFlight.rerun = true;
     return inFlight.promise;
   }
   const signal = controller.signal;
   const current = () =>
-    mounted && !signal.aborted && isAuthSessionCurrent(session) && getTrainingOwner() === owner;
+    mounted && !signal.aborted && isAuthSessionCurrent(session) && currentOwner() === owner;
   const entry = { owner, generation: session.generation, promise: Promise.resolve(), rerun: false };
   diagnostics.rounds++;
   const began = Date.now();

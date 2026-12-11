@@ -98,6 +98,8 @@ export interface LearningSnapshot {
   evidenceRevision?: number;
   /** Persisted revision of projected training content at projection time. */
   trainingRevision?: number;
+  /** Attempt rows behind `knownCharacters` at projection time. */
+  trainingAttemptCount?: number;
   /** Persisted completeness facts at projection time (wake verification). */
   evidenceRecordCount?: number;
   evidenceCompletedRecordCount?: number | null;
@@ -124,6 +126,7 @@ export interface LearningSnapshotOptions {
   knownCharacters?: readonly string[];
   evidenceRevision?: number;
   trainingRevision?: number;
+  trainingAttemptCount?: number;
   evidenceRecordCount?: number;
   evidenceCompletedRecordCount?: number | null;
   evidenceCompletedAt?: string | null;
@@ -568,6 +571,7 @@ export function projectLearningSnapshot(
     knownCharacters,
     evidenceRevision: options.evidenceRevision ?? 0,
     trainingRevision: options.trainingRevision ?? 0,
+    trainingAttemptCount: options.trainingAttemptCount ?? 0,
     evidenceRecordCount: options.evidenceRecordCount ?? 0,
     evidenceCompletedRecordCount: options.evidenceCompletedRecordCount ?? null,
     evidenceCompletedAt: options.evidenceCompletedAt ?? null,
@@ -605,6 +609,7 @@ export async function loadLearningSnapshot(
   let historyMeta: HistoryStateMeta | null = null;
   let evidenceRevision = options.evidenceRevision ?? 0;
   let trainingRevision = options.trainingRevision ?? 0;
+  let trainingAttemptCount = options.trainingAttemptCount ?? 0;
   let evidenceRecordCount = options.evidenceRecordCount ?? 0;
   let evidenceCompletedRecordCount = options.evidenceCompletedRecordCount ?? null;
   let evidenceCompletedAt = options.evidenceCompletedAt ?? null;
@@ -651,12 +656,12 @@ export async function loadLearningSnapshot(
     let db: IDBDatabase | null = null;
     try {
       db = await openTrainingDb();
-      known = recordedCharacters(
-        await createAttemptRepository(db, options.ownerKey).getAttemptsByTimeRange(
-          '0001-01-01T00:00:00.000Z',
-          options.nowIso ?? new Date().toISOString()
-        )
+      const attempts = await createAttemptRepository(db, options.ownerKey).getAttemptsByTimeRange(
+        '0001-01-01T00:00:00.000Z',
+        options.nowIso ?? new Date().toISOString()
       );
+      known = recordedCharacters(attempts);
+      trainingAttemptCount = attempts.length;
       trainingRevision = await withTransaction(db, OWNED_STORES.meta, 'readonly', (stores) =>
         readTrainingContentRevision(stores, options.ownerKey)
       );
@@ -673,6 +678,7 @@ export async function loadLearningSnapshot(
     historyCompleteness,
     evidenceRevision,
     trainingRevision,
+    trainingAttemptCount,
     evidenceRecordCount,
     evidenceCompletedRecordCount,
     evidenceCompletedAt,

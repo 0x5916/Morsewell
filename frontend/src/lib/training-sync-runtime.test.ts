@@ -267,3 +267,102 @@ describe('training sync coordination', () => {
     expect(runtime.trainingSyncState.version).toBeGreaterThan(0);
   });
 });
+
+describe('training freshness discovery and exercised failures', () => {
+  const owner = () => `account:${auth.id}`;
+
+  async function ageLastSync(ageMs: number) {
+    const { openTrainingDb } = await import('./data/training-db');
+    const db = await openTrainingDb(window.indexedDB);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('owned_meta', 'readwrite');
+        tx.objectStore('owned_meta').put({
+          ownerKey: owner(),
+          key: 'sync:last',
+          value: new Date(Date.now() - ageMs).toISOString()
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  it('skips focus inside the freshness window and discovers remote changes after it', async () => {
+    dispose = runtime.initializeTrainingSync();
+    await vi.waitFor(() => expect(auth.request).toHaveBeenCalled());
+    await vi.waitFor(() => expect(runtime.trainingSyncState.syncing).toBe(false));
+    const calls = auth.request.mock.calls.length;
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(auth.request.mock.calls.length).toBe(calls);
+
+    await ageLastSync(2 * 60_000);
+    const { attemptToWire } = await import('./training-wire');
+    const attempt = {
+      schemaVersion: 1,
+      id: 'remote-attempt',
+      sessionId: 'remote-session',
+      promptId: 'remote-prompt',
+      promptKind: 'recall',
+      targetCharacter: 'K',
+      enteredText: 'K',
+      isCorrect: true,
+      classification: 'automatic',
+      latencyMs: 900,
+      replayCount: 0,
+      inputMode: 'keyboard',
+      charWpm: 20,
+      effWpm: 12,
+      freqHz: 600,
+      createdAt: '2026-11-01T00:00:00.000Z'
+    } as import('./training/v2/types').AttemptEvent;
+    const before = runtime.trainingSyncState.dataVersion;
+    auth.request.mockImplementation(async (path: string) => {
+      if (path.includes('/changes'))
+        return Response.json({
+          changes: [{ revision: '1', kind: 'attempt', record: attemptToWire(attempt) }],
+          has_more: false,
+          next_cursor: 'remote-cursor'
+        });
+      return Response.json({ acknowledged_ids: [], rejected_sessions: [], rejected_events: [] });
+    });
+    await runtime.syncTrainingNow({ reason: 'test' });
+    await vi.waitFor(() => expect(runtime.trainingSyncState.syncing).toBe(false));
+    expect(runtime.trainingSyncState.dataVersion).toBe(before + 1);
+    const { openTrainingDb } = await import('./data/training-db');
+    const { createAttemptRepository } = await import('./data/attempt-repository');
+    const db = await openTrainingDb(window.indexedDB);
+    try {
+      expect(await createAttemptRepository(db, owner()).countAttempts()).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('actually exercises a 503 failure and recovers on retry', async () => {
+    let failuresReached = 0;
+    auth.request.mockImplementation((path: string) => {
+      if (path.includes('/changes')) {
+        failuresReached += 1;
+        return Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+      }
+      return Response.json({ acknowledged_ids: [], rejected_sessions: [], rejected_events: [] });
+    });
+    dispose = runtime.initializeTrainingSync();
+    await runtime.syncTrainingNow({ force: true, reason: 'test' });
+    await vi.waitFor(() => expect(runtime.trainingSyncState.syncing).toBe(false));
+    expect(failuresReached).toBeGreaterThan(0);
+    expect(runtime.trainingSyncState.error).toBe('SERVICE_UNAVAILABLE');
+    expect(runtime.trainingSyncState.synced).toBe(false);
+
+    auth.request.mockImplementation(async () =>
+      Response.json({ changes: [], has_more: false, next_cursor: 'recovered' })
+    );
+    await runtime.syncTrainingNow({ force: true, reason: 'retry' });
+    expect(runtime.trainingSyncState.error).toBeNull();
+    expect(runtime.trainingSyncState.synced).toBe(true);
+  });
+});

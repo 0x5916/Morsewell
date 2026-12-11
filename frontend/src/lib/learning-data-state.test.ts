@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import type { EvidenceRecord } from './data/learning-evidence';
+import type { AttemptEvent } from './training/v2/types';
 
 const auth = vi.hoisted(() => ({
   id: 'a' as string | null,
@@ -470,6 +471,56 @@ describe('account scope and invalidation', () => {
       expect(state.learningDataDiagnostics().skippedUnchanged).toBeGreaterThan(0)
     );
     expect(state.learningDataDiagnostics().projections).toBe(before);
+  });
+
+  it('detects externally cleared training attempts even when the revision is unchanged', async () => {
+    const { openTrainingDb } = await import('./data/training-db');
+    const { createAttemptRepository } = await import('./data/attempt-repository');
+    const attempt: AttemptEvent = {
+      schemaVersion: 1,
+      id: 'attempt-k',
+      sessionId: 'session-k',
+      promptId: 'prompt-k',
+      promptKind: 'recall',
+      targetCharacter: 'K',
+      enteredText: 'K',
+      isCorrect: true,
+      classification: 'automatic',
+      latencyMs: 900,
+      replayCount: 0,
+      inputMode: 'keyboard',
+      charWpm: 20,
+      effWpm: 12,
+      freqHz: 600,
+      createdAt: new Date().toISOString()
+    };
+    const db = await openTrainingDb(window.indexedDB);
+    try {
+      await createAttemptRepository(db, OWNER_A).saveAttempts([attempt]);
+    } finally {
+      db.close();
+    }
+    await seedSyncedLedger();
+    await mount();
+    await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
+    await state.refreshLearningData();
+    await vi.waitFor(() => expect(state.learningData.snapshot?.knownCharacters).toContain('K'));
+    // External tampering: clear the attempt rows but leave the revision meta.
+    const clearDb = await openTrainingDb(window.indexedDB);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = clearDb.transaction('owned_attempts', 'readwrite');
+        tx.objectStore('owned_attempts').clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      clearDb.close();
+    }
+    const before = state.learningDataDiagnostics().projections;
+    await state.refreshLearningData();
+    await vi.waitFor(() => expect(state.learningData.snapshot?.knownCharacters).toEqual([]));
+    expect(state.learningDataDiagnostics().projections).toBeGreaterThan(before);
   });
 
   it('re-projects when the learning profile setting changes', async () => {

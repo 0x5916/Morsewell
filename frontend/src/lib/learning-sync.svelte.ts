@@ -123,7 +123,13 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
     return running;
   }
   clearTimeout(retry);
-  const expected = owner();
+  let expected: string;
+  try {
+    expected = owner();
+  } catch {
+    publish({ syncing: false, synced: false, error: 'LEARNING_OWNER_UNAVAILABLE' });
+    return;
+  }
   const session = getAuthSession();
   const signal = abort.signal;
   const active = () =>

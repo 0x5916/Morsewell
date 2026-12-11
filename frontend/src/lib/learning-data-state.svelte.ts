@@ -33,6 +33,7 @@ import { subscribeTrainingDataChanges } from './data/training-data-events';
 import { subscribeTrainingSync, trainingSyncState } from './training-sync.svelte';
 import { createLearningEvidenceRepository, openLearningEvidenceDb } from './data/learning-evidence';
 import { openTrainingDb, withTransaction } from './data/training-db';
+import { createAttemptRepository } from './data/attempt-repository';
 import { OWNED_STORES } from './data/training-schema';
 import { readTrainingContentRevision } from './data/owned-training';
 import { readClientCwSettings } from './cwSync';
@@ -192,6 +193,7 @@ let unresolvedSyncRequestedFor: string | null = null;
 let lastInputs: {
   evidenceRevision: number;
   trainingRevision: number;
+  trainingAttemptCount: number;
   profile: number;
   recordCount: number;
   completedRecordCount: number | null;
@@ -271,6 +273,7 @@ function applySnapshot(next: LearningSnapshot) {
   lastInputs = {
     evidenceRevision: next.evidenceRevision ?? 0,
     trainingRevision: next.trainingRevision ?? 0,
+    trainingAttemptCount: next.trainingAttemptCount ?? 0,
     profile: next.profile.charWpm,
     recordCount: next.evidenceRecordCount ?? 0,
     completedRecordCount: next.evidenceCompletedRecordCount ?? null,
@@ -520,6 +523,7 @@ export function primeLearningData(): void {
 async function readInputRevisions(ownerKey: string): Promise<{
   evidenceRevision: number;
   trainingRevision: number;
+  trainingAttemptCount: number;
   profile: number;
   recordCount: number;
   completedRecordCount: number | null;
@@ -540,17 +544,20 @@ async function readInputRevisions(ownerKey: string): Promise<{
       evidenceDb.close();
     }
     let training = 0;
+    let trainingAttemptCount = 0;
     const trainingDb = await openTrainingDb();
     try {
       training = await withTransaction(trainingDb, OWNED_STORES.meta, 'readonly', (stores) =>
         readTrainingContentRevision(stores, ownerKey)
       );
+      trainingAttemptCount = await createAttemptRepository(trainingDb, ownerKey).countAttempts();
     } finally {
       trainingDb.close();
     }
     return {
       evidenceRevision: evidence.revision,
       trainingRevision: training,
+      trainingAttemptCount,
       profile: readClientCwSettings().char_wpm,
       recordCount: evidence.recordCount,
       completedRecordCount: evidence.completedRecordCount,
@@ -578,6 +585,7 @@ async function verifyInputs(reason: string): Promise<boolean> {
       !lastInputs ||
       next.evidenceRevision !== lastInputs.evidenceRevision ||
       next.trainingRevision !== lastInputs.trainingRevision ||
+      next.trainingAttemptCount !== lastInputs.trainingAttemptCount ||
       next.profile !== lastInputs.profile ||
       next.recordCount !== lastInputs.recordCount ||
       next.completedRecordCount !== lastInputs.completedRecordCount ||

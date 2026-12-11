@@ -789,3 +789,138 @@ describe('writes during an active round', () => {
     expect(uploaded).toContain('plan-local');
   });
 });
+
+async function agePersistedLastSync(ageMs: number, owner = 'account:a') {
+  const { openLearningEvidenceDb } = await import('./data/learning-evidence');
+  const db = await openLearningEvidenceDb(window.indexedDB);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('meta', 'readwrite');
+      tx.objectStore('meta').put({
+        owner,
+        key: 'sync:last',
+        value: new Date(Date.now() - ageMs).toISOString()
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+const remotePlan = (id: string): EvidenceRecord => ({
+  id,
+  kind: 'plan',
+  policy_version: 'learning-policy-1.0',
+  recorded_at: '2026-11-01T00:00:00.000Z',
+  session_id: `s-${id}`
+});
+
+describe('freshness discovery and exercised failures', () => {
+  it('skips focus inside the freshness window and discovers remote changes after it', async () => {
+    await completedLedger();
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(false));
+    const calls = auth.request.mock.calls.length;
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(auth.request.mock.calls.length).toBe(calls);
+
+    await agePersistedLastSync(2 * 60_000);
+    const remote = remotePlan('remote-after-window');
+    auth.request.mockImplementation((path: string, init?: RequestInit) =>
+      path.endsWith('/batch')
+        ? acknowledgeBatch(init)
+        : Promise.resolve(
+            Response.json({
+              changes: [{ revision: '1', kind: remote.kind, record: remote }],
+              has_more: false,
+              next_cursor: 'cp-remote'
+            })
+          )
+    );
+    await sync.syncLearningNow({ reason: 'test' });
+    await vi.waitFor(async () => expect((await readHistoryState('account:a')).recordCount).toBe(1));
+    expect(sync.learningSyncState.dataVersion).toBeGreaterThan(0);
+    const snapshot = await view.loadOwnerLearningSnapshot('account:a');
+    expect(snapshot.hasProspectiveEvidence).toBe(true);
+  });
+
+  it('an eligible empty response performs a network round without a content projection', async () => {
+    await completedLedger();
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(false));
+    const before = sync.learningSyncState.dataVersion;
+    await agePersistedLastSync(2 * 60_000);
+    const calls = auth.request.mock.calls.length;
+    auth.request.mockImplementation((path: string, init?: RequestInit) =>
+      path.endsWith('/batch') ? acknowledgeBatch(init) : Promise.resolve(success())
+    );
+    await sync.syncLearningNow({ reason: 'test' });
+    expect(auth.request.mock.calls.length).toBeGreaterThan(calls);
+    expect(sync.learningSyncState.dataVersion).toBe(before);
+  });
+
+  it('actually exercises a 503 failure, keeps content ready and recovers on retry', async () => {
+    await completedLedger();
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(false));
+    let failuresReached = 0;
+    auth.request.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.endsWith('/batch')) return acknowledgeBatch(init);
+      failuresReached += 1;
+      return Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+    });
+    await sync.syncLearningNow({ force: true, reason: 'test' });
+    expect(failuresReached).toBeGreaterThan(0);
+    expect(sync.learningSyncState.error).toBe('SERVICE_UNAVAILABLE');
+    expect(sync.learningSyncState.unavailable).toBe(false);
+    const snapshot = await view.loadOwnerLearningSnapshot('account:a');
+    expect(snapshot.historyStatus).toBe('ready');
+    expect(snapshot.recommendation.primary.reason).not.toBe('load-history');
+
+    auth.request.mockImplementation((path: string, init?: RequestInit) =>
+      path.endsWith('/batch') ? acknowledgeBatch(init) : Promise.resolve(success())
+    );
+    await sync.syncLearningNow({ force: true, reason: 'retry' });
+    expect(sync.learningSyncState.error).toBeNull();
+    expect(sync.learningSyncState.synced).toBe(true);
+  });
+
+  it('covers a 300 ms delayed unchanged round and a changed round', async () => {
+    await completedLedger();
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(false));
+    const before = sync.learningSyncState.dataVersion;
+    auth.request.mockImplementation((path: string, init?: RequestInit) =>
+      path.endsWith('/batch')
+        ? acknowledgeBatch(init)
+        : new Promise<Response>((resolve) => setTimeout(() => resolve(success()), 300))
+    );
+    const unchanged = sync.syncLearningNow({ force: true, reason: 'test' });
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(true));
+    await unchanged;
+    expect(sync.learningSyncState.dataVersion).toBe(before);
+
+    const remote = remotePlan('delayed-remote');
+    auth.request.mockImplementation((path: string, init?: RequestInit) =>
+      path.endsWith('/batch')
+        ? acknowledgeBatch(init)
+        : new Promise<Response>((resolve) =>
+            setTimeout(
+              () =>
+                resolve(
+                  Response.json({
+                    changes: [{ revision: '1', kind: remote.kind, record: remote }],
+                    has_more: false,
+                    next_cursor: 'cp-delayed'
+                  })
+                ),
+              300
+            )
+          )
+    );
+    const changed = sync.syncLearningNow({ force: true, reason: 'test' });
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(true));
+    await changed;
+    await vi.waitFor(async () => expect((await readHistoryState('account:a')).recordCount).toBe(1));
+    expect(sync.learningSyncState.dataVersion).toBe(before + 1);
+  });
+});
