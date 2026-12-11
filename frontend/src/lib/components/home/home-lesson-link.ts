@@ -46,13 +46,16 @@ interface HomeLessonInput {
     recommendation: { primary: Recommendation };
   } | null;
   recentReview: boolean;
+  /** Initialization failed: show accurate recovery instead of a loading title. */
+  historyFailed?: boolean;
 }
 
 /** Pick the strongest truthful next action for the returning Home dashboard. */
 export function homeLessonLink({
   dashboard,
   snapshot,
-  recentReview
+  recentReview,
+  historyFailed = false
 }: HomeLessonInput): HomeLessonLink {
   const title = m.nav_learn();
   const path = '/morse/learn';
@@ -60,6 +63,12 @@ export function homeLessonLink({
 
   if (dashboard.savedSession) return savedSessionAction(dashboard.savedSession);
   const unfinished = dashboard.unfinishedSession;
+  if (!unfinished && historyFailed)
+    return {
+      title: m.learning_history_unavailable_title(),
+      hint: m.learning_history_unavailable(),
+      path: '/settings#learning-evidence'
+    };
   if (!unfinished && !snapshot)
     // The learning projection is still initializing. Do not present a
     // dashboard-only guidance action as if it were the current recommendation.

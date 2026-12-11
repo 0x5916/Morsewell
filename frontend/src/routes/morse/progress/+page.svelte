@@ -8,11 +8,10 @@
   );
 
   import LearningHistory from '#lib/components/learning/LearningHistory.svelte';
-  import { createLearningView } from '#lib/learning-view.svelte.ts';
+  import { learningData, retryLearningData } from '#lib/learning-data-state.svelte.ts';
   import { syncLearningNow } from '#lib/learning-sync.svelte.ts';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
-  const learning = createLearningView();
   import { onMount } from 'svelte';
   import { CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
@@ -65,10 +64,12 @@
   let knownCharacters = $state.raw<string[]>([]);
   let savedSession = $state.raw<SessionCheckpoint | null>(null);
   const resumeAction = $derived(savedSession ? savedSessionAction(savedSession) : null);
-  const historyStatus = $derived(learning.snapshot?.historyStatus ?? 'initializing');
+  const historyStatus = $derived(learningData.historyStatus);
   const evidenceReady = $derived(isHistoryReady(historyStatus));
   const optionalCheck = $derived(
-    learning.snapshot && evidenceReady && isOptionalCheck(learning.snapshot.recommendation.primary)
+    learningData.snapshot &&
+      evidenceReady &&
+      isOptionalCheck(learningData.snapshot.recommendation.primary)
   );
   let guidedUnlockedStep = $state(1);
   let reviewHistory = $state.raw<LearningPilotHistory[]>([]);
@@ -78,15 +79,15 @@
       summary?.hasRecentActivity ||
       history.length > 0 ||
       reviewHistory.length > 0 ||
-      learning.snapshot?.knownCharacters.length ||
-      learning.snapshot?.history.length ||
-      learning.snapshot?.hasProspectiveEvidence
+      learningData.snapshot?.knownCharacters.length ||
+      learningData.snapshot?.history.length ||
+      learningData.snapshot?.hasProspectiveEvidence
   );
   const pilotCharacters = $derived(
     recordedCharacters(reviewHistory.flatMap((review) => review.attempts))
   );
   const characterRecords = $derived(
-    learning.snapshot?.characters.filter(
+    learningData.snapshot?.characters.filter(
       (c) => c.hasGuidedRecord || pilotCharacters.includes(c.character)
     ) ?? []
   );
@@ -165,7 +166,6 @@
   }
 
   onMount(() => {
-    const stopLearning = learning.start();
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync((state) => {
@@ -176,7 +176,6 @@
     });
     return () => {
       unsubscribe();
-      stopLearning();
       mounted = false;
       loadVersion++;
       if (activeDb) closeTrainingDb(activeDb);
@@ -212,7 +211,7 @@
       error={trainingSyncState.error}
     />
 
-    {#if loadError || learning.failed || (reviewHistoryError && !hasActivity)}
+    {#if loadError || learningData.phase === 'failed' || (reviewHistoryError && !hasActivity)}
       <div class="progress-section">
         <p role="alert">{m.progress_load_error()}</p>
         <button
@@ -220,11 +219,11 @@
           class="btn-primary"
           onclick={() => {
             void loadProgress();
-            void learning.refresh();
+            retryLearningData();
           }}>{m.progress_retry()}</button
         >
       </div>
-    {:else if loading || !learning.snapshot}
+    {:else if loading || !learningData.snapshot}
       <div class="loading-card" role="status">
         <span class="sr-only">{m.common_loading()}</span>
         <div class="skeleton loading-card" aria-hidden="true"></div>
@@ -241,7 +240,7 @@
           class="btn-ghost"
           onclick={() => {
             void syncLearningNow();
-            void learning.refresh();
+            retryLearningData();
           }}>{m.learning_history_retry()}</button
         >
       {/if}
@@ -287,7 +286,7 @@
             >
           </div>
         {/if}
-        {#if view === 'overview' && !learning.snapshot?.checks.length && (summary.confusionPairs.length > 0 || summary.slowChars.length > 0)}
+        {#if view === 'overview' && !learningData.snapshot?.checks.length && (summary.confusionPairs.length > 0 || summary.slowChars.length > 0)}
           <section class="progress-section" aria-label={m.progress_attention()}>
             <ConfusionList
               confusionPairs={summary.confusionPairs}
@@ -298,9 +297,9 @@
           </section>
         {/if}
 
-        {#if characterRecords.length && (view === 'characters' || (view === 'overview' && learning.snapshot.knownCharacters.length >= 2))}
+        {#if characterRecords.length && (view === 'characters' || (view === 'overview' && learningData.snapshot.knownCharacters.length >= 2))}
           <LearningOverview
-            snapshot={learning.snapshot}
+            snapshot={learningData.snapshot}
             {characterRecords}
             unlockedLesson={guidedUnlockedStep}
             secondary={Boolean(resumeAction || optionalCheck)}
@@ -328,7 +327,7 @@
           </section>
         {/if}
         {#if view === 'overview' && characterRecords.length}
-          {#if !learning.snapshot.hasMixedCheckHistory}
+          {#if !learningData.snapshot.hasMixedCheckHistory}
             <section class="check-summary" aria-label={m.progress_tab_characters()}>
               {#if isHistoryReady(historyStatus)}<p>{m.progress_no_checks_yet()}</p>{/if}
               <a
@@ -469,11 +468,11 @@
         {/if}
       {/if}
     {/if}
-    {#if view === 'history' && learning.snapshot?.history.length}<details
+    {#if view === 'history' && learningData.snapshot?.history.length}<details
         class="progress-section ui-disclosure"
       >
         <summary>{m.history_learning()}</summary>
-        <LearningHistory entries={learning.snapshot.history} />
+        <LearningHistory entries={learningData.snapshot.history} />
       </details>{/if}
 
     {#if view === 'history' && (reviewHistory.length || (reviewHistoryError && hasActivity))}

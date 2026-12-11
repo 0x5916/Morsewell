@@ -20,7 +20,7 @@
   import { closeTrainingDb, openTrainingDb } from '#lib/data/training-db.ts';
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import { MorseTableIcon } from '#lib/navigation-icons.ts';
-  import { createLearningView } from '#lib/learning-view.svelte.ts';
+  import { learningData } from '#lib/learning-data-state.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
   import {
     getTrainingOwner,
@@ -28,10 +28,15 @@
     trainingSyncState
   } from '#lib/training-sync.svelte.ts';
 
-  const learning = createLearningView();
+  const snapshot = $derived(learningData.snapshot);
 
   // Keep the prerendered landing page until local history chooses a layout.
-  let dashboardVisible = $state(false);
+  // Internal navigation reuses the shared projection, so a known learner does
+  // not repaint the marketing landing while the dashboard reloads.
+  let dashboardChosen = $state(false);
+  const dashboardVisible = $derived(
+    dashboardChosen || Boolean(snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length)
+  );
   let loading = $state(true);
   let loadError = $state(false);
   let dashboard = $state.raw<HomeDashboard | null>(null);
@@ -41,7 +46,12 @@
   let activeDb: IDBDatabase | null = null;
   let recentReview = $state(false);
   const lessonLink = $derived(
-    homeLessonLink({ dashboard, snapshot: learning.snapshot, recentReview })
+    homeLessonLink({
+      dashboard,
+      snapshot,
+      recentReview,
+      historyFailed: learningData.phase === 'failed'
+    })
   );
 
   async function loadHome() {
@@ -81,13 +91,13 @@
       if (current()) {
         dashboard = result;
         loadedOwner = owner;
-        dashboardVisible =
-          Boolean($user || result.unfinishedSession || result.savedSession) || result.hasActivity;
+        if (Boolean($user || result.unfinishedSession || result.savedSession) || result.hasActivity)
+          dashboardChosen = true;
       }
     } catch {
       if (current()) {
         loadError = true;
-        dashboardVisible = true;
+        dashboardChosen = true;
       }
     } finally {
       if (db) closeTrainingDb(db);
@@ -97,7 +107,6 @@
   }
 
   onMount(() => {
-    const stopLearning = learning.start();
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync(({ owner, version }) => {
@@ -108,7 +117,6 @@
     });
     return () => {
       unsubscribe();
-      stopLearning();
       mounted = false;
       loadVersion++;
       if (activeDb) closeTrainingDb(activeDb);
@@ -125,7 +133,7 @@
     {/if}
   </p>
 {/if}
-{#if !dashboardVisible && !learning.snapshot?.hasProspectiveEvidence}
+{#if !dashboardVisible && !snapshot?.hasProspectiveEvidence}
   <HomeLanding />
 {:else}
   <div class="page-narrow page-stack home-dashboard">

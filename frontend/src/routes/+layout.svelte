@@ -8,6 +8,7 @@
   import { hasPendingTrainingPersistence } from '#lib/pending-training-persistence.ts';
   import { initializeTrainingSync, syncTrainingNow } from '#lib/training-sync.svelte.ts';
   import { initializeLearningSync } from '#lib/learning-sync.svelte.ts';
+  import { initializeLearningData, primeLearningData } from '#lib/learning-data-state.svelte.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import { reconcileSettingsWithServer } from '#lib/cwSync.ts';
   import {
@@ -125,12 +126,19 @@
 
   restoreAppearance();
 
+  // Begin the learning-data lifecycle during hydration so the first projection
+  // starts before route components mount. This reads local storage only and
+  // cannot change the prerendered markup.
+  primeLearningData();
+
   onMount(() => {
+    const stopLearningData = initializeLearningData();
     const stopTraining = initializeTrainingSync();
     const stopLearning = initializeLearningSync();
     return () => {
       stopLearning();
       stopTraining();
+      stopLearningData();
     };
   });
 

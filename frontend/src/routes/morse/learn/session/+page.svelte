@@ -36,7 +36,11 @@
   } from '#lib/training/v2/lesson-access.ts';
   import { createSessionId } from '#lib/training/v2/ids.ts';
   import MixedCheckPanel from '#lib/components/learning/MixedCheckPanel.svelte';
-  import { createLearningView, loadOwnerLearningSnapshot } from '#lib/learning-view.svelte.ts';
+  import {
+    learningData,
+    learningSnapshotForOwner,
+    retryLearningData
+  } from '#lib/learning-data-state.svelte.ts';
   import { learningSyncState, syncLearningNow } from '#lib/learning-sync.svelte.ts';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
   import { openTrainingDb } from '#lib/data/training-db.ts';
@@ -65,7 +69,6 @@
   import { readSessionIntent } from './intent';
   import { waitForHistoryRestore, type HistoryRestore } from '#lib/history-restore.ts';
 
-  const learning = createLearningView();
   let mixedPlan = $state.raw<MixedCheckSession | null>(null);
   const intent = $derived(
     readSessionIntent(browser ? page.url.searchParams : new URLSearchParams())
@@ -89,7 +92,7 @@
     Boolean(controller && (controller.persistenceStatus !== 'saved' || saveWouldInvalidateCheck))
   );
   const checkResultStatus = $derived.by(() => {
-    const entry = learning.snapshot?.history.find(
+    const entry = learningData.snapshot?.history.find(
       (item) => item.id === controller?.state.sessionId
     );
     if (entry?.evidenceStatus === 'rejected') return 'rejected';
@@ -317,8 +320,13 @@
           });
         }
       } else if (reviewRequest || checkTargets) {
-        const snapshot = await loadOwnerLearningSnapshot(owner);
+        const snapshot = await learningSnapshotForOwner(owner);
         if (!current()) {
+          database.close();
+          return;
+        }
+        if (!snapshot) {
+          historyBlocked = 'unavailable';
           database.close();
           return;
         }
@@ -532,7 +540,6 @@
   }
 
   onMount(() => {
-    const stopLearning = learning.start();
     void startSession();
     onVisibility = () => {
       if (document.hidden) entryHidden = true;
@@ -558,18 +565,20 @@
       );
     });
     return () => {
-      stopLearning();
       stopTraining();
     };
   });
 
-  // Re-validate as soon as the learning-history projection becomes usable.
+  // Re-validate as soon as the shared learning-history projection becomes usable,
+  // and keep the recovery panel accurate if initialization settles as unavailable.
   $effect(() => {
     if (!historyBlocked) return;
-    const status = learning.snapshot?.historyStatus;
-    if (status && isHistoryReady(status)) {
+    const status = learningData.historyStatus;
+    if (isHistoryReady(status)) {
       historyBlocked = null;
       void startSession();
+    } else if (status === 'unavailable' || status === 'incomplete') {
+      historyBlocked = status;
     }
   });
 
@@ -1041,19 +1050,19 @@
     {:else if controller.phase === 'complete' && controller.summary}
       {#if mixedPlan}<MixedCheckPanel
           plan={mixedPlan}
-          snapshot={learning.snapshot}
+          snapshot={learningData.snapshot}
           unlockedLesson={guidedUnlockedStep}
-          onRepeatCheck={learning.snapshot &&
+          onRepeatCheck={learningData.snapshot &&
           learningRecommendationHref(
-            learning.snapshot.recommendation.primary,
-            learning.snapshot.knownCharacters
+            learningData.snapshot.recommendation.primary,
+            learningData.snapshot.knownCharacters
           ) === `/morse/learn/session?check=${checkValue}`
             ? () => beginCheck(true)
             : undefined}
           finalStatus={checkResultStatus}
-          loadFailed={learning.failed}
-          onRetry={() => void learning.refresh()}
-          result={learning.snapshot?.checks.find((c) => c.id === controller?.state.sessionId) ??
+          loadFailed={learningData.phase === 'failed'}
+          onRetry={() => retryLearningData()}
+          result={learningData.snapshot?.checks.find((c) => c.id === controller?.state.sessionId) ??
             null}
           busy={leaving || controller.persistenceStatus === 'saving'}
           {storageStatus}

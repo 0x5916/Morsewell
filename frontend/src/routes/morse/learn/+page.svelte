@@ -11,7 +11,7 @@
   } from '#lib/data/session-checkpoints.ts';
   import { closeTrainingDb, openTrainingDb } from '#lib/data/training-db.ts';
   import { localizedHref } from '#lib/i18n.svelte.ts';
-  import { createLearningView } from '#lib/learning-view.svelte.ts';
+  import { learningData, retryLearningData } from '#lib/learning-data-state.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
   import { SITE_NAME } from '#lib/seo.ts';
   import {
@@ -36,7 +36,6 @@
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
 
-  const learning = createLearningView();
   let loading = $state(true);
   let errorMsg = $state('');
   let currentStep = $state(1);
@@ -64,7 +63,7 @@
     const owner = getTrainingOwner();
     try {
       await discardCheckpoint(owner, entry);
-      if (owner === getTrainingOwner()) await loadLessons();
+      if (owner === getTrainingOwner()) await loadLessons(true);
     } catch {
       if (owner === getTrainingOwner()) sessionActionError = m.session_resume_error();
     } finally {
@@ -72,12 +71,15 @@
     }
   }
 
+  const heroError = $derived(
+    errorMsg || (learningData.phase === 'failed' ? m.learn_data_error_description() : '')
+  );
   let heroKind = $derived.by<HeroStateKind>(() => {
     if (loading) return 'loading';
-    if (errorMsg) return 'error';
+    if (heroError) return 'error';
     // Never present a dashboard-only guidance action as the recommendation
     // while the learning-evidence projection is still initializing.
-    if (!learning.snapshot || learning.snapshot.historyStatus === 'initializing') return 'loading';
+    if (!learningData.snapshot || learningData.historyStatus === 'initializing') return 'loading';
     if (inProgressSession) return 'resume';
     if (reviewChars.length > 0) return 'review-due';
     if (courseComplete) return 'complete';
@@ -96,13 +98,16 @@
       : m.learn_unlock_complete_title()
   );
   let recommendationLocked = $derived(
-    learning.snapshot && isHistoryReady(learning.snapshot.historyStatus)
-      ? isRecommendationLessonLocked(learning.snapshot.recommendation.primary, unlockedStep)
+    learningData.snapshot && isHistoryReady(learningData.historyStatus)
+      ? isRecommendationLessonLocked(learningData.snapshot.recommendation.primary, unlockedStep)
       : false
   );
 
-  async function loadLessons() {
+  async function loadLessons(keepContent = false) {
     const owner = getTrainingOwner();
+    // Background synchronization refreshes this route without re-entering cold
+    // initialization: existing content stays rendered until new data lands.
+    const keep = keepContent && loadedOwner === owner && !loading && !errorMsg;
     if (loadedOwner !== owner) {
       loadedOwner = owner;
       savedSessions = [];
@@ -114,15 +119,17 @@
     if (activeDb) closeTrainingDb(activeDb);
     activeDb = null;
     sessionRepo = null;
-    inProgressSession = null;
-    masteryMap = new Map();
-    reviewChars = [];
-    remainingMasteries = [];
-    hasAttempts = false;
-    currentStep = 1;
-    unlockedStep = 1;
-    courseComplete = false;
-    loading = true;
+    if (!keep) {
+      inProgressSession = null;
+      masteryMap = new Map();
+      reviewChars = [];
+      remainingMasteries = [];
+      hasAttempts = false;
+      currentStep = 1;
+      unlockedStep = 1;
+      courseComplete = false;
+      loading = true;
+    }
     errorMsg = '';
     let db: IDBDatabase | null = null;
     let initialized = false;
@@ -167,7 +174,7 @@
     } catch (error) {
       if (current()) {
         console.error('Failed to load Learn home data:', error);
-        errorMsg = m.learn_data_error_description();
+        if (!keep) errorMsg = m.learn_data_error_description();
       }
     } finally {
       if (!initialized && db) {
@@ -179,18 +186,16 @@
   }
 
   onMount(() => {
-    const stopLearning = learning.start();
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync((state) => {
       const next = `${state.owner}:${state.version}`;
       if (revision === next) return;
       revision = next;
-      void loadLessons();
+      void loadLessons(true);
     });
     return () => {
       unsubscribe();
-      stopLearning();
       mounted = false;
       loadVersion++;
       sessionRepo = null;
@@ -246,7 +251,7 @@
     introducedChar={activeIntroduced}
     {reviewChars}
     resumableSessionId={inProgressSession?.id}
-    errorMessage={errorMsg}
+    errorMessage={heroError}
     {sessionActionPending}
     onStart={handleStartLesson}
     onResume={handleResumeSession}
@@ -260,28 +265,35 @@
     onDiscard={(entry) => void discardSaved(entry)}
     busy={sessionActionPending}
   />
-  {#if !loading && !errorMsg && learning.snapshot && !isHistoryReady(learning.snapshot.historyStatus)}
-    <LearningOverview snapshot={learning.snapshot} unlockedLesson={unlockedStep} />
-  {:else if !loading && !errorMsg && learning.snapshot && learning.snapshot.knownCharacters.length >= 2 && !inProgressSession && !recommendationLocked && learning.snapshot.recommendation.primary.reason !== 'new-lesson'}
-    {@const leadWithLesson = isOptionalCheck(learning.snapshot.recommendation.primary)}
+  {#if !loading && !heroError && learningData.snapshot && !isHistoryReady(learningData.historyStatus)}
+    <LearningOverview snapshot={learningData.snapshot} unlockedLesson={unlockedStep} />
+  {:else if !loading && !heroError && learningData.snapshot && learningData.snapshot.knownCharacters.length >= 2 && !inProgressSession && !recommendationLocked && learningData.snapshot.recommendation.primary.reason !== 'new-lesson'}
+    {@const leadWithLesson = isOptionalCheck(learningData.snapshot.recommendation.primary)}
     {#if leadWithLesson && !savedSessions.length}{@render lessonHero(false)}{/if}
     <LearningOverview
-      snapshot={learning.snapshot}
+      snapshot={learningData.snapshot}
       unlockedLesson={unlockedStep}
       secondary={leadWithLesson || savedSessions.length > 0}
     />
     {#if !leadWithLesson && !savedSessions.length}{@render lessonHero(true)}{/if}
-  {:else if !savedSessions.length || errorMsg}
+  {:else if !savedSessions.length || heroError}
     {@render lessonHero(false)}
   {/if}
-  {#if errorMsg}
-    <button type="button" class="btn-primary" onclick={loadLessons}>{m.progress_retry()}</button>
+  {#if heroError}
+    <button
+      type="button"
+      class="btn-primary"
+      onclick={() => {
+        retryLearningData();
+        void loadLessons();
+      }}>{m.progress_retry()}</button
+    >
   {/if}
   {#if sessionActionError}<p role="alert">{sessionActionError}</p>{/if}
 {/snippet}
 
 {#snippet lessonRequirements()}
-  {#if !loading && !errorMsg && remainingMasteries.length > 0}
+  {#if !loading && !heroError && remainingMasteries.length > 0}
     <LessonRequirements {unlockTitle} {remainingMasteries} />
   {/if}
 {/snippet}
@@ -290,7 +302,7 @@
   <div class="learn-home-container">
     <header class="learn-header">
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
-      {#if !loading && !errorMsg}
+      {#if !loading && !heroError}
         <span class="path-meta">
           {m.learn_path_unlocked({ count: currentStep, total: LESSONS.length })}
         </span>
@@ -310,7 +322,7 @@
       {unlockedStep}
       {masteryMap}
       {suggestedStep}
-      ready={!loading && !errorMsg}
+      ready={!loading && !heroError}
       current={currentLesson}
       requirements={lessonRequirements}
       onSelectStep={handleStartLesson}
