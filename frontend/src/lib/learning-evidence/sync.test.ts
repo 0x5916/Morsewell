@@ -180,6 +180,58 @@ describe('missing-record recovery', () => {
     expect(await repo.needsFullResync()).toBe(false);
   });
 
+  it('leaves an interrupted full re-download incomplete and bounded', async () => {
+    const { db, repo } = await fixture();
+    await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
+    await clearLocalRecords(db);
+    const paths: string[] = [];
+    await expect(
+      synchronizeLearningEvidence({
+        repository: repo,
+        isCurrent: () => true,
+        request: async (path) => {
+          paths.push(path);
+          if (path.endsWith('/batch'))
+            return Response.json({ acknowledged_ids: [], rejected_records: [] });
+          if (!path.includes('cursor='))
+            return Response.json({
+              changes: [remoteRecord('r1', '1')],
+              next_cursor: 'c1',
+              has_more: true
+            });
+          throw new TypeError('network down');
+        }
+      })
+    ).rejects.toThrow();
+    expect(paths.filter((path) => path.includes('/changes'))).toHaveLength(2);
+    const state = await repo.getHistoryState();
+    expect(state.initialSyncCompletedAt).toBeNull();
+    expect(state.hasCursor).toBe(true);
+    expect(state.recordCount).toBe(1);
+    // The reset already invalidated the old watermark; the next round resumes
+    // from the retained cursor instead of restarting another full download.
+    expect(await repo.needsFullResync()).toBe(false);
+    const resumed: string[] = [];
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      request: async (path) => {
+        resumed.push(path);
+        return path.endsWith('/batch')
+          ? Response.json({ acknowledged_ids: [], rejected_records: [] })
+          : Response.json({
+              changes: [remoteRecord('r2', '2')],
+              next_cursor: 'c2',
+              has_more: false
+            });
+      }
+    });
+    expect(resumed.filter((path) => path.includes('/changes'))[0]).toContain('cursor=');
+    const completed = await repo.getHistoryState();
+    expect(completed.initialSyncCompletedAt).not.toBeNull();
+    expect(completed.recordCount).toBe(2);
+  });
+
   it('does not loop full re-downloads when the remote no longer has the lost records', async () => {
     const { db, repo } = await fixture();
     await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);

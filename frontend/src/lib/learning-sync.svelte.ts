@@ -136,6 +136,8 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
   diagnostics.rounds++;
   running = (async () => {
     let db: IDBDatabase | null = null;
+    // Settle status and syncing flag in one publication per round.
+    let settle: Partial<LearningSyncSnapshot> | null = null;
     try {
       db = await openLearningEvidenceDb();
       if (!active()) return;
@@ -187,20 +189,20 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
         // Re-check after the await: the owner/session may change while the
         // status read is in flight.
         if (active())
-          publish({
+          settle = {
             ...status,
             synced: status.pending === 0,
             version: learningSyncState.version + 1
-          });
+          };
       }
     } catch (error) {
       if (active()) {
         const unavailable = error instanceof EvidenceSyncError && error.unavailable;
-        publish({
+        settle = {
           synced: false,
           unavailable,
           error: error instanceof Error ? error.message : 'LEARNING_SYNC_FAILED'
-        });
+        };
         if (!unavailable)
           retry = setTimeout(
             () => void syncLearningNow({ force: true, reason: 'retry' }),
@@ -210,7 +212,7 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
     } finally {
       db?.close();
       diagnostics.lastRoundMs = Date.now() - began;
-      if (active()) publish({ syncing: false });
+      if (active()) publish({ syncing: false, ...(settle ?? {}) });
     }
   })();
   try {
