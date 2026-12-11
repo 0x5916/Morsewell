@@ -1,9 +1,22 @@
 import { loadLearningSnapshot, type LearningSnapshot } from './data/learning-snapshot';
-import { learningEvidenceCoverage, subscribeLearningSync } from './learning-sync.svelte';
+import { currentLearningSyncState, subscribeLearningSync } from './learning-sync.svelte';
 import { getTrainingOwner, subscribeTrainingSync } from './training-sync.svelte';
-/** Use the same owner coverage when recommending a session and validating it on entry. */
-export function loadOwnerLearningSnapshot(ownerKey: string) {
-  return loadLearningSnapshot({ ownerKey, coverage: learningEvidenceCoverage(ownerKey) });
+import { isHistoryReady, resolveHistoryStatus } from './learning-history-status';
+
+/**
+ * Project one owner's learning snapshot and resolve its render-visible history
+ * status. Content completeness comes from the ledger; synchronization state is
+ * consulted only to distinguish `initializing` from `unavailable` for genuinely
+ * unknown history. A ready projection is never downgraded by sync activity.
+ */
+export async function loadOwnerLearningSnapshot(ownerKey: string): Promise<LearningSnapshot> {
+  const snapshot = await loadLearningSnapshot({ ownerKey });
+  const historyStatus = resolveHistoryStatus({
+    ownerKey,
+    completeness: snapshot.historyCompleteness,
+    sync: currentLearningSyncState()
+  });
+  return historyStatus === snapshot.historyStatus ? snapshot : { ...snapshot, historyStatus };
 }
 
 /** Mounted pages share the same projection and owner fence. No browser work during prerender. */
@@ -14,11 +27,24 @@ export function createLearningView() {
     generation = 0;
   async function refresh() {
     const ownerKey = getTrainingOwner(),
-      request = ++generation;
+      request = ++generation,
+      previous = snapshot;
     if (snapshot?.ownerKey !== ownerKey) snapshot = null;
     try {
       const result = await loadOwnerLearningSnapshot(ownerKey);
       if (active && request === generation && getTrainingOwner() === ownerKey) {
+        // Completeness is monotonic for an owner: background synchronization,
+        // pending writes or a transient failure must not turn a settled,
+        // usable projection back into a recovery state.
+        if (
+          previous &&
+          previous.ownerKey === ownerKey &&
+          isHistoryReady(previous.historyStatus) &&
+          !isHistoryReady(result.historyStatus)
+        ) {
+          failed = false;
+          return;
+        }
         snapshot = result;
         failed = false;
       }

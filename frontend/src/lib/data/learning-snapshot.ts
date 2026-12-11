@@ -28,6 +28,14 @@ import {
 import { detectConfusions, type ConfusionFinding } from '../training/learning-policy/confusion';
 import { canonical, LEARNING_POLICY as P, timestamp } from '../training/learning-policy/policy';
 import {
+  coverageForCompleteness,
+  defaultHistoryStatus,
+  deriveHistoryCompleteness,
+  type HistoryCompleteness,
+  type HistoryStateMeta,
+  type HistoryStatus
+} from '../learning-history-status';
+import {
   initializeReview,
   reconcileReview,
   reviewReadiness,
@@ -61,6 +69,11 @@ export interface LearningSnapshot {
   ownerKey: string;
   profile: GoalProfile;
   profileKey: string;
+  /** Content completeness of the local ledger, independent of sync activity. */
+  historyCompleteness: HistoryCompleteness;
+  /** Render-visible readiness; only `incomplete`/`unavailable` are recovery. */
+  historyStatus: HistoryStatus;
+  /** Policy coverage derived from completeness; never from sync activity. */
   coverage: 'complete' | 'local-only' | 'partial';
   knownCharacters: string[];
   hasProspectiveEvidence: boolean;
@@ -79,6 +92,8 @@ export interface LearningSnapshotOptions {
   nowIso?: string;
   profile?: GoalProfile;
   coverage?: LearningSnapshot['coverage'];
+  historyCompleteness?: HistoryCompleteness;
+  historyStatus?: HistoryStatus;
   records?: readonly EvidenceRecord[];
   knownCharacters?: readonly string[];
   /** Terminal local rejections stay in the ledger but must not project claims. */
@@ -286,8 +301,25 @@ export function projectLearningSnapshot(
     now = timestamp(nowIso),
     profile = options.profile ?? activeLearningProfile(),
     scope = profileKey(profile),
-    coverage =
-      options.coverage ?? (options.ownerKey.startsWith('account:') ? 'partial' : 'local-only');
+    // Unknown runtime state is not incompleteness: without persisted metadata a
+    // projection is only `partial` when the caller explicitly says so.
+    historyCompleteness =
+      options.historyCompleteness ??
+      (options.coverage
+        ? options.coverage === 'partial'
+          ? 'partial'
+          : options.coverage === 'local-only'
+            ? 'local'
+            : 'complete'
+        : !options.ownerKey.startsWith('account:')
+          ? 'local'
+          : 'complete'),
+    coverage = options.coverage ?? coverageForCompleteness(options.ownerKey, historyCompleteness),
+    historyStatus =
+      options.historyStatus ??
+      (options.coverage === 'partial'
+        ? 'incomplete'
+        : defaultHistoryStatus(options.ownerKey, historyCompleteness));
   const excluded = new Set(options.excludedRecordIds ?? []),
     records = excluded.size
       ? sourceRecords.filter((record) => !excluded.has(record.id))
@@ -497,6 +529,8 @@ export function projectLearningSnapshot(
     ownerKey: options.ownerKey,
     profile,
     profileKey: scope,
+    historyCompleteness,
+    historyStatus,
     coverage,
     knownCharacters,
     // Even a rejected plan or an earlier milestone rules out a first-use empty state.
@@ -530,6 +564,7 @@ export async function loadLearningSnapshot(
 ): Promise<LearningSnapshot> {
   let records = options.records;
   let excludedRecordIds = options.excludedRecordIds;
+  let historyMeta: HistoryStateMeta | null = null;
   if (!records) {
     const db = await openLearningEvidenceDb();
     try {
@@ -538,10 +573,39 @@ export async function loadLearningSnapshot(
       // cannot be missed; the next snapshot catches any later rejection.
       records = await repository.all();
       excludedRecordIds = await repository.rejectedIds();
+      historyMeta = await repository.getHistoryState();
+      // One-time adoption of a pre-marker ledger: local history that predates
+      // completion markers is usable truth, not incompleteness. The next
+      // successful sync establishes the completion marker.
+      if (
+        historyMeta.firstRead &&
+        !historyMeta.adoptedLegacy &&
+        (historyMeta.hasCursor || records.length > 0)
+      ) {
+        await repository.adoptLegacyHistory();
+        historyMeta = { ...historyMeta, adoptedLegacy: true };
+      }
     } finally {
       db.close();
     }
   }
+  const historyCompleteness =
+    options.historyCompleteness ??
+    (historyMeta
+      ? deriveHistoryCompleteness({
+          ownerKey: options.ownerKey,
+          records,
+          meta: historyMeta
+        })
+      : options.coverage
+        ? options.coverage === 'partial'
+          ? 'partial'
+          : options.coverage === 'local-only'
+            ? 'local'
+            : 'complete'
+        : !options.ownerKey.startsWith('account:')
+          ? 'local'
+          : 'complete');
   let known = options.knownCharacters;
   if (!known) {
     let db: IDBDatabase | null = null;
@@ -562,7 +626,14 @@ export async function loadLearningSnapshot(
   return projectLearningSnapshot(records, {
     ...options,
     knownCharacters: known,
-    excludedRecordIds
+    excludedRecordIds,
+    historyCompleteness,
+    coverage: options.coverage ?? coverageForCompleteness(options.ownerKey, historyCompleteness),
+    historyStatus:
+      options.historyStatus ??
+      (options.coverage === 'partial'
+        ? 'incomplete'
+        : defaultHistoryStatus(options.ownerKey, historyCompleteness))
   });
 }
 /**

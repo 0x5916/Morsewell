@@ -11,6 +11,7 @@
     mixedCriteriaText
   } from './recommendation-copy';
   import { isRecommendationLessonLocked } from '#lib/training/v2/lesson-access.ts';
+  import { isHistoryReady } from '#lib/learning-history-status.ts';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import { formatDateTime } from '#lib/format.ts';
   import type { Attainment } from '../../training/learning-policy/types';
@@ -84,7 +85,7 @@
   function characterCheckLabel(character: LearningCharacter): string {
     if (character.current.criterion !== 'insufficient')
       return criterionLabel(character.current.criterion);
-    if (snapshot.coverage === 'partial') return m.learning_check_sync();
+    if (!isHistoryReady(snapshot.historyStatus)) return m.learning_check_sync();
     switch (character.current.freshness) {
       case 'stale':
         return m.learning_check_old({ days: LEARNING_POLICY.freshnessMs / 86_400_000 });
@@ -112,58 +113,70 @@
 </script>
 
 <section class="learning-overview" class:progress-evidence={details} class:secondary>
-  {#if progressView !== 'characters' && progressView !== 'history'}<div class="recommendation">
-      {#if !compact}<header>
-          <h2>
-            {checkTargets
-              ? (secondary ? m.optional_check_targets : m.mixed_targets)({
-                  characters: checkTargets.split('').join(', ')
-                })
-              : m.learning_overview_heading()}
-          </h2>
-          <p>
-            {checkTargets
-              ? m.check_entry_facts({ count: promptCount, speed: snapshot.profile.charWpm })
-              : recommendationHint(primary, snapshot.profile.charWpm)}
+  {#if progressView !== 'characters' && progressView !== 'history'}{#if snapshot.historyStatus === 'initializing' || snapshot.historyStatus === 'unavailable'}<div
+        class="recommendation"
+      >
+        {#if snapshot.historyStatus === 'unavailable'}
+          <p role="status">{m.learning_history_unavailable()}</p>
+          <a class="link" href={localizedHref('/settings#learning-evidence')}
+            >{m.learning_history_retry()}</a
+          >
+        {:else}
+          <p role="status">{m.learning_history_loading()}</p>
+        {/if}
+      </div>
+    {:else}<div class="recommendation">
+        {#if !compact}<header>
+            <h2>
+              {checkTargets
+                ? (secondary ? m.optional_check_targets : m.mixed_targets)({
+                    characters: checkTargets.split('').join(', ')
+                  })
+                : m.learning_overview_heading()}
+            </h2>
+            <p>
+              {checkTargets
+                ? m.check_entry_facts({ count: promptCount, speed: snapshot.profile.charWpm })
+                : recommendationHint(primary, snapshot.profile.charWpm)}
+            </p>
+            {#if checkTargets}<p>{m.check_first_credit()}</p>{/if}
+          </header>{:else if checkTargets}<div>
+            <p>{m.check_entry_facts({ count: promptCount, speed: snapshot.profile.charWpm })}</p>
+            <p>{m.check_first_credit()}</p>
+          </div>{/if}
+        {#if recommendationLocked}
+          <p role="status">
+            {m.learning_next_locked({ step: primary.lesson ?? 1 })}
           </p>
-          {#if checkTargets}<p>{m.check_first_credit()}</p>{/if}
-        </header>{:else if checkTargets}<div>
-          <p>{m.check_entry_facts({ count: promptCount, speed: snapshot.profile.charWpm })}</p>
-          <p>{m.check_first_credit()}</p>
-        </div>{/if}
-      {#if recommendationLocked}
-        <p role="status">
-          {m.learning_next_locked({ step: primary.lesson ?? 1 })}
-        </p>
-        <a class={secondary ? 'btn-ghost' : 'btn-primary'} href={localizedHref('/morse/learn')}
-          >{m.progress_return_course()}</a
-        >
-      {:else if onAction}<button
-          type="button"
-          class={secondary ? 'btn-ghost' : 'btn-primary'}
-          onclick={onAction}
-          >{checkTargets ? m.check_begin_explicit() : recommendationTitle(primary)}</button
-        >
-      {:else}
-        <a
-          class={secondary ? 'btn-ghost' : 'btn-primary'}
-          href={nextHref}
-          onclick={prepareCheckLink}
-          >{checkTargets ? m.check_begin_explicit() : recommendationTitle(primary)}</a
-        >
-      {/if}
-    </div>
-    {#if checkTargets && !compact}<details class="ui-disclosure">
-        <summary>{m.check_how()}</summary>
-        <p>{m.mixed_setup({ count: promptCount })}</p>
-        {#if hasCompanions}<p>
-            {m.check_extra_prompts({ count: LEARNING_POLICY.anchorCount })}
-          </p>{/if}
-        <p>{m.mixed_support_hint()}</p>
-        <p>{mixedGapText()}</p>
-      </details>{/if}
+          <a class={secondary ? 'btn-ghost' : 'btn-primary'} href={localizedHref('/morse/learn')}
+            >{m.progress_return_course()}</a
+          >
+        {:else if onAction}<button
+            type="button"
+            class={secondary ? 'btn-ghost' : 'btn-primary'}
+            onclick={onAction}
+            >{checkTargets ? m.check_begin_explicit() : recommendationTitle(primary)}</button
+          >
+        {:else}
+          <a
+            class={secondary ? 'btn-ghost' : 'btn-primary'}
+            href={nextHref}
+            onclick={prepareCheckLink}
+            >{checkTargets ? m.check_begin_explicit() : recommendationTitle(primary)}</a
+          >
+        {/if}
+      </div>
+      {#if checkTargets && !compact}<details class="ui-disclosure">
+          <summary>{m.check_how()}</summary>
+          <p>{m.mixed_setup({ count: promptCount })}</p>
+          {#if hasCompanions}<p>
+              {m.check_extra_prompts({ count: LEARNING_POLICY.anchorCount })}
+            </p>{/if}
+          <p>{m.mixed_support_hint()}</p>
+          <p>{mixedGapText()}</p>
+        </details>{/if}{/if}
   {/if}
-  {#if !compact && !progressView && snapshot.coverage === 'partial'}<p role="status">
+  {#if !compact && !progressView && snapshot.historyStatus === 'incomplete'}<p role="status">
       {m.learning_coverage_partial()}
     </p>
   {:else if !compact && !progressView && snapshot.coverage === 'local-only'}<p class="supporting">
@@ -273,7 +286,7 @@
                       >
                         {m.learning_claim_uncertain()}
                       </p>{/if}
-                    {#if character.review && snapshot.coverage !== 'partial'}
+                    {#if character.review && isHistoryReady(snapshot.historyStatus)}
                       {#if character.review.lastExposureAt}
                         <p>
                           {m.learning_last_heard({

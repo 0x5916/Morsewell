@@ -9,6 +9,8 @@
 
   import LearningHistory from '#lib/components/learning/LearningHistory.svelte';
   import { createLearningView } from '#lib/learning-view.svelte.ts';
+  import { syncLearningNow } from '#lib/learning-sync.svelte.ts';
+  import { isHistoryReady } from '#lib/learning-history-status.ts';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
   const learning = createLearningView();
   import { onMount } from 'svelte';
@@ -63,8 +65,10 @@
   let knownCharacters = $state.raw<string[]>([]);
   let savedSession = $state.raw<SessionCheckpoint | null>(null);
   const resumeAction = $derived(savedSession ? savedSessionAction(savedSession) : null);
+  const historyStatus = $derived(learning.snapshot?.historyStatus ?? 'initializing');
+  const evidenceReady = $derived(isHistoryReady(historyStatus));
   const optionalCheck = $derived(
-    learning.snapshot && isOptionalCheck(learning.snapshot.recommendation.primary)
+    learning.snapshot && evidenceReady && isOptionalCheck(learning.snapshot.recommendation.primary)
   );
   let guidedUnlockedStep = $state(1);
   let reviewHistory = $state.raw<LearningPilotHistory[]>([]);
@@ -226,13 +230,27 @@
         <div class="skeleton loading-card" aria-hidden="true"></div>
       </div>
     {:else if summary}
-      {#if learning.snapshot.coverage === 'partial'}
+      {#if historyStatus === 'incomplete'}
         <p role="status" class="progress-subtitle">{m.learning_coverage_partial()}</p>
+      {:else if historyStatus === 'initializing'}
+        <p role="status" class="progress-subtitle">{m.learning_history_loading()}</p>
+      {:else if historyStatus === 'unavailable'}
+        <p role="alert" class="progress-subtitle">{m.learning_history_unavailable()}</p>
+        <button
+          type="button"
+          class="btn-ghost"
+          onclick={() => {
+            void syncLearningNow();
+            void learning.refresh();
+          }}>{m.learning_history_retry()}</button
+        >
       {/if}
-      {#if !hasActivity && learning.snapshot.coverage === 'partial'}
+      {#if !hasActivity && historyStatus === 'incomplete'}
         <a class="link" href={localizedHref('/settings#learning-evidence')}
           >{m.learning_next_history()}</a
         >
+      {:else if !hasActivity && !evidenceReady}
+        <!-- Initialization/unavailability status is shown above; do not claim an empty history. -->
       {:else if !hasActivity}
         <section class="progress-section progress-empty" aria-labelledby="empty-heading">
           <h2 id="empty-heading" class="section-title">{m.progress_empty_title()}</h2>
@@ -312,7 +330,7 @@
         {#if view === 'overview' && characterRecords.length}
           {#if !learning.snapshot.hasMixedCheckHistory}
             <section class="check-summary" aria-label={m.progress_tab_characters()}>
-              {#if learning.snapshot.coverage !== 'partial'}<p>{m.progress_no_checks_yet()}</p>{/if}
+              {#if isHistoryReady(historyStatus)}<p>{m.progress_no_checks_yet()}</p>{/if}
               <a
                 class="link standalone-target"
                 href={localizedHref('/morse/progress?view=characters')}

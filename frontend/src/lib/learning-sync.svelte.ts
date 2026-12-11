@@ -7,6 +7,11 @@ import { createLearningEvidenceRepository, openLearningEvidenceDb } from './data
 import { subscribeTrainingDataChanges } from './data/training-data-events';
 import { retainCaptureLease, recoverInterruptedEvidence } from './learning-evidence/recovery';
 import { EvidenceSyncError, synchronizeLearningEvidence } from './learning-evidence/sync';
+import {
+  syncFreshness,
+  type HistorySyncState,
+  type SyncFreshness
+} from './learning-history-status';
 export interface LearningSyncSnapshot {
   owner: string;
   pending: number;
@@ -18,6 +23,8 @@ export interface LearningSyncSnapshot {
   synced: boolean;
   unavailable: boolean;
   error: string | null;
+  /** Persisted completion time of the last full sync round (freshness only). */
+  lastSyncedAt: string | null;
   version: number;
 }
 class State implements LearningSyncSnapshot {
@@ -29,6 +36,7 @@ class State implements LearningSyncSnapshot {
   synced = $state(false);
   unavailable = $state(false);
   error = $state<string | null>(null);
+  lastSyncedAt = $state<string | null>(null);
   version = $state(0);
 }
 export const learningSyncState = new State();
@@ -42,6 +50,7 @@ const snapshot = (): LearningSyncSnapshot => ({
   synced: learningSyncState.synced,
   unavailable: learningSyncState.unavailable,
   error: learningSyncState.error,
+  lastSyncedAt: learningSyncState.lastSyncedAt,
   version: learningSyncState.version
 });
 function publish(patch: Partial<LearningSyncSnapshot>) {
@@ -107,7 +116,11 @@ export async function syncLearningNow(): Promise<void> {
         });
       else await synchronize();
       if (active()) {
-        const status = await createLearningEvidenceRepository(db, expected).getSyncStatus();
+        const repository = createLearningEvidenceRepository(db, expected);
+        // A completed round establishes content completeness. Later sync
+        // activity/failures update freshness only and never revoke this.
+        await repository.markSyncCompleted();
+        const status = await repository.getSyncStatus();
         publish({
           ...status,
           synced: status.pending === 0,
@@ -193,6 +206,7 @@ export function initializeLearningSync(): () => void {
       synced: false,
       error: null,
       unavailable: false,
+      lastSyncedAt: null,
       version: learningSyncState.version + 1
     });
     requestSync();
@@ -250,18 +264,38 @@ export function initializeLearningSync(): () => void {
   };
 }
 
-/** Coverage is evidence-ledger state, independent of legacy training synchronization. */
-export function learningEvidenceCoverage(
-  expectedOwner: string
-): 'complete' | 'local-only' | 'partial' {
-  if (!expectedOwner.startsWith('account:')) return 'local-only';
-  return (typeof navigator === 'undefined' || navigator.onLine) &&
-    learningSyncState.owner === expectedOwner &&
-    learningSyncState.synced &&
-    !learningSyncState.syncing &&
-    learningSyncState.pending === 0 &&
-    !learningSyncState.error &&
-    !learningSyncState.unavailable
-    ? 'complete'
-    : 'partial';
+/**
+ * Current synchronization facts. These are exposed separately from history
+ * completeness and must never be used to decide whether local evidence is
+ * incomplete (see learning-history-status.ts).
+ */
+export function currentLearningSyncState(): HistorySyncState {
+  return {
+    owner: learningSyncState.owner,
+    online: typeof navigator === 'undefined' || navigator.onLine,
+    syncing: learningSyncState.syncing,
+    synced: learningSyncState.synced,
+    pending: learningSyncState.pending,
+    error: learningSyncState.error,
+    unavailable: learningSyncState.unavailable
+  };
+}
+
+/** Freshness/activity classification for status display and diagnostics. */
+export function learningSyncFreshness(expectedOwner: string): {
+  freshness: SyncFreshness;
+  ownerMatched: boolean;
+  pending: number;
+  lastSyncedAt: string | null;
+  error: string | null;
+} {
+  const state = currentLearningSyncState();
+  const ownerMatched = state.owner === expectedOwner;
+  return {
+    freshness: ownerMatched ? syncFreshness(state) : 'unknown',
+    ownerMatched,
+    pending: state.pending,
+    lastSyncedAt: learningSyncState.lastSyncedAt,
+    error: state.error
+  };
 }

@@ -34,6 +34,7 @@
   import LessonRequirements from '#lib/components/learning/LessonRequirements.svelte';
   import SavedSessions from '#lib/components/learning/SavedSessions.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
+  import { isHistoryReady } from '#lib/learning-history-status.ts';
 
   const learning = createLearningView();
   let loading = $state(true);
@@ -74,6 +75,9 @@
   let heroKind = $derived.by<HeroStateKind>(() => {
     if (loading) return 'loading';
     if (errorMsg) return 'error';
+    // Never present a dashboard-only guidance action as the recommendation
+    // while the learning-evidence projection is still initializing.
+    if (!learning.snapshot || learning.snapshot.historyStatus === 'initializing') return 'loading';
     if (inProgressSession) return 'resume';
     if (reviewChars.length > 0) return 'review-due';
     if (courseComplete) return 'complete';
@@ -92,7 +96,7 @@
       : m.learn_unlock_complete_title()
   );
   let recommendationLocked = $derived(
-    learning.snapshot
+    learning.snapshot && isHistoryReady(learning.snapshot.historyStatus)
       ? isRecommendationLessonLocked(learning.snapshot.recommendation.primary, unlockedStep)
       : false
   );
@@ -256,7 +260,9 @@
     onDiscard={(entry) => void discardSaved(entry)}
     busy={sessionActionPending}
   />
-  {#if !loading && !errorMsg && learning.snapshot && learning.snapshot.knownCharacters.length >= 2 && !inProgressSession && !recommendationLocked && learning.snapshot.recommendation.primary.reason !== 'new-lesson'}
+  {#if !loading && !errorMsg && learning.snapshot && !isHistoryReady(learning.snapshot.historyStatus)}
+    <LearningOverview snapshot={learning.snapshot} unlockedLesson={unlockedStep} />
+  {:else if !loading && !errorMsg && learning.snapshot && learning.snapshot.knownCharacters.length >= 2 && !inProgressSession && !recommendationLocked && learning.snapshot.recommendation.primary.reason !== 'new-lesson'}
     {@const leadWithLesson = isOptionalCheck(learning.snapshot.recommendation.primary)}
     {#if leadWithLesson && !savedSessions.length}{@render lessonHero(false)}{/if}
     <LearningOverview

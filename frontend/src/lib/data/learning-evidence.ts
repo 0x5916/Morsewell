@@ -2,6 +2,7 @@
 import { payloadKey } from './owned-training';
 import { reqToPromise } from './training-db';
 import { notifyTrainingDataChange } from './training-data-events';
+import type { HistoryStateMeta } from '../learning-history-status';
 
 export const LEARNING_EVIDENCE_DB_NAME = 'opencw_learning_evidence_v1';
 export type EvidenceKind =
@@ -50,6 +51,9 @@ const kinds: EvidenceKind[] = [
   'milestone',
   'milestone-correction'
 ];
+
+/** First history-state read for an owner (pre-marker ledger migration). */
+const HISTORY_SEEN_KEY = 'sync:seen';
 let processId: string | null = null;
 let previousProcessId: string | null | undefined;
 const PROCESS_KEY = 'opencw:learning-evidence-process';
@@ -463,6 +467,52 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         (await rows<Row>(s.records)).sort((a, b) => a.order - b.order).map((r) => r.record)
       );
     },
+    /**
+     * Persisted history-state facts. Completeness is read from metadata, never
+     * from live synchronization activity. The first read for an owner reports
+     * `firstRead` so a pre-marker local ledger can be adopted as usable once.
+     */
+    async getHistoryState(): Promise<HistoryStateMeta> {
+      return transaction(db, 'readwrite', async (s) => {
+        const seen = await reqToPromise<Meta | undefined>(s.meta.get([owner, HISTORY_SEEN_KEY]));
+        let firstRead = false;
+        if (!seen) {
+          firstRead = true;
+          await reqToPromise(
+            s.meta.put({ owner, key: HISTORY_SEEN_KEY, value: new Date().toISOString() })
+          );
+        }
+        const completed = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'sync:completed'])
+        );
+        const last = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:last']));
+        const adopted = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:adopted']));
+        const cursor = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
+        return {
+          initialSyncCompletedAt: typeof completed?.value === 'string' ? completed.value : null,
+          lastSyncedAt: typeof last?.value === 'string' ? last.value : null,
+          hasCursor: typeof cursor?.value === 'string' && cursor.value.length > 0,
+          adoptedLegacy: Boolean(adopted?.value),
+          firstRead
+        };
+      });
+    },
+    /** Adopt a pre-marker local ledger as usable history (one-time migration). */
+    async adoptLegacyHistory(at = new Date().toISOString()): Promise<void> {
+      await transaction(db, 'readwrite', async (s) => {
+        await reqToPromise(s.meta.put({ owner, key: 'sync:adopted', value: at }));
+      });
+    },
+    /** Record a completed full evidence sync round for this owner. */
+    async markSyncCompleted(at = new Date().toISOString()): Promise<void> {
+      await transaction(db, 'readwrite', async (s) => {
+        const completed = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'sync:completed'])
+        );
+        if (!completed) await reqToPromise(s.meta.put({ owner, key: 'sync:completed', value: at }));
+        await reqToPromise(s.meta.put({ owner, key: 'sync:last', value: at }));
+      });
+    },
     async pending(): Promise<EvidenceRecord[]> {
       return transaction(db, 'readwrite', async (s) => {
         await blockDependentRejections(s, owner);
@@ -566,11 +616,13 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         const retryable = outbox.filter((r) => !r.permanent);
         const rejected = outbox.filter((r) => r.permanent && !r.blockedBy);
         const blocked = outbox.filter((r) => r.permanent && r.blockedBy);
+        const last = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:last']));
         return {
           pending: retryable.length,
           rejected: rejected.length,
           blocked: blocked.length,
-          error: retryable.find((r) => r.error)?.error ?? null
+          error: retryable.find((r) => r.error)?.error ?? null,
+          lastSyncedAt: typeof last?.value === 'string' ? last.value : null
         };
       });
     }

@@ -16,6 +16,7 @@ import {
   recommendationTitle
 } from '#lib/components/learning/recommendation-copy.ts';
 import { isRecommendationLessonLocked } from '#lib/training/v2/lesson-access.ts';
+import { isHistoryReady, type HistoryStatus } from '#lib/learning-history-status.ts';
 
 interface HomeLessonLink {
   title: string;
@@ -40,6 +41,7 @@ interface HomeLessonInput {
     knownCharacters: string[];
     characters: readonly Pick<LearningCharacter, 'character' | 'proficiency' | 'lastAssessedAt'>[];
     coverage: 'complete' | 'local-only' | 'partial';
+    historyStatus: HistoryStatus;
     profile: { charWpm: number };
     recommendation: { primary: Recommendation };
   } | null;
@@ -58,7 +60,24 @@ export function homeLessonLink({
 
   if (dashboard.savedSession) return savedSessionAction(dashboard.savedSession);
   const unfinished = dashboard.unfinishedSession;
-  if (!unfinished && snapshot && snapshot.knownCharacters.length >= 2) {
+  if (!unfinished && !snapshot)
+    // The learning projection is still initializing. Do not present a
+    // dashboard-only guidance action as if it were the current recommendation.
+    return { title: m.learning_history_loading(), hint: '', path };
+  if (!unfinished && snapshot?.historyStatus === 'initializing')
+    return { title: m.learning_history_loading(), hint: '', path };
+  if (!unfinished && snapshot?.historyStatus === 'unavailable')
+    return {
+      title: m.learning_history_unavailable_title(),
+      hint: m.learning_history_unavailable(),
+      path: '/settings#learning-evidence'
+    };
+  if (
+    !unfinished &&
+    snapshot &&
+    (isHistoryReady(snapshot.historyStatus) || snapshot.historyStatus === 'incomplete') &&
+    snapshot.knownCharacters.length >= 2
+  ) {
     const primary = snapshot.recommendation.primary;
     if (
       !isOptionalCheck(primary) &&
@@ -86,6 +105,7 @@ export function homeLessonLink({
     !unfinished &&
     !recentReview &&
     snapshot &&
+    isHistoryReady(snapshot.historyStatus) &&
     returnScreeningTargets(snapshot, null)?.length
   )
     return {

@@ -195,7 +195,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 2,
-      error: null
+      error: null,
+      lastSyncedAt: null
     });
     expect((await repo.all()).map((record) => record.id)).toEqual([
       'plan',
@@ -277,7 +278,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 16,
-      error: null
+      error: null,
+      lastSyncedAt: null
     });
     // Reloading the same ledger cannot revive the terminal dependency chain.
     const reloaded = createLearningEvidenceRepository(db, 'account:a');
@@ -305,7 +307,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 16,
-      error: null
+      error: null,
+      lastSyncedAt: null
     });
   });
 
@@ -341,7 +344,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 0,
-      error: null
+      error: null,
+      lastSyncedAt: null
     });
     expect((await repo.all()).map((record) => record.id)).toEqual(['plan', 'independent']);
   });
@@ -374,7 +378,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 1,
       rejected: 0,
       blocked: 0,
-      error: 'MISSING_EVIDENCE_DEPENDENCY'
+      error: 'MISSING_EVIDENCE_DEPENDENCY',
+      lastSyncedAt: null
     });
   });
 
@@ -397,7 +402,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 1,
-      error: null
+      error: null,
+      lastSyncedAt: null
     });
   });
 

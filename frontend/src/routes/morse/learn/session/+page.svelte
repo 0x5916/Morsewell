@@ -37,7 +37,8 @@
   import { createSessionId } from '#lib/training/v2/ids.ts';
   import MixedCheckPanel from '#lib/components/learning/MixedCheckPanel.svelte';
   import { createLearningView, loadOwnerLearningSnapshot } from '#lib/learning-view.svelte.ts';
-  import { learningSyncState } from '#lib/learning-sync.svelte.ts';
+  import { learningSyncState, syncLearningNow } from '#lib/learning-sync.svelte.ts';
+  import { isHistoryReady } from '#lib/learning-history-status.ts';
   import { openTrainingDb } from '#lib/data/training-db.ts';
   import { createAttemptRepository } from '#lib/data/attempt-repository.ts';
   import { createSessionRepository } from '#lib/data/session-repository.ts';
@@ -117,6 +118,7 @@
   let reviewPlan = $state.raw<ReviewPlan | null>(null);
   let reviewStarted = $state(false);
   let reviewUnavailable = $state(false);
+  let historyBlocked = $state<'initializing' | 'unavailable' | 'incomplete' | null>(null);
   let reviewRound = $state(0);
   const reviewValue = $derived(intent.review);
   const previousPrompt = $derived(controller?.state.prompts[controller.currentPromptIndex - 1]);
@@ -180,6 +182,7 @@
     readCheckInterruption = undefined;
     reviewPlan = null;
     reviewUnavailable = invalid;
+    historyBlocked = null;
     beginReview ||= requestedCheck !== null && Boolean(entryAudio);
     reviewStarted = beginReview;
     answerDraft = '';
@@ -316,6 +319,19 @@
       } else if (reviewRequest || checkTargets) {
         const snapshot = await loadOwnerLearningSnapshot(owner);
         if (!current()) {
+          database.close();
+          return;
+        }
+        // Never validate a review/check against an unresolved learning-history
+        // projection. Unknown or incomplete history gets an explicit recovery
+        // state instead of a false "needs proficiency" rejection.
+        if (!isHistoryReady(snapshot.historyStatus)) {
+          historyBlocked =
+            snapshot.historyStatus === 'initializing'
+              ? 'initializing'
+              : snapshot.historyStatus === 'unavailable'
+                ? 'unavailable'
+                : 'incomplete';
           database.close();
           return;
         }
@@ -545,6 +561,16 @@
       stopLearning();
       stopTraining();
     };
+  });
+
+  // Re-validate as soon as the learning-history projection becomes usable.
+  $effect(() => {
+    if (!historyBlocked) return;
+    const status = learning.snapshot?.historyStatus;
+    if (status && isHistoryReady(status)) {
+      historyBlocked = null;
+      void startSession();
+    }
   });
 
   afterNavigate(() => {
@@ -803,7 +829,33 @@
   >
 </svelte:head>
 
-{#if reviewUnavailable}
+{#if historyBlocked}
+  <div class="loading-stage">
+    <div class="recovery-panel">
+      {#if historyBlocked === 'initializing'}
+        <p role="status">{m.learning_history_loading()}</p>
+      {:else}
+        <h1>{m.learning_history_unavailable_title()}</h1>
+        <p>
+          {historyBlocked === 'incomplete'
+            ? m.learning_coverage_partial()
+            : m.learning_history_unavailable()}
+        </p>
+        <button
+          type="button"
+          class="btn-primary"
+          onclick={() => {
+            void syncLearningNow();
+            void startSession();
+          }}>{m.learning_history_retry()}</button
+        >
+        <a class="btn-ghost" href={localizedHref('/settings#learning-evidence')}
+          >{m.learning_overview_heading()}</a
+        >
+      {/if}
+    </div>
+  </div>
+{:else if reviewUnavailable}
   <div class="loading-stage">
     <div class="recovery-panel">
       <h1>{checkValue !== null ? m.mixed_title() : m.review_unavailable_title()}</h1>
