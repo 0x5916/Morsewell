@@ -64,6 +64,7 @@
 </script>
 
 {#if redirecting}
+  <h1 class="sr-only">{m.register_title()}</h1>
   <p class="page-narrow" role="status">{m.common_loading()}</p>
 {:else}
   <AuthCard title={m.register_title()} subtitle={m.register_subtitle()} {loading} {authRevision}>

@@ -929,5 +929,6 @@
   "local_data_reset": "Lokale Trainingsdaten zurücksetzen",
   "local_data_reset_confirm": "Zurücksetzen bestätigen",
   "learning_refresh_failed": "Gespeicherte Lerndaten werden angezeigt. Eine Hintergrundaktualisierung ist fehlgeschlagen.",
-  "practice_owner_switched": "Die Übung wurde für das angemeldete Konto neu gestartet."
+  "practice_owner_switched": "Die Übung wurde für das angemeldete Konto neu gestartet.",
+  "common_cancel": "Abbrechen"
 }

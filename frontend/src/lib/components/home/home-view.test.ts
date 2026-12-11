@@ -13,7 +13,8 @@ describe('home shell decision', () => {
     expect(resolveHomeView(base)).toBe('landing');
   });
 
-  it('shows the dashboard for a guest with local activity', () => {
+  it('never repaints the landing for a guest with local activity', () => {
+    expect(resolveHomeView({ ...base, hasLearningEvidence: true })).toBe('placeholder');
     expect(resolveHomeView({ ...base, dashboardLoaded: true, hasLearningEvidence: true })).toBe(
       'dashboard'
     );

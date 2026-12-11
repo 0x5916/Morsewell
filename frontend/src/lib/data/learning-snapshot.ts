@@ -656,12 +656,15 @@ export async function loadLearningSnapshot(
     let db: IDBDatabase | null = null;
     try {
       db = await openTrainingDb();
-      const attempts = await createAttemptRepository(db, options.ownerKey).getAttemptsByTimeRange(
+      const attemptRepository = createAttemptRepository(db, options.ownerKey);
+      const attempts = await attemptRepository.getAttemptsByTimeRange(
         '0001-01-01T00:00:00.000Z',
         options.nowIso ?? new Date().toISOString()
       );
       known = recordedCharacters(attempts);
-      trainingAttemptCount = attempts.length;
+      // Same definition as the wake-time verifier: every stored attempt row,
+      // not only the time-window projection.
+      trainingAttemptCount = await attemptRepository.countAttempts();
       trainingRevision = await withTransaction(db, OWNED_STORES.meta, 'readonly', (stores) =>
         readTrainingContentRevision(stores, options.ownerKey)
       );

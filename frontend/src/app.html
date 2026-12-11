@@ -27,7 +27,10 @@
         if (localStorage.getItem('access_token') && localStorage.getItem('username')) {
           document.documentElement.dataset.authHint = 'present';
           // If the bundle never boots, restore guest chrome rather than hiding it.
-          setTimeout(() => delete document.documentElement.dataset.authHint, 3000);
+          window.__morsewellAuthHintTimer = setTimeout(
+            () => delete document.documentElement.dataset.authHint,
+            3000
+          );
         }
       } catch {
         // Storage unavailable: render as a guest and let auth recovery handle it.

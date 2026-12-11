@@ -929,5 +929,6 @@
   "local_data_reset": "重設本機訓練資料",
   "local_data_reset_confirm": "確認重設",
   "learning_refresh_failed": "正在顯示已儲存的學習資料。背景重新整理失敗。",
-  "practice_owner_switched": "練習已針對目前登入的帳戶重新開始。"
+  "practice_owner_switched": "練習已針對目前登入的帳戶重新開始。",
+  "common_cancel": "取消"
 }

@@ -1,6 +1,10 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
 declare global {
+  interface Window {
+    /** Fail-open timer for the pre-paint auth hint (see app.html). */
+    __morsewellAuthHintTimer?: ReturnType<typeof setTimeout>;
+  }
   namespace App {
     // interface Error {}
     // interface Locals {}

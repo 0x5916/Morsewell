@@ -929,5 +929,6 @@
   "local_data_reset": "Reset local training data",
   "local_data_reset_confirm": "Confirm reset",
   "learning_refresh_failed": "Showing saved learning data. A background refresh failed.",
-  "practice_owner_switched": "Practice restarted for the signed-in account."
+  "practice_owner_switched": "Practice restarted for the signed-in account.",
+  "common_cancel": "Cancel"
 }

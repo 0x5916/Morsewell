@@ -269,7 +269,13 @@ export function initializeLearningSync(): () => void {
     if (!startupRecoveryPending) void syncLearningNow({ reason });
   };
   const authChanged = () => {
-    const expected = owner();
+    let expected: string;
+    try {
+      expected = owner();
+    } catch {
+      publish({ syncing: false, synced: false, error: 'LEARNING_OWNER_UNAVAILABLE' });
+      return;
+    }
     const currentGeneration = getAuthSession().generation;
     if (expected === learningSyncState.owner && generation === currentGeneration) return;
     generation = currentGeneration;

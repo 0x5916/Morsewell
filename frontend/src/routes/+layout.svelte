@@ -104,8 +104,9 @@
   $effect(() => {
     initAuth();
     // The pre-paint session hint only suppresses guest chrome; once auth is
-    // resolved the real state owns rendering.
+    // resolved the real state owns rendering. Clear the fail-open timer too.
     if (typeof document !== 'undefined') delete document.documentElement.dataset.authHint;
+    if (typeof window !== 'undefined') clearTimeout(window.__morsewellAuthHintTimer);
   });
 
   $effect(() => {
@@ -173,18 +174,18 @@
     }
   }
 
+  function refreshOwnerError() {
+    if (typeof window === 'undefined') return;
+    ownerError = !tryGetTrainingOwner().ok;
+  }
+
   function handleStorage(event: StorageEvent) {
     if (event.key === null || Object.values(UI_STORAGE_KEYS).some((key) => key === event.key)) {
       restoreAppearance();
-
-      $effect(() => {
-        void $user;
-        if (typeof window === 'undefined') return;
-        ownerError = !tryGetTrainingOwner().ok;
-      });
     }
     if (event.key === null || Object.values(AUTH_STORAGE_KEYS).some((key) => key === event.key)) {
       initAuth();
+      refreshOwnerError();
     }
   }
 

@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { SvelteMap } from 'svelte/reactivity';
   import type { CharacterMastery as RetainedMastery } from '#lib/training/v2/types.ts';
   import type { SessionCheckpoint as RetainedCheckpoint } from '#lib/data/session-checkpoints.ts';
 
@@ -16,11 +17,21 @@
     courseComplete: boolean;
   }
 
-  /** Last successful account-scoped Learn state, retained across navigation. */
-  let retainedLearn: RetainedLearn | null = null;
+  /** Last successful account-scoped Learn state per owner (bounded, display-only). */
+  const retainedLearn = new SvelteMap<string, RetainedLearn>();
 
   export function retainedLearnFor(owner: string): RetainedLearn | null {
-    return retainedLearn && retainedLearn.owner === owner ? retainedLearn : null;
+    return retainedLearn.get(owner) ?? null;
+  }
+
+  export function retainLearn(data: RetainedLearn): void {
+    retainedLearn.delete(data.owner);
+    retainedLearn.set(data.owner, data);
+    while (retainedLearn.size > 3) {
+      const oldest = retainedLearn.keys().next().value;
+      if (oldest === undefined) break;
+      retainedLearn.delete(oldest);
+    }
   }
 </script>
 
@@ -213,7 +224,7 @@
       sessionRepo = repository;
       initialized = true;
       if (current())
-        retainedLearn = {
+        retainLearn({
           owner,
           currentStep,
           unlockedStep,
@@ -225,7 +236,7 @@
           practiceHint,
           hasAttempts,
           courseComplete
-        };
+        });
     } catch (error) {
       if (current()) {
         console.error('Failed to load Learn home data:', error);
@@ -234,9 +245,15 @@
     } finally {
       if (!initialized) {
         if (db) closeTrainingDb(db);
-        if (previousDb) closeTrainingDb(previousDb);
-        if (activeDb === db || activeDb === previousDb) activeDb = null;
-        if (!keep) sessionRepo = null;
+        if (keep) {
+          // The retained content still owns the previous connection and repo;
+          // keep them until a successful replacement is ready.
+          if (!activeDb) activeDb = previousDb;
+        } else {
+          if (previousDb) closeTrainingDb(previousDb);
+          if (activeDb === previousDb || activeDb === db) activeDb = null;
+          sessionRepo = null;
+        }
       }
       if (current()) loading = false;
     }

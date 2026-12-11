@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { SvelteMap } from 'svelte/reactivity';
   import type { ProgressSummary as RetainedSummary } from '#lib/training/v2/progress-summary.ts';
   import type { HistorySessionRecord as RetainedHistory } from '#lib/training/v2/types.ts';
   import type { SessionCheckpoint as RetainedCheckpoint } from '#lib/data/session-checkpoints.ts';
@@ -20,10 +21,20 @@
    * It is display data only; every action still reads the authoritative
    * learning snapshot and owner fencing.
    */
-  let retainedProgress: RetainedProgress | null = null;
+  const retainedProgress = new SvelteMap<string, RetainedProgress>();
 
   export function retainedProgressFor(owner: string): RetainedProgress | null {
-    return retainedProgress && retainedProgress.owner === owner ? retainedProgress : null;
+    return retainedProgress.get(owner) ?? null;
+  }
+
+  export function retainProgress(data: RetainedProgress): void {
+    retainedProgress.delete(data.owner);
+    retainedProgress.set(data.owner, data);
+    while (retainedProgress.size > 3) {
+      const oldest = retainedProgress.keys().next().value;
+      if (oldest === undefined) break;
+      retainedProgress.delete(oldest);
+    }
   }
 </script>
 
@@ -195,7 +206,7 @@
         if (current()) reviewHistoryError = true;
       }
       if (current())
-        retainedProgress = {
+        retainProgress({
           owner,
           summary,
           history,
@@ -203,7 +214,7 @@
           guidedUnlockedStep,
           savedSession,
           reviewHistory
-        };
+        });
     } catch (error) {
       if (current()) {
         console.error('Failed to load progress data:', error);
@@ -281,6 +292,14 @@
         <div class="skeleton loading-card" aria-hidden="true"></div>
       </div>
     {:else if summary}
+      {#if loadError}
+        <p class="notice" role="status">
+          {m.progress_load_error()}
+          <button type="button" class="link" onclick={() => void loadProgress()}
+            >{m.progress_retry()}</button
+          >
+        </p>
+      {/if}
       {#if historyStatus === 'incomplete'}
         <p role="status" class="progress-subtitle">{m.learning_coverage_partial()}</p>
       {:else if historyStatus === 'initializing'}

@@ -199,13 +199,22 @@
     }
   }
 
+  function onCriticalKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && visible && bannerState?.critical) {
+      dismiss();
+      document.getElementById('main-content')?.focus();
+    }
+  }
+
   onMount(() => {
     mounted = true;
+    window.addEventListener('keydown', onCriticalKeydown);
     void refresh();
     const stopTraining = subscribeTrainingSync(scheduleRefresh);
     const stopLearning = subscribeLearningSync(scheduleRefresh);
     return () => {
       alive = false;
+      window.removeEventListener('keydown', onCriticalKeydown);
       clearTimeout(refreshTimer);
       stopTraining();
       stopLearning();
@@ -337,11 +346,13 @@
   .critical {
     position: fixed;
     inset-inline: 0;
-    top: var(--space-3);
+    top: calc(env(safe-area-inset-top) + var(--space-3));
     z-index: 80;
     width: min(calc(100vw - 2 * var(--space-4)), 46rem);
+    max-height: min(70vh, 40rem);
+    overflow: auto;
     margin-inline: auto;
-    box-shadow: var(--shadow-card, 0 8px 24px rgb(0 0 0 / 0.18));
+    box-shadow: var(--shadow-overlay);
   }
   .compact {
     margin: var(--space-6) 0 0;

@@ -14,6 +14,7 @@
     assertAuthSessionCurrent,
     clearAuthSession,
     getAuthSession,
+    isAuthResolved,
     isAuthSessionCurrent,
     user,
     type AuthSession
@@ -417,8 +418,10 @@
 
     if (!$user) {
       // A stored session is still restoring; wait for the auth effect instead of
-      // painting guest settings and then resetting the page.
-      if (requestedOwner.startsWith('account:')) return;
+      // painting guest settings and then resetting the page. Once auth has
+      // resolved (even to guest with a partial credential set), fall through to
+      // local settings instead of waiting forever.
+      if (requestedOwner.startsWith('account:') && !isAuthResolved()) return;
       applyLocalSettings();
       loading = false;
       loadedOwner = requestedOwner;

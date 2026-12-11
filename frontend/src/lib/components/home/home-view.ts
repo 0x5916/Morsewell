@@ -19,9 +19,11 @@ export interface HomeViewInput {
 
 export function resolveHomeView(input: HomeViewInput): HomeView {
   if (input.dashboardChosen) return 'dashboard';
-  if (input.authenticated) {
-    return input.dashboardLoaded && input.hasLearningEvidence ? 'dashboard' : 'placeholder';
+  if (input.hasLearningEvidence) {
+    // A learner with local history (guest or account) must never repaint the
+    // marketing landing while the dashboard data loads.
+    return input.dashboardLoaded ? 'dashboard' : 'placeholder';
   }
-  // Guests keep the prerendered landing until local activity proves a dashboard.
-  return input.dashboardLoaded && input.hasLearningEvidence ? 'dashboard' : 'landing';
+  if (input.authenticated) return 'placeholder';
+  return 'landing';
 }

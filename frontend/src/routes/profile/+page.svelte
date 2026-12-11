@@ -100,9 +100,9 @@
     // the page leaves its loading state, so a signed-in user never sees the
     // "details unavailable" copy merely because the network is slower than IDB.
     if (owner !== 'unclaimed' && identityFetchedFor !== owner) {
-      identityFetchedFor = owner;
       try {
         const info = await getUserInfo();
+        identityFetchedFor = owner;
         if (current()) {
           username = info.username;
           email = info.email;

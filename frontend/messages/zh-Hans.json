@@ -929,5 +929,6 @@
   "local_data_reset": "重置本地训练数据",
   "local_data_reset_confirm": "确认重置",
   "learning_refresh_failed": "正在显示已保存的学习数据。后台刷新失败。",
-  "practice_owner_switched": "练习已针对当前登录账户重新开始。"
+  "practice_owner_switched": "练习已针对当前登录账户重新开始。",
+  "common_cancel": "取消"
 }

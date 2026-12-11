@@ -241,6 +241,9 @@
       void cancelDeparture();
       practiceOwner = owner;
       ownerSwitched = true;
+      setTimeout(() => {
+        if (!destroyed) ownerSwitched = false;
+      }, 6000);
       void copyStore.load();
       loadDefaults();
       attemptOwner = null;

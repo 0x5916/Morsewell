@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { CircleAlert } from '@lucide/svelte';
   import { resetInvalidTrainingEpoch } from '#lib/training-owner.ts';
   import * as m from '#lib/paraglide/messages.js';
 
   let confirming = $state(false);
+  let heading = $state<HTMLElement | null>(null);
+
+  onMount(() => heading?.focus());
 
   function retry() {
     window.location.reload();
@@ -18,14 +22,24 @@
   }
 </script>
 
-<div class="page-narrow local-data-recovery" role="alert">
-  <h1 class="page-title">
-    <CircleAlert size={22} aria-hidden="true" />
-    {m.local_data_unavailable_title()}
-  </h1>
-  <p class="body-text">{m.local_data_unavailable_body()}</p>
+<div class="page-narrow local-data-recovery">
+  <div role="alert" class="recovery-message">
+    <h1 class="page-title" tabindex="-1" bind:this={heading}>
+      <CircleAlert size={22} aria-hidden="true" />
+      {m.local_data_unavailable_title()}
+    </h1>
+    <p class="body-text">{m.local_data_unavailable_body()}</p>
+  </div>
+  <p class="sr-only" aria-live="polite">
+    {confirming ? m.local_data_reset_confirm() : ''}
+  </p>
   <div class="recovery-actions">
     <button type="button" class="btn-primary" onclick={retry}>{m.local_data_retry()}</button>
+    {#if confirming}
+      <button type="button" class="btn-ghost" onclick={() => (confirming = false)}>
+        {m.common_cancel()}
+      </button>
+    {/if}
     <button type="button" class="btn-ghost" onclick={reset}>
       {confirming ? m.local_data_reset_confirm() : m.local_data_reset()}
     </button>
@@ -36,11 +50,15 @@
   .local-data-recovery {
     padding-block: var(--space-8);
   }
-  .local-data-recovery .page-title {
+  .recovery-message .page-title {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     margin: 0 0 var(--space-3);
+  }
+  .recovery-message .page-title:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 4px;
   }
   .recovery-actions {
     display: flex;

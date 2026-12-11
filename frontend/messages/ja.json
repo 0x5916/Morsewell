@@ -929,5 +929,6 @@
   "local_data_reset": "ローカルトレーニングデータをリセット",
   "local_data_reset_confirm": "リセットを確認",
   "learning_refresh_failed": "保存された学習データを表示しています。バックグラウンド更新に失敗しました。",
-  "practice_owner_switched": "サインイン中のアカウントで練習を再開しました。"
+  "practice_owner_switched": "サインイン中のアカウントで練習を再開しました。",
+  "common_cancel": "キャンセル"
 }

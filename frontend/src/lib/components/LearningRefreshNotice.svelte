@@ -21,4 +21,8 @@
     margin: 0 0 var(--space-4);
     font-size: var(--text-sm);
   }
+  .learning-refresh-notice button {
+    min-height: 2.5rem;
+    padding-inline: var(--space-2);
+  }
 </style>

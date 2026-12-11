@@ -300,8 +300,13 @@ export function initializeTrainingSync(): () => void {
     mounted = true;
     let authGeneration = -1;
     const authChanged = () => {
-      const session = getAuthSession(),
-        owner = getTrainingOwner();
+      const session = getAuthSession();
+      const resolved = currentOwner();
+      if (resolved === null) {
+        publish({ syncing: false, synced: false, error: 'TRAINING_OWNER_UNAVAILABLE' });
+        return;
+      }
+      const owner = resolved;
       if (session.generation === authGeneration && owner === trainingSyncState.owner) return;
       authGeneration = session.generation;
       controller.abort();

@@ -67,8 +67,12 @@
   async function loadHome() {
     const resolved = tryGetTrainingOwner();
     if (!resolved.ok) {
+      // Never keep the previous owner's dashboard shell on an owner-resolution
+      // failure; the shared recovery surface owns the page instead.
+      dashboardChosen = false;
+      dashboard = null;
+      shellOwner = null;
       loadError = true;
-      dashboardChosen = true;
       loading = false;
       return;
     }
@@ -160,8 +164,11 @@
 <div
   class="page-narrow page-stack home-boot"
   class:home-boot--hidden={homeView !== 'placeholder'}
-  aria-hidden="true"
+  aria-hidden={homeView !== 'placeholder'}
 >
+  {#if homeView === 'placeholder'}
+    <p class="sr-only" role="status">{m.common_loading()}</p>
+  {/if}
   <div class="home-boot-heading">
     <span class="skeleton home-boot-title"></span>
     <span class="skeleton home-boot-link"></span>
