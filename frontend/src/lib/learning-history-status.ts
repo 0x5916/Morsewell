@@ -19,7 +19,10 @@ export type HistoryStatus = 'ready' | 'initializing' | 'incomplete' | 'unavailab
 
 /** Persisted, owner-scoped facts read from the evidence ledger. */
 export interface HistoryStateMeta {
-  /** Set once a full evidence sync round (upload + download) has completed. */
+  /**
+   * Set once the account's evidence changes feed has been fully applied to this
+   * device. Uploads/pending local work affect freshness only, not completeness.
+   */
   initialSyncCompletedAt: string | null;
   /** Last successful full sync round, for freshness display only. */
   lastSyncedAt: string | null;
@@ -58,7 +61,7 @@ const serverOnly = (record: EvidenceRecord) =>
 /**
  * Content completeness of the local evidence ledger.
  *
- * - complete: a full sync round has completed for this owner.
+ * - complete: the account's evidence changes feed has been fully applied.
  * - local: usable local evidence exists but no completed sync marker (for
  *   example evidence recorded on this device before the first sync, or a
  *   legacy ledger adopted on upgrade). The ledger is the best available truth;

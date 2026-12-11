@@ -331,7 +331,10 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
   /** Persist completion metadata atomically with the data that established it. */
   async function recordCompletion(s: Record<string, IDBObjectStore>, at: string) {
     const completed = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:completed']));
-    if (!completed) await reqToPromise(s.meta.put({ owner, key: 'sync:completed', value: at }));
+    // A successful drained round repairs an unreadable marker instead of leaving
+    // the ledger permanently stuck in a corrupt-marker recovery state.
+    if (!completed || timestampValue(completed.value) === null)
+      await reqToPromise(s.meta.put({ owner, key: 'sync:completed', value: at }));
     await reqToPromise(s.meta.put({ owner, key: 'sync:last', value: at }));
     // Append-only ledger watermark: a later read that finds fewer records knows
     // local evidence was deleted and cannot trust the marker.
@@ -509,7 +512,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
     ): Promise<HistoryStateMeta> {
       return transaction(db, 'readwrite', async (s) => {
         const seen = await reqToPromise<Meta | undefined>(s.meta.get([owner, HISTORY_SEEN_KEY]));
-        let firstRead = !seen;
+        const firstRead = !seen;
         let adoptedLegacy = false;
         const completed = await reqToPromise<Meta | undefined>(
           s.meta.get([owner, 'sync:completed'])
@@ -552,7 +555,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         };
       });
     },
-    /** Record a completed full evidence sync round for this owner. */
+    /** Record that this owner's evidence changes feed has been fully applied. */
     async markSyncCompleted(at = new Date().toISOString()): Promise<void> {
       await transaction(db, 'readwrite', async (s) => {
         await recordProtocolRead(s);

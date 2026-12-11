@@ -247,9 +247,7 @@ it('does not import the source ledger’s synchronization metadata', async () =>
   ];
   await restoreDeviceHistory({ snapshots, preferences: [] }, preferences(), factory);
   const keys = (
-    await reqToPromise<{ key: string }[]>(
-      db.transaction('meta').objectStore('meta').getAll()
-    )
+    await reqToPromise<{ key: string }[]>(db.transaction('meta').objectStore('meta').getAll())
   )
     .map((row) => row.key)
     .sort();

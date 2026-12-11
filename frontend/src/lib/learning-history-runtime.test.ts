@@ -559,3 +559,47 @@ describe('legacy ledger adoption', () => {
     expect(snapshot.knownCharacters).toEqual([]);
   });
 });
+
+describe('completion metadata repair', () => {
+  it('repairs a corrupt completion marker on the next drained sync round', async () => {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      const repository = createLearningEvidenceRepository(db, 'account:a');
+      await repository.append([
+        {
+          id: 'local-plan',
+          kind: 'plan',
+          policy_version: 'learning-policy-1.0',
+          recorded_at: '2026-10-01T00:00:00.000Z',
+          session_id: 's'
+        }
+      ]);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          owner: 'account:a',
+          key: 'sync:completed',
+          value: 'not-a-timestamp'
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      const corrupt = await repository.getHistoryState();
+      expect(corrupt.completedMarkerInvalid).toBe(true);
+      // A drained download page commits a valid marker atomically.
+      await repository.applyPage([], 'cp', null, true);
+      const repaired = await repository.getHistoryState();
+      expect(repaired.completedMarkerInvalid).toBe(false);
+      expect(repaired.initialSyncCompletedAt).not.toBeNull();
+    } finally {
+      db.close();
+    }
+    sync.learningSyncState.initialized = true;
+    const snapshot = await view.loadOwnerLearningSnapshot('account:a');
+    expect(snapshot.historyCompleteness).toBe('complete');
+    expect(snapshot.historyStatus).toBe('ready');
+    expect(snapshot.historyStatus).not.toBe('incomplete');
+  });
+});
