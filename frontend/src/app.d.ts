@@ -4,6 +4,7 @@ declare global {
   interface Window {
     /** Fail-open timer for the pre-paint auth hint (see app.html). */
     __morsewellAuthHintTimer?: ReturnType<typeof setTimeout>;
+    __morsewellHomeHintTimer?: ReturnType<typeof setTimeout>;
   }
   namespace App {
     // interface Error {}

@@ -187,7 +187,6 @@
     try {
       db = await openTrainingDb();
       if (!current()) return;
-      if (previousDb && previousDb !== db) closeTrainingDb(previousDb);
       activeDb = db;
       const migration = await migrateLegacyLocalStorage(db);
       if (!current()) return;
@@ -223,6 +222,7 @@
         owner === 'unclaimed' && migration.suggestedStep > 1 ? migration.suggestedStep : undefined;
       sessionRepo = repository;
       initialized = true;
+      if (previousDb && previousDb !== db) closeTrainingDb(previousDb);
       if (current())
         retainLearn({
           owner,
@@ -247,8 +247,8 @@
         if (db) closeTrainingDb(db);
         if (keep) {
           // The retained content still owns the previous connection and repo;
-          // keep them until a successful replacement is ready.
-          if (!activeDb) activeDb = previousDb;
+          // restore them if the replacement failed before the swap.
+          if (activeDb === db) activeDb = previousDb;
         } else {
           if (previousDb) closeTrainingDb(previousDb);
           if (activeDb === previousDb || activeDb === db) activeDb = null;

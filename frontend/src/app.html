@@ -35,6 +35,19 @@
       } catch {
         // Storage unavailable: render as a guest and let auth recovery handle it.
       }
+      // Non-authoritative local-history hint: lets a returning guest's first
+      // frame use the neutral dashboard placeholder instead of the landing.
+      try {
+        if (localStorage.getItem('morsewell.home-history-hint') === '1') {
+          document.documentElement.dataset.homeHint = 'history';
+          window.__morsewellHomeHintTimer = setTimeout(
+            () => delete document.documentElement.dataset.homeHint,
+            3000
+          );
+        }
+      } catch {
+        // Storage unavailable: render the landing until data resolves.
+      }
       // Restore before CSS and hydration. Keys match UI_STORAGE_KEYS in storageKeys.ts.
       try {
         const theme = localStorage.getItem('theme');

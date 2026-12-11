@@ -1,4 +1,8 @@
-import { getTrainingOwner as owner, subscribeTrainingEpoch } from './training-owner';
+import {
+  getTrainingOwner as owner,
+  subscribeTrainingEpoch,
+  tryGetTrainingOwner
+} from './training-owner';
 import { requestTrainingData } from './account-data';
 import { stopEvidenceAudio } from './audio/evidence-engine';
 import { SvelteSet } from 'svelte/reactivity';
@@ -344,13 +348,22 @@ export function initializeLearningSync(): () => void {
   window.addEventListener('online', online);
   window.addEventListener('focus', focus);
   document.addEventListener('visibilitychange', visibility);
-  const recoveryOwner = owner();
-  void recoverInterruptedEvidence(recoveryOwner, () => mounted && owner() === recoveryOwner)
-    .catch(() => {})
-    .finally(() => {
-      startupRecoveryPending = false;
-      void syncLearningNow({ reason: 'startup' });
-    });
+  const resolvedRecovery = tryGetTrainingOwner();
+  if (!resolvedRecovery.ok) {
+    startupRecoveryPending = false;
+    publish({ syncing: false, synced: false, error: 'LEARNING_OWNER_UNAVAILABLE' });
+  } else {
+    const recoveryOwner = resolvedRecovery.owner;
+    void recoverInterruptedEvidence(recoveryOwner, () => {
+      const current = tryGetTrainingOwner();
+      return mounted && current.ok && current.owner === recoveryOwner;
+    })
+      .catch(() => {})
+      .finally(() => {
+        startupRecoveryPending = false;
+        void syncLearningNow({ reason: 'startup' });
+      });
+  }
   return () => {
     mounted = false;
     learningSyncState.initialized = false;

@@ -45,7 +45,7 @@
   import MigrationBanner from '#lib/components/migration/MigrationBanner.svelte';
   import TestEnvironmentNotice from '#lib/components/TestEnvironmentNotice.svelte';
   import { restoreAppearance } from '#lib/theme.svelte.ts';
-  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
+  import { subscribeTrainingEpoch, tryGetTrainingOwner } from '#lib/training-owner.ts';
   import LocalDataRecovery from '#lib/components/LocalDataRecovery.svelte';
   import { navigationDestination } from '#lib/navigation.ts';
   import { ProfileIcon, ProgressIcon } from '#lib/navigation-icons.ts';
@@ -147,10 +147,12 @@
   primeLearningData();
 
   onMount(() => {
+    const unsubscribeEpoch = subscribeTrainingEpoch(refreshOwnerError);
     const stopLearningData = initializeLearningData();
     const stopTraining = initializeTrainingSync();
     const stopLearning = initializeLearningSync();
     return () => {
+      unsubscribeEpoch();
       stopLearning();
       stopTraining();
       stopLearningData();

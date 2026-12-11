@@ -199,11 +199,13 @@
     }
   }
 
+  function dismissCritical() {
+    dismiss();
+    document.getElementById('main-content')?.focus();
+  }
+
   function onCriticalKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && visible && bannerState?.critical) {
-      dismiss();
-      document.getElementById('main-content')?.focus();
-    }
+    if (event.key === 'Escape' && visible && bannerState?.critical) dismissCritical();
   }
 
   onMount(() => {
@@ -349,7 +351,7 @@
     top: calc(env(safe-area-inset-top) + var(--space-3));
     z-index: 80;
     width: min(calc(100vw - 2 * var(--space-4)), 46rem);
-    max-height: min(70vh, 40rem);
+    max-height: min(70dvh, 40rem);
     overflow: auto;
     margin-inline: auto;
     box-shadow: var(--shadow-overlay);

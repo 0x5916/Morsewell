@@ -13,6 +13,7 @@
   import { user } from '#lib/auth.ts';
   import { homeLessonLink } from '#lib/components/home/home-lesson-link.ts';
   import { resolveHomeView } from '#lib/components/home/home-view.ts';
+  import { writeHomeHistoryHint } from '#lib/home-history-hint.ts';
   import HomeLanding from '#lib/components/home/HomeLanding.svelte';
   import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
   import PracticeActivity from '#lib/components/progress/PracticeActivity.svelte';
@@ -133,6 +134,14 @@
       if (current()) loading = false;
     }
   }
+
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    if (learningData.ownerKey !== 'unclaimed' || !learningData.snapshot) return;
+    writeHomeHistoryHint(
+      Boolean(snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length)
+    );
+  });
 
   onMount(() => {
     mounted = true;
@@ -376,7 +385,8 @@
   .home-boot:not(.home-boot--hidden) {
     display: block;
   }
-  :global(html[data-auth-hint='present']) .home-boot {
+  :global(html[data-auth-hint='present']) .home-boot,
+  :global(html[data-home-hint='history']) .home-boot {
     display: block;
   }
   .home-boot-heading {

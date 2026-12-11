@@ -6,8 +6,14 @@
 
   let confirming = $state(false);
   let heading = $state<HTMLElement | null>(null);
+  let resetButton = $state<HTMLButtonElement | null>(null);
 
   onMount(() => heading?.focus());
+
+  function cancel() {
+    confirming = false;
+    resetButton?.focus();
+  }
 
   function retry() {
     window.location.reload();
@@ -22,6 +28,11 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={(event) => {
+    if (event.key === 'Escape' && confirming) cancel();
+  }}
+/>
 <div class="page-narrow local-data-recovery">
   <div role="alert" class="recovery-message">
     <h1 class="page-title" tabindex="-1" bind:this={heading}>
@@ -36,11 +47,11 @@
   <div class="recovery-actions">
     <button type="button" class="btn-primary" onclick={retry}>{m.local_data_retry()}</button>
     {#if confirming}
-      <button type="button" class="btn-ghost" onclick={() => (confirming = false)}>
+      <button type="button" class="btn-ghost" onclick={cancel}>
         {m.common_cancel()}
       </button>
     {/if}
-    <button type="button" class="btn-ghost" onclick={reset}>
+    <button type="button" class="btn-ghost" bind:this={resetButton} onclick={reset}>
       {confirming ? m.local_data_reset_confirm() : m.local_data_reset()}
     </button>
   </div>
@@ -55,10 +66,6 @@
     align-items: center;
     gap: var(--space-2);
     margin: 0 0 var(--space-3);
-  }
-  .recovery-message .page-title:focus-visible {
-    outline: var(--focus-ring);
-    outline-offset: 4px;
   }
   .recovery-actions {
     display: flex;
