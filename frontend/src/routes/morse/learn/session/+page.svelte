@@ -23,6 +23,7 @@
   import { createEvidenceSessionRepositories } from '#lib/data/evidence-session.ts';
   import {
     activeLearningProfile,
+    isAuthoritativeLearningSnapshot,
     learningRecommendationHref,
     returnScreeningTargets
   } from '#lib/data/learning-snapshot.ts';
@@ -92,6 +93,7 @@
     Boolean(controller && (controller.persistenceStatus !== 'saved' || saveWouldInvalidateCheck))
   );
   const checkResultStatus = $derived.by(() => {
+    if (!isHistoryReady(learningData.historyStatus)) return null;
     const entry = learningData.snapshot?.history.find(
       (item) => item.id === controller?.state.sessionId
     );
@@ -331,9 +333,9 @@
           return;
         }
         // Never validate a review/check against an unresolved learning-history
-        // projection. Unknown or incomplete history gets an explicit recovery
-        // state instead of a false "needs proficiency" rejection.
-        if (!isHistoryReady(snapshot.historyStatus)) {
+        // projection. The type guard is the API-level guarantee: everything
+        // below only runs on an authoritative snapshot.
+        if (!isAuthoritativeLearningSnapshot(snapshot)) {
           historyBlocked =
             snapshot.historyStatus === 'initializing'
               ? 'initializing'
@@ -854,7 +856,7 @@
           type="button"
           class="btn-primary"
           onclick={() => {
-            void syncLearningNow();
+            void syncLearningNow({ force: true, reason: 'manual' });
             void startSession();
           }}>{m.learning_history_retry()}</button
         >
@@ -1052,10 +1054,10 @@
           plan={mixedPlan}
           snapshot={learningData.snapshot}
           unlockedLesson={guidedUnlockedStep}
-          onRepeatCheck={learningData.snapshot &&
+          onRepeatCheck={learningData.authoritativeSnapshot &&
           learningRecommendationHref(
-            learningData.snapshot.recommendation.primary,
-            learningData.snapshot.knownCharacters
+            learningData.authoritativeSnapshot.recommendation.primary,
+            learningData.authoritativeSnapshot.knownCharacters
           ) === `/morse/learn/session?check=${checkValue}`
             ? () => beginCheck(true)
             : undefined}

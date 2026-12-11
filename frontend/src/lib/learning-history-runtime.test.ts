@@ -65,10 +65,22 @@ let dispose: (() => void) | undefined;
 const success = () => Response.json({ changes: [], has_more: false, next_cursor: 'cp' });
 const batchOk = () => Response.json({ acknowledged_ids: [], rejected_records: [] });
 
+function acknowledgeBatch(init?: RequestInit): Response {
+  try {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { records?: { id: string }[] };
+    return Response.json({
+      acknowledged_ids: (body.records ?? []).map((record) => record.id),
+      rejected_records: []
+    });
+  } catch {
+    return batchOk();
+  }
+}
+
 function slowChanges(delay = 60) {
-  auth.request.mockImplementation((path: string) =>
+  auth.request.mockImplementation((path: string, init?: RequestInit) =>
     path.endsWith('/batch')
-      ? batchOk()
+      ? acknowledgeBatch(init)
       : new Promise<Response>((resolve) => setTimeout(() => resolve(success()), delay))
   );
 }
@@ -166,8 +178,8 @@ describe('history completeness is independent of synchronization activity', () =
     expect(before.coverage).toBe('complete');
     expect(before.recommendation.primary.reason).toBe('calibrate');
 
-    slowChanges();
-    window.dispatchEvent(new Event('focus'));
+    slowChanges(200);
+    void sync.syncLearningNow({ force: true, reason: 'test' });
     await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(true));
 
     const during = await view.loadOwnerLearningSnapshot('account:a');
@@ -189,7 +201,7 @@ describe('history completeness is independent of synchronization activity', () =
         ? batchOk()
         : Response.json({ code: 'LEARNING_SYNC_FAILED' }, { status: 500 })
     );
-    window.dispatchEvent(new Event('focus'));
+    void sync.syncLearningNow({ force: true, reason: 'test' });
     await vi.waitFor(() => expect(sync.learningSyncState.error).toBeTruthy());
     const snapshot = await view.loadOwnerLearningSnapshot('account:a');
     expect(snapshot.historyStatus).toBe('ready');
@@ -199,7 +211,7 @@ describe('history completeness is independent of synchronization activity', () =
 
   it('does not treat a local evidence write as incomplete history', async () => {
     await completedLedger();
-    slowChanges();
+    slowChanges(200);
     await appendLocalPlan();
     await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(true));
     const during = await view.loadOwnerLearningSnapshot('account:a');
@@ -601,5 +613,179 @@ describe('completion metadata repair', () => {
     expect(snapshot.historyCompleteness).toBe('complete');
     expect(snapshot.historyStatus).toBe('ready');
     expect(snapshot.historyStatus).not.toBe('incomplete');
+  });
+});
+
+describe('missing-record recovery through the sync runtime', () => {
+  it('re-downloads from scratch and restores a ledger whose records were deleted', async () => {
+    await mount();
+    await vi.waitFor(() => expect(sync.learningSyncState.synced).toBe(true));
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const remote = [milestone('remote-k', 'K'), milestone('remote-m', 'M')];
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      const repository = createLearningEvidenceRepository(db, 'account:a');
+      await repository.applyPage(
+        remote.map((record, index) => ({
+          revision: String(index + 1),
+          kind: record.kind,
+          record
+        })),
+        'cp-2',
+        await repository.getCursor(),
+        true
+      );
+      // Delete only the record rows; the completion metadata and cursor remain.
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('records', 'readwrite');
+        const store = tx.objectStore('records');
+        const keys = store.index('owner').getAllKeys('account:a');
+        keys.onsuccess = () => keys.result.forEach((key) => store.delete(key));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+    expect((await readHistoryState('account:a')).recordCount).toBe(0);
+
+    const paths: string[] = [];
+    auth.request.mockImplementation(async (path: string) => {
+      paths.push(path);
+      if (path.endsWith('/batch')) return batchOk();
+      return Response.json({
+        changes: remote.map((record, index) => ({
+          revision: String(index + 1),
+          kind: record.kind,
+          record
+        })),
+        next_cursor: 'cp-9',
+        has_more: false
+      });
+    });
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(async () => expect((await readHistoryState('account:a')).recordCount).toBe(2));
+    await vi.waitFor(() => expect(sync.learningSyncState.synced).toBe(true));
+    const state = await readHistoryState('account:a');
+    expect(state.initialSyncCompletedAt).not.toBeNull();
+    expect(state.completedRecordCount).toBe(2);
+    expect(
+      paths.filter((path) => path.includes('/changes')).some((path) => !path.includes('cursor='))
+    ).toBe(true);
+    const snapshot = await view.loadOwnerLearningSnapshot('account:a');
+    expect(snapshot.historyCompleteness).toBe('complete');
+    expect(snapshot.historyStatus).toBe('ready');
+  });
+});
+
+describe('Phase 3 synchronization coordination', () => {
+  it('skips startup discovery when the last successful round is fresh and nothing is pending', async () => {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      const repository = createLearningEvidenceRepository(db, 'account:a');
+      await repository.getHistoryState({ claimLegacyAdoption: true });
+      await repository.applyPage([], 'cp', null, true);
+    } finally {
+      db.close();
+    }
+    await mount();
+    await vi.waitFor(() => expect(sync.learningSyncState.synced).toBe(true));
+    expect(auth.request).not.toHaveBeenCalled();
+    expect(sync.learningSyncDiagnostics().skippedFresh).toBeGreaterThan(0);
+  });
+
+  it('coalesces a wake storm into at most one automatic round and no extra content publications', async () => {
+    await completedLedger();
+    const before = sync.learningSyncDiagnostics();
+    auth.request.mockClear();
+    for (let index = 0; index < 10; index += 1) {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const after = sync.learningSyncDiagnostics();
+    expect(after.coalescedTriggers).toBeGreaterThan(0);
+    expect(after.networkRounds - before.networkRounds).toBeLessThanOrEqual(1);
+    expect(after.contentPublications).toBe(before.contentPublications);
+  });
+
+  it('does not bump the content data version for a no-op synchronization round', async () => {
+    await completedLedger();
+    const before = sync.learningSyncState.dataVersion;
+    await sync.syncLearningNow({ force: true, reason: 'test' });
+    expect(sync.learningSyncState.dataVersion).toBe(before);
+  });
+
+  it('does not bump the content data version for duplicate remote records', async () => {
+    await completedLedger();
+    const remote: EvidenceRecord = {
+      id: 'remote-dup',
+      kind: 'plan',
+      policy_version: 'learning-policy-1.0',
+      recorded_at: '2026-11-01T00:00:00.000Z',
+      session_id: 's-dup'
+    };
+    auth.request.mockImplementation(async (path: string) => {
+      if (path.endsWith('/batch')) return acknowledgeBatch();
+      return Response.json({
+        changes: [{ revision: '1', kind: remote.kind, record: remote }],
+        next_cursor: 'cp-dup',
+        has_more: false
+      });
+    });
+    await sync.syncLearningNow({ force: true, reason: 'test' });
+    await vi.waitFor(() => expect(sync.learningSyncState.synced).toBe(true));
+    const afterFirst = sync.learningSyncState.dataVersion;
+    await sync.syncLearningNow({ force: true, reason: 'test' });
+    expect(sync.learningSyncState.dataVersion).toBe(afterFirst);
+  });
+
+  it('bumps the content data version exactly once for one local evidence write', async () => {
+    await completedLedger();
+    const before = sync.learningSyncState.dataVersion;
+    await appendLocalPlan();
+    await vi.waitFor(() => expect(sync.learningSyncState.dataVersion).toBe(before + 1));
+  });
+
+  it('treats outbox acknowledgement as bookkeeping, not content', async () => {
+    await completedLedger();
+    const before = sync.learningSyncState.dataVersion;
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      await createLearningEvidenceRepository(db, 'account:a').acknowledge(['unknown-id']);
+    } finally {
+      db.close();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sync.learningSyncState.dataVersion).toBe(before);
+  });
+});
+
+describe('writes during an active round', () => {
+  it('eventually uploads a local write that arrives while a round is running', async () => {
+    await completedLedger();
+    slowChanges(200);
+    const uploaded: string[] = [];
+    const base = auth.request.getMockImplementation()!;
+    auth.request.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.endsWith('/batch')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { records?: { id: string }[] };
+        uploaded.push(...(body.records ?? []).map((record) => record.id));
+        return acknowledgeBatch(init);
+      }
+      return base(path, init);
+    });
+    const round = sync.syncLearningNow({ force: true, reason: 'test' });
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(true));
+    await appendLocalPlan('account:a');
+    await round;
+    await vi.waitFor(() => expect(sync.learningSyncState.syncing).toBe(false));
+    await vi.waitFor(() => expect(sync.learningSyncState.pending).toBe(0));
+    expect(uploaded).toContain('plan-local');
   });
 });

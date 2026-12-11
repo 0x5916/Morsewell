@@ -765,7 +765,7 @@
       synced={trainingSyncState.synced}
       error={trainingSyncState.error ??
         (importError || unclaimedError ? m.history_sync_error() : null)}
-      onSync={() => void syncTrainingNow()}
+      onSync={() => void syncTrainingNow({ force: true, reason: 'manual' })}
       onImport={() => void importHistory()}
       {unclaimedCount}
       {importing}
@@ -786,7 +786,7 @@
       syncing={learningSyncState.syncing}
       synced={learningSyncState.synced}
       error={learningSyncState.error}
-      onSync={() => void syncLearningNow()}
+      onSync={() => void syncLearningNow({ force: true, reason: 'manual' })}
     />
     {#if learningSyncState.owner !== 'unclaimed'}
       {#if guestEvidence.blocked}<p class="body-text">{m.learning_import_other()}</p>

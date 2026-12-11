@@ -29,13 +29,15 @@
   } from '#lib/training-sync.svelte.ts';
 
   const snapshot = $derived(learningData.snapshot);
+  const authoritative = $derived(learningData.authoritativeSnapshot);
 
   // Keep the prerendered landing page until local history chooses a layout.
   // Internal navigation reuses the shared projection, so a known learner does
   // not repaint the marketing landing while the dashboard reloads.
   let dashboardChosen = $state(false);
   const dashboardVisible = $derived(
-    dashboardChosen || Boolean(snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length)
+    dashboardChosen ||
+      Boolean(authoritative?.hasProspectiveEvidence || authoritative?.knownCharacters.length)
   );
   let loading = $state(true);
   let loadError = $state(false);

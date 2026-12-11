@@ -30,6 +30,8 @@ export interface HistoryStateMeta {
   hasCursor: boolean;
   /** Ledger size when the completion marker was last written (watermark). */
   completedRecordCount: number | null;
+  /** Current number of evidence records for this owner. */
+  recordCount: number;
   /** A persisted completion marker exists but is unreadable/corrupt. */
   completedMarkerInvalid: boolean;
   /** This owner's pre-marker local ledger was adopted as usable history. */

@@ -21,6 +21,39 @@ export interface FrozenOutboxRecord {
   permanentError?: string;
 }
 
+/** Persisted counter bumped whenever projected training content changes. */
+export const TRAINING_CONTENT_REVISION_KEY = 'contentRevision';
+
+export async function readTrainingContentRevision(
+  stores: Record<string, IDBObjectStore>,
+  ownerKey: string
+): Promise<number> {
+  const store = stores[OWNED_STORES.meta];
+  if (!store) return 0;
+  const existing = await reqToPromise<{ value: number } | undefined>(
+    store.get([ownerKey, TRAINING_CONTENT_REVISION_KEY])
+  );
+  return typeof existing?.value === 'number' && Number.isSafeInteger(existing.value)
+    ? existing.value
+    : 0;
+}
+
+/**
+ * Increment the projected-content revision in the same transaction as the
+ * write that changed content, so wake-time verification can distinguish real
+ * data changes from synchronization bookkeeping.
+ */
+export async function bumpTrainingContentRevision(
+  stores: Record<string, IDBObjectStore>,
+  ownerKey: string
+): Promise<number> {
+  const store = stores[OWNED_STORES.meta];
+  if (!store) return 0;
+  const next = (await readTrainingContentRevision(stores, ownerKey)) + 1;
+  await reqToPromise(store.put({ ownerKey, key: TRAINING_CONTENT_REVISION_KEY, value: next }));
+  return next;
+}
+
 /** Stable semantic representation, also used to match acknowledgements to frozen content. */
 export function payloadKey(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(payloadKey).join(',')}]`;

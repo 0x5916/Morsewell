@@ -6,7 +6,7 @@
   import { createSessionScope } from '#lib/session-scope.ts';
   import { AUTH_STORAGE_KEYS, UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
   import { hasPendingTrainingPersistence } from '#lib/pending-training-persistence.ts';
-  import { initializeTrainingSync, syncTrainingNow } from '#lib/training-sync.svelte.ts';
+  import { initializeTrainingSync } from '#lib/training-sync.svelte.ts';
   import { initializeLearningSync } from '#lib/learning-sync.svelte.ts';
   import { initializeLearningData, primeLearningData } from '#lib/learning-data-state.svelte.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
@@ -191,7 +191,8 @@
     void initializeBrowserLanguage().catch(() => {
       // A failed optional canonical navigation must not interrupt app startup.
     });
-    void syncTrainingNow();
+    // Navigation is not a data change: synchronization is driven by freshness,
+    // pending work and explicit refresh, not by route changes.
   });
 
   $effect(() => {

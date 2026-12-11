@@ -8,6 +8,7 @@ import { hasPendingTrainingPersistence } from '../pending-training-persistence';
 import { reqToPromise, withTransaction } from './training-db';
 import { OWNED_STORES, TRAINING_STORES } from './training-schema';
 import {
+  bumpTrainingContentRevision,
   canonicalSessionRecord,
   enqueueFrozen,
   isNativeSession,
@@ -121,7 +122,8 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           }
         }
       });
-      notifyTrainingDataChange(ownerKey, false);
+      // Outbox bookkeeping cannot change projected learning content.
+      notifyTrainingDataChange(ownerKey, false, undefined, false);
     },
     async reject(record: FrozenOutboxRecord, error: string, permanent = false): Promise<void> {
       await withTransaction(db, OWNED_STORES.outbox, 'readwrite', async (stores) => {
@@ -140,7 +142,23 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           })
         );
       });
-      notifyTrainingDataChange(ownerKey, false);
+      notifyTrainingDataChange(ownerKey, false, undefined, false);
+    },
+    async getLastSyncedAt(): Promise<string | null> {
+      return withTransaction(db, OWNED_STORES.meta, 'readonly', async (stores) => {
+        const row = await reqToPromise<{ value: string } | undefined>(
+          stores[OWNED_STORES.meta].get([ownerKey, 'sync:last'])
+        );
+        return typeof row?.value === 'string' ? row.value : null;
+      });
+    },
+    /** Persist the last successful round for freshness gating (not completeness). */
+    async markSynced(at = new Date().toISOString()): Promise<void> {
+      await withTransaction(db, OWNED_STORES.meta, 'readwrite', async (stores) => {
+        await reqToPromise(
+          stores[OWNED_STORES.meta].put({ ownerKey, key: 'sync:last', value: at })
+        );
+      });
     },
     async getCursor(): Promise<string | null> {
       return withTransaction(
@@ -171,6 +189,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           );
           if ((cursor?.value ?? null) !== page.expectedCursor)
             throw new Error('Training download cursor changed');
+          let changed = false;
           for (const [kind, records] of [
             ['attempt', page.attempts],
             ['session', page.sessions]
@@ -182,6 +201,10 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
               if (pending) continue;
               const store =
                 stores[kind === 'attempt' ? OWNED_STORES.attempts : OWNED_STORES.sessions];
+              const existing = await reqToPromise<Owned<typeof record> | undefined>(
+                store.get([ownerKey, record.id])
+              );
+              if (existing && payloadKey(stripOwner(existing)) === payloadKey(record)) continue;
               if ('mode' in record && record.mode === 'practice') {
                 const local = await reqToPromise<Owned<HistorySessionRecord> | undefined>(
                   store.get([ownerKey, record.id])
@@ -194,6 +217,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
                 }
               }
               await reqToPromise(store.put({ ...record, ownerKey }));
+              changed = true;
             }
           }
           await reqToPromise(
@@ -203,9 +227,10 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
               value: page.nextCursor
             })
           );
+          if (changed) await bumpTrainingContentRevision(stores, ownerKey);
         }
       );
-      notifyTrainingDataChange(ownerKey, false);
+      notifyTrainingDataChange(ownerKey, false, undefined, true);
     },
     async getUnclaimedCount(): Promise<number> {
       return withTransaction(
@@ -328,6 +353,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
             );
             imported++;
           }
+        if (imported) await bumpTrainingContentRevision(stores, ownerKey);
         return imported;
       });
       notifyTrainingDataChange(ownerKey, true);
@@ -370,6 +396,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
               await reqToPromise(stores[name].delete([ownerKey, record.id]));
           }
           await reqToPromise(stores[OWNED_STORES.meta].delete([ownerKey, 'downloadCursor']));
+          await bumpTrainingContentRevision(stores, ownerKey);
         }
       );
       notifyTrainingDataChange(ownerKey, true);

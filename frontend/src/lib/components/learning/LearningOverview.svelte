@@ -182,7 +182,9 @@
   {:else if !compact && !progressView && snapshot.coverage === 'local-only'}<p class="supporting">
       {m.learning_coverage_local()}
     </p>{/if}
-  {#if details}
+  {#if details && (snapshot.historyStatus === 'initializing' || snapshot.historyStatus === 'unavailable')}
+    <p role="status" class="supporting">{m.learning_history_loading()}</p>
+  {:else if details}
     <div class="character-content" hidden={progressView !== null && progressView !== 'characters'}>
       <details class="ui-disclosure">
         <summary>{m.check_how()}</summary>

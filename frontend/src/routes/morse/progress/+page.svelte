@@ -66,10 +66,9 @@
   const resumeAction = $derived(savedSession ? savedSessionAction(savedSession) : null);
   const historyStatus = $derived(learningData.historyStatus);
   const evidenceReady = $derived(isHistoryReady(historyStatus));
+  const authoritative = $derived(learningData.authoritativeSnapshot);
   const optionalCheck = $derived(
-    learningData.snapshot &&
-      evidenceReady &&
-      isOptionalCheck(learningData.snapshot.recommendation.primary)
+    authoritative && isOptionalCheck(authoritative.recommendation.primary)
   );
   let guidedUnlockedStep = $state(1);
   let reviewHistory = $state.raw<LearningPilotHistory[]>([]);
@@ -87,7 +86,7 @@
     recordedCharacters(reviewHistory.flatMap((review) => review.attempts))
   );
   const characterRecords = $derived(
-    learningData.snapshot?.characters.filter(
+    authoritative?.characters.filter(
       (c) => c.hasGuidedRecord || pilotCharacters.includes(c.character)
     ) ?? []
   );
@@ -239,7 +238,7 @@
           type="button"
           class="btn-ghost"
           onclick={() => {
-            void syncLearningNow();
+            void syncLearningNow({ force: true, reason: 'manual' });
             retryLearningData();
           }}>{m.learning_history_retry()}</button
         >

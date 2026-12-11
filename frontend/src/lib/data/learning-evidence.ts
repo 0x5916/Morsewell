@@ -315,7 +315,17 @@ async function blockDependentRejections(
 export function createLearningEvidenceRepository(db: IDBDatabase, owner: string) {
   if (!owner.trim()) throw new Error('Evidence requires an owner');
   const rows = <T>(store: IDBObjectStore) => reqToPromise<T[]>(store.index('owner').getAll(owner));
-  const notify = (local = false) => notifyTrainingDataChange(owner, local, 'learning-evidence');
+  const notify = (local = false, content = true) =>
+    notifyTrainingDataChange(owner, local, 'learning-evidence', content);
+  /** Persisted monotonic revision of projected evidence content (records + completeness). */
+  async function bumpContentRevision(s: Record<string, IDBObjectStore>): Promise<void> {
+    const existing = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'content:revision']));
+    const next =
+      (typeof existing?.value === 'number' && Number.isSafeInteger(existing.value)
+        ? existing.value
+        : 0) + 1;
+    await reqToPromise(s.meta.put({ owner, key: 'content:revision', value: next }));
+  }
   /**
    * A protocol write proves this ledger is not a pre-marker legacy ledger, so
    * the one-time legacy adoption must never run after a partially applied
@@ -328,31 +338,40 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         s.meta.put({ owner, key: HISTORY_SEEN_KEY, value: new Date().toISOString() })
       );
   }
-  /** Persist completion metadata atomically with the data that established it. */
-  async function recordCompletion(s: Record<string, IDBObjectStore>, at: string) {
+  /**
+   * Persist completion metadata atomically with the data that established it.
+   * `authoritative` is set after a full re-download: the server feed then defines
+   * the whole ledger, so the loss watermark is replaced instead of preserved.
+   */
+  async function recordCompletion(
+    s: Record<string, IDBObjectStore>,
+    at: string,
+    authoritative = false
+  ): Promise<boolean> {
     const completed = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:completed']));
+    const markerChanged = !completed || timestampValue(completed.value) === null;
     // A successful drained round repairs an unreadable marker instead of leaving
     // the ledger permanently stuck in a corrupt-marker recovery state.
-    if (!completed || timestampValue(completed.value) === null)
-      await reqToPromise(s.meta.put({ owner, key: 'sync:completed', value: at }));
+    if (markerChanged) await reqToPromise(s.meta.put({ owner, key: 'sync:completed', value: at }));
     await reqToPromise(s.meta.put({ owner, key: 'sync:last', value: at }));
     // Append-only ledger watermark: a later read that finds fewer records knows
     // local evidence was deleted and cannot trust the marker.
     const count = await reqToPromise<number>(s.records.index('owner').count(owner));
     const previous = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
-    const watermark = Math.max(
+    const previousWatermark =
       typeof previous?.value === 'number' && Number.isSafeInteger(previous.value)
         ? previous.value
-        : 0,
-      count
-    );
+        : null;
+    const watermark = authoritative ? count : Math.max(previousWatermark ?? 0, count);
     await reqToPromise(s.meta.put({ owner, key: 'sync:records', value: watermark }));
+    return markerChanged || watermark !== previousWatermark;
   }
   return {
     async append(records: readonly EvidenceRecord[]) {
       await transaction(db, 'readwrite', async (s) => {
         const meta = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'order']));
         let order = Number(meta?.value ?? 0);
+        let changed = false;
         for (const source of records) {
           if (!isEvidenceRecord(source) || serverOnly(source.kind))
             throw new Error('Invalid client evidence');
@@ -372,10 +391,12 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           };
           await reqToPromise(s.records.add(row));
           if (owner.startsWith('account:')) await reqToPromise(s.outbox.add(row));
+          changed = true;
         }
         await reqToPromise(s.meta.put({ owner, key: 'order', value: order }));
+        if (changed) await bumpContentRevision(s);
       });
-      notify(true);
+      notify(true, true);
     },
     async checkpoints(): Promise<unknown[]> {
       return transaction(db, 'readonly', async (s) =>
@@ -474,7 +495,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         current();
         return imported;
       });
-      notify(true);
+      notify(true, true);
       return count;
     },
     async orphanCandidates() {
@@ -521,16 +542,22 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         const adopted = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:adopted']));
         const cursor = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
         const records = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+        const currentRecordCount = await reqToPromise<number>(
+          s.records.index('owner').count(owner)
+        );
         // The projection loader owns the one-time migration decision. It is
         // claimed atomically here so an unrelated history-state read can never
         // consume the migration and leave a legacy ledger misclassified.
         if (options.claimLegacyAdoption && !seen) {
           const recordCount = await reqToPromise<number>(s.records.index('owner').count(owner));
           adoptedLegacy = Boolean(cursor?.value) || recordCount > 0;
-          if (adoptedLegacy)
+          if (adoptedLegacy) {
             await reqToPromise(
               s.meta.put({ owner, key: 'sync:adopted', value: new Date().toISOString() })
             );
+            // Adoption changes completeness and therefore projected content.
+            await bumpContentRevision(s);
+          }
           await reqToPromise(
             s.meta.put({ owner, key: HISTORY_SEEN_KEY, value: new Date().toISOString() })
           );
@@ -550,16 +577,85 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           hasCursor: typeof cursor?.value === 'string' && cursor.value.length > 0,
           adoptedLegacy: adoptedLegacy || timestampValue(adopted?.value) !== null,
           completedRecordCount,
+          recordCount: currentRecordCount,
           completedMarkerInvalid: completed !== undefined && at === null,
           firstRead
         };
       });
     },
+    /**
+     * True when local records were deleted after a completion marker certified
+     * them. An incremental changes feed cannot return them (the cursor already
+     * passed them), so the sync protocol must request a full re-download.
+     */
+    async needsFullResync(): Promise<boolean> {
+      return transaction(db, 'readwrite', async (s) => {
+        const completed = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'sync:completed'])
+        );
+        const watermark = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+        const count = await reqToPromise<number>(s.records.index('owner').count(owner));
+        // Record loss is detected from the watermark independently of marker
+        // validity: a corrupt marker combined with loss must still recover.
+        if (
+          typeof watermark?.value === 'number' &&
+          Number.isSafeInteger(watermark.value) &&
+          watermark.value >= 0 &&
+          count < watermark.value
+        )
+          return true;
+        // A corrupt marker can only be repaired by an authoritative re-download.
+        return completed !== undefined && timestampValue(completed.value) === null;
+      });
+    },
     /** Record that this owner's evidence changes feed has been fully applied. */
     async markSyncCompleted(at = new Date().toISOString()): Promise<void> {
-      await transaction(db, 'readwrite', async (s) => {
+      const changed = await transaction(db, 'readwrite', async (s) => {
         await recordProtocolRead(s);
-        await recordCompletion(s, at);
+        const changed = await recordCompletion(s, at);
+        if (changed) await bumpContentRevision(s);
+        return changed;
+      });
+      if (changed) notify(false, true);
+    },
+    /**
+     * Lightweight persisted-input fingerprint for wake/authoritative-use checks:
+     * content revision plus completeness facts and current record count.
+     */
+    async getInputFingerprint(): Promise<{
+      revision: number;
+      recordCount: number;
+      completedRecordCount: number | null;
+      initialSyncCompletedAt: string | null;
+    }> {
+      return transaction(db, 'readonly', async (s) => {
+        const revision = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'content:revision'])
+        );
+        const completed = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'sync:completed'])
+        );
+        const records = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+        const recordCount = await reqToPromise<number>(s.records.index('owner').count(owner));
+        return {
+          revision:
+            typeof revision?.value === 'number' && Number.isSafeInteger(revision.value)
+              ? revision.value
+              : 0,
+          recordCount,
+          completedRecordCount:
+            typeof records?.value === 'number' && Number.isSafeInteger(records.value)
+              ? records.value
+              : null,
+          initialSyncCompletedAt: timestampValue(completed?.value)
+        };
+      });
+    },
+    /** Persisted revision of projected evidence content (records + completeness). */
+    async getContentRevision(): Promise<number> {
+      return transaction(db, 'readonly', async (s) => {
+        const meta = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'content:revision']));
+        return typeof meta?.value === 'number' && Number.isSafeInteger(meta.value) ? meta.value : 0;
       });
     },
     async pending(): Promise<EvidenceRecord[]> {
@@ -585,30 +681,42 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
       await transaction(db, 'readwrite', async (s) => {
         for (const id of ids) await reqToPromise(s.outbox.delete([owner, id]));
       });
-      notify();
+      // Outbox bookkeeping only: projected content cannot change.
+      notify(false, false);
     },
     async reject(id: string, error: string, permanent: boolean) {
-      await transaction(db, 'readwrite', async (s) => {
+      const changed = await transaction(db, 'readwrite', async (s) => {
         const row = await reqToPromise<Pending | undefined>(s.outbox.get([owner, id]));
         // A permanent rejection is terminal. A later retryable or concurrent
         // response must never downgrade it and restart an endless upload loop.
-        if (!row || row.permanent) return;
+        if (!row || row.permanent) return false;
         await reqToPromise(s.outbox.put({ ...row, error, permanent }));
-        if (permanent) await blockDependentRejections(s, owner);
+        if (permanent) {
+          await blockDependentRejections(s, owner);
+          await bumpContentRevision(s);
+          return true;
+        }
+        return false;
       });
+      // Retryable failures are freshness only; permanent rejections remove
+      // claims from the projection and therefore change content.
+      if (changed) notify(false, true);
     },
     async applyPage(
       changes: readonly EvidenceChange[],
       cursor: string,
       expectedCursor?: string | null,
       /** True when this page drains the changes feed (has_more === false). */
-      drained = false
+      drained = false,
+      /** True when this feed started without a cursor (full re-download). */
+      fullDownload = false
     ) {
-      await transaction(db, 'readwrite', async (s) => {
+      const content = await transaction(db, 'readwrite', async (s) => {
         const previous = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
         if (expectedCursor !== undefined && (previous?.value ?? null) !== expectedCursor)
           throw new Error('Evidence checkpoint changed');
         await recordProtocolRead(s);
+        let changed = false;
         for (const change of changes) {
           if (
             !isEvidenceRecord(change.record) ||
@@ -621,23 +729,29 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           );
           if (existing && evidenceKey(existing.record) !== evidenceKey(change.record))
             throw new Error('Downloaded evidence conflict');
+          if (existing) continue; // duplicate remote record: no content change
           await reqToPromise(
             s.records.put({
               owner,
               id: change.record.id,
               record: change.record,
-              order: existing?.order ?? Number(change.revision),
-              ...(existing?.processId ? { processId: existing.processId } : {})
+              order: Number(change.revision)
             })
           );
+          changed = true;
         }
         await reqToPromise(s.meta.put({ owner, key: 'cursor', value: cursor }));
         // A drained feed means the device now has every remote evidence change.
         // Commit completeness with the same transaction so a later upload
         // failure or browser termination cannot leave a false incomplete state.
-        if (drained) await recordCompletion(s, new Date().toISOString());
+        if (drained)
+          changed = (await recordCompletion(s, new Date().toISOString(), fullDownload)) || changed;
+        if (changed) await bumpContentRevision(s);
+        return changed;
       });
-      notify();
+      // Only a record/completeness change can alter the projection.
+      notify(false, content);
+      return content;
     },
     async getCursor(): Promise<string | null> {
       return transaction(
@@ -659,7 +773,9 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         await reqToPromise(s.meta.delete([owner, 'sync:completed']));
         await reqToPromise(s.meta.delete([owner, 'sync:last']));
         await reqToPromise(s.meta.delete([owner, 'sync:records']));
+        await bumpContentRevision(s);
       });
+      notify(false, true);
     },
     async clientId(): Promise<string> {
       return transaction(db, 'readwrite', async (s) => {

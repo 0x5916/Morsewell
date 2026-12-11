@@ -99,10 +99,6 @@ async function readHistoryState(owner = OWNER_A) {
   return withRepository(owner, (repository) => repository.getHistoryState());
 }
 
-async function notifyDataChanged(owner = OWNER_A) {
-  events.notifyTrainingDataChange(owner, false, 'learning-evidence');
-}
-
 async function deleteEvidenceDatabase() {
   await new Promise<void>((resolve, reject) => {
     const request = window.indexedDB.deleteDatabase(evidence.LEARNING_EVIDENCE_DB_NAME);
@@ -175,9 +171,26 @@ describe('cold and warm initialization', () => {
     expect(state.learningData.snapshot?.recommendation.primary.reason).toBe('calibrate');
     // Unresolved local completeness requests exactly one sync round.
     expect(state.learningDataDiagnostics().syncRequests).toBe(1);
-    await notifyDataChanged();
-    await vi.waitFor(() => expect(state.learningData.phase).toBe('ready'));
+    await state.refreshLearningData();
+    expect(state.learningData.phase).toBe('ready');
     expect(state.learningDataDiagnostics().syncRequests).toBe(1);
+  });
+
+  it('never exposes unresolved history as an authoritative snapshot', async () => {
+    state.primeLearningData();
+    await state.ensureLearningData();
+    expect(state.learningData.snapshot).not.toBeNull();
+    expect(state.learningData.authoritativeSnapshot).toBeNull();
+  });
+
+  it('exposes an authoritative snapshot only once history is resolved', async () => {
+    await seedSyncedLedger();
+    state.primeLearningData();
+    await state.ensureLearningData();
+    expect(state.learningData.authoritativeSnapshot).not.toBeNull();
+    expect(state.learningData.authoritativeSnapshot?.recommendation.primary.reason).toBe(
+      'return-screening'
+    );
   });
 
   it('returning authenticated learner renders local content before any network round trip', async () => {
@@ -289,7 +302,7 @@ describe('persisted completeness metadata', () => {
     expect(state.learningData.historyStatus).toBe('initializing');
     await withRepository(OWNER_A, (repository) => repository.markSyncCompleted());
     setSyncState({ owner: OWNER_A, syncing: false, synced: true });
-    await notifyDataChanged();
+    await state.refreshLearningData();
     await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
     expect(state.learningData.snapshot?.historyCompleteness).toBe('complete');
   });
@@ -333,7 +346,6 @@ describe('synchronization activity never downgrades content', () => {
       { syncing: false, unavailable: false, online: false }
     ]) {
       setSyncState({ owner: OWNER_A, ...patch });
-      await notifyDataChanged();
       expect(state.learningData.historyStatus).toBe('ready');
       expect(state.learningData.snapshot?.recommendation.primary.reason).not.toBe('load-history');
     }
@@ -406,7 +418,7 @@ describe('account scope and invalidation', () => {
     await mount();
     await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
     await deleteEvidenceDatabase();
-    await notifyDataChanged();
+    await state.refreshLearningData();
     await vi.waitFor(() => expect(state.learningData.historyStatus).not.toBe('ready'));
     expect(state.learningData.snapshot?.historyCompleteness).toBe('unknown');
   });
@@ -416,7 +428,7 @@ describe('account scope and invalidation', () => {
     await mount();
     await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
     await clearEvidenceRecords();
-    await notifyDataChanged();
+    await state.refreshLearningData();
     await vi.waitFor(() =>
       expect(state.learningData.snapshot?.historyCompleteness).not.toBe('complete')
     );
@@ -429,11 +441,69 @@ describe('account scope and invalidation', () => {
     await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
     const before = state.learningDataDiagnostics().projections;
     await withRepository(OWNER_A, (repository) => repository.append([localPlan('new-plan')]));
-    await notifyDataChanged();
+    await state.refreshLearningData();
     await vi.waitFor(() =>
       expect(state.learningDataDiagnostics().projections).toBeGreaterThan(before)
     );
     expect(state.learningData.snapshot?.hasProspectiveEvidence).toBe(true);
+  });
+
+  it('detects external record loss on a wake event without a data-change publication', async () => {
+    await seedSyncedLedger();
+    await mount();
+    await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
+    await clearEvidenceRecords();
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() =>
+      expect(state.learningData.snapshot?.historyCompleteness).not.toBe('complete')
+    );
+    expect(state.learningDataDiagnostics().revisionChecks).toBeGreaterThan(0);
+  });
+
+  it('skips projection on a wake event when persisted inputs are unchanged', async () => {
+    await seedSyncedLedger();
+    await mount();
+    await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
+    const before = state.learningDataDiagnostics().projections;
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() =>
+      expect(state.learningDataDiagnostics().skippedUnchanged).toBeGreaterThan(0)
+    );
+    expect(state.learningDataDiagnostics().projections).toBe(before);
+  });
+
+  it('re-projects when the learning profile setting changes', async () => {
+    await seedSyncedLedger();
+    await mount();
+    await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
+    const before = state.learningDataDiagnostics().projections;
+    events.notifyTrainingDataChange(OWNER_A, true, 'settings', true);
+    await vi.waitFor(() =>
+      expect(state.learningDataDiagnostics().projections).toBeGreaterThan(before)
+    );
+  });
+
+  it('re-projects at the next time-dependent learning boundary', async () => {
+    const interval = 86_400_000;
+    const due = new Date(Date.now() + 700).toISOString();
+    const awardedAt = new Date(Date.parse(due) - interval).toISOString();
+    const record = {
+      ...milestone('due-claim', 'K'),
+      recorded_at: awardedAt,
+      awarded_at: awardedAt
+    };
+    await seedSyncedLedger(OWNER_A, [record]);
+    await mount();
+    await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
+    const before = state.learningDataDiagnostics().projections;
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(state.learningDataDiagnostics().timeInvalidations).toBeGreaterThan(0);
+    expect(state.learningDataDiagnostics().projections).toBeGreaterThan(before);
+    const review = state.learningData.snapshot?.characters.find(
+      (item) => item.character === 'K'
+    )?.review;
+    expect(review).not.toBeNull();
+    expect(Date.parse(review!.dueAt)).toBeLessThanOrEqual(Date.now());
   });
 
   it('reports unresolved authentication storage as a retryable failure', async () => {

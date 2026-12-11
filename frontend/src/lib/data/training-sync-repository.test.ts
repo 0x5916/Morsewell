@@ -441,8 +441,8 @@ describe('Owner-scoped training persistence', () => {
     }
     expect(changes).toEqual(
       expect.arrayContaining([
-        { ownerKey: account, local: true },
-        { ownerKey: other, local: true }
+        { ownerKey: account, local: true, content: true },
+        { ownerKey: other, local: true, content: true }
       ])
     );
     expect(changes).toHaveLength(2);

@@ -98,8 +98,11 @@
       : m.learn_unlock_complete_title()
   );
   let recommendationLocked = $derived(
-    learningData.snapshot && isHistoryReady(learningData.historyStatus)
-      ? isRecommendationLessonLocked(learningData.snapshot.recommendation.primary, unlockedStep)
+    learningData.authoritativeSnapshot
+      ? isRecommendationLessonLocked(
+          learningData.authoritativeSnapshot.recommendation.primary,
+          unlockedStep
+        )
       : false
   );
 

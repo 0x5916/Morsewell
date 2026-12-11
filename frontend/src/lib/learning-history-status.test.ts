@@ -35,6 +35,7 @@ const meta = (patch: Partial<HistoryStateMeta> = {}): HistoryStateMeta => ({
   hasCursor: false,
   adoptedLegacy: false,
   completedRecordCount: null,
+  recordCount: 0,
   completedMarkerInvalid: false,
   firstRead: false,
   ...patch

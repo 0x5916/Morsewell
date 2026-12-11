@@ -7,6 +7,7 @@ import type {
 import { reqToPromise, withTransaction } from './training-db';
 import { OWNED_STORES } from './training-schema';
 import {
+  bumpTrainingContentRevision,
   isNativeSession,
   ownedRecords,
   persistSession,
@@ -35,7 +36,12 @@ export function createSessionRepository(
   db: IDBDatabase,
   ownerKey = 'unclaimed'
 ): SessionRepository {
-  const stores = [OWNED_STORES.sessions, OWNED_STORES.attempts, OWNED_STORES.outbox];
+  const stores = [
+    OWNED_STORES.sessions,
+    OWNED_STORES.attempts,
+    OWNED_STORES.outbox,
+    OWNED_STORES.meta
+  ];
   const all = () =>
     withTransaction(db, OWNED_STORES.sessions, 'readonly', async (stores) =>
       (await ownedRecords<HistorySessionRecord>(stores[OWNED_STORES.sessions], ownerKey)).sort(
@@ -44,9 +50,10 @@ export function createSessionRepository(
     );
   return {
     async saveSession(session) {
-      await withTransaction(db, stores, 'readwrite', (stores) =>
-        persistSession(stores, ownerKey, session)
-      );
+      await withTransaction(db, stores, 'readwrite', async (stores) => {
+        await persistSession(stores, ownerKey, session);
+        await bumpTrainingContentRevision(stores, ownerKey);
+      });
       notifyTrainingDataChange(ownerKey, true);
     },
     async getSession(id) {
@@ -90,6 +97,7 @@ export function createSessionRepository(
           status: status ?? value.status,
           ...(completedAt !== undefined ? { completedAt } : {})
         });
+        await bumpTrainingContentRevision(stores, ownerKey);
       });
       notifyTrainingDataChange(ownerKey, true);
     }

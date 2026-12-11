@@ -7,6 +7,7 @@ import { createLearningEvidenceRepository, openLearningEvidenceDb } from './data
 import { subscribeTrainingDataChanges } from './data/training-data-events';
 import { retainCaptureLease, recoverInterruptedEvidence } from './learning-evidence/recovery';
 import { EvidenceSyncError, synchronizeLearningEvidence } from './learning-evidence/sync';
+import { WAKE_TRIGGER_COALESCE_MS, isSyncFresh } from './sync-policy';
 import {
   syncFreshness,
   type HistorySyncState,
@@ -77,6 +78,25 @@ let mounted = false,
   rerun = false,
   abort = new AbortController();
 let retry: ReturnType<typeof setTimeout> | undefined;
+let lastWakeAt = 0;
+const diagnostics = {
+  rounds: 0,
+  networkRounds: 0,
+  skippedFresh: 0,
+  forcedRounds: 0,
+  coalescedTriggers: 0,
+  contentPublications: 0,
+  statusPublications: 0,
+  triggers: {} as Record<string, number>,
+  lastRoundMs: 0,
+  lastSkipReason: null as string | null
+};
+export function learningSyncDiagnostics() {
+  return { ...diagnostics, triggers: { ...diagnostics.triggers } };
+}
+function countTrigger(reason: string) {
+  diagnostics.triggers[reason] = (diagnostics.triggers[reason] ?? 0) + 1;
+}
 async function refresh(expected: string) {
   let db: IDBDatabase | null = null;
   try {
@@ -87,8 +107,17 @@ async function refresh(expected: string) {
     db?.close();
   }
 }
-export async function syncLearningNow(): Promise<void> {
+export interface LearningSyncOptions {
+  /** Manual refresh, retry, recovery and repair bypass the freshness window. */
+  force?: boolean;
+  /** Diagnostics label for the originating trigger. */
+  reason?: string;
+}
+
+export async function syncLearningNow(options: LearningSyncOptions = {}): Promise<void> {
   if (!mounted) return;
+  const reason = options.reason ?? 'other';
+  countTrigger(reason);
   if (running) {
     rerun = true;
     return running;
@@ -103,13 +132,40 @@ export async function syncLearningNow(): Promise<void> {
     await refresh(expected).catch(() => {});
     return;
   }
-  publish({ syncing: true, error: null, unavailable: false });
+  const began = Date.now();
+  diagnostics.rounds++;
   running = (async () => {
     let db: IDBDatabase | null = null;
     try {
       db = await openLearningEvidenceDb();
       if (!active()) return;
       const repository = createLearningEvidenceRepository(db, expected);
+      if (!options.force) {
+        // Automatic triggers skip the network only when there is no pending
+        // work, no detected record loss and the last success is fresh.
+        const status = await repository.getSyncStatus();
+        const needsRepair = await repository.needsFullResync();
+        if (
+          status.pending === 0 &&
+          !needsRepair &&
+          isSyncFresh(status.lastSyncedAt) &&
+          !learningSyncState.error &&
+          !learningSyncState.unavailable
+        ) {
+          diagnostics.skippedFresh++;
+          diagnostics.lastSkipReason = reason;
+          if (active())
+            publish({
+              ...status,
+              synced: true,
+              version: learningSyncState.version + 1
+            });
+          return;
+        }
+      } else diagnostics.forcedRounds++;
+      if (!active()) return;
+      diagnostics.networkRounds++;
+      publish({ syncing: true, error: null, unavailable: false });
       const synchronize = () =>
         synchronizeLearningEvidence({
           repository,
@@ -134,8 +190,7 @@ export async function syncLearningNow(): Promise<void> {
           publish({
             ...status,
             synced: status.pending === 0,
-            version: learningSyncState.version + 1,
-            dataVersion: learningSyncState.dataVersion + 1
+            version: learningSyncState.version + 1
           });
       }
     } catch (error) {
@@ -148,12 +203,13 @@ export async function syncLearningNow(): Promise<void> {
         });
         if (!unavailable)
           retry = setTimeout(
-            () => void syncLearningNow(),
+            () => void syncLearningNow({ force: true, reason: 'retry' }),
             Math.max(15000, error instanceof EvidenceSyncError ? error.retryAfterMs : 0)
           );
       }
     } finally {
       db?.close();
+      diagnostics.lastRoundMs = Date.now() - began;
       if (active()) publish({ syncing: false });
     }
   })();
@@ -163,7 +219,8 @@ export async function syncLearningNow(): Promise<void> {
     running = null;
     const again = rerun;
     rerun = false;
-    if (again && mounted && !learningSyncState.unavailable) void syncLearningNow();
+    if (again && mounted && !learningSyncState.unavailable)
+      void syncLearningNow({ force: options.force, reason: 'rerun' });
   }
 }
 /** Explicit, captured-account import; signing in never calls this action. */
@@ -199,8 +256,8 @@ export function initializeLearningSync(): () => void {
   // Recovery can append interrupted evidence, so automatic startup syncs wait
   // until it settles. One sync after recovery then covers the recovered ledger.
   let startupRecoveryPending = true;
-  const requestSync = () => {
-    if (!startupRecoveryPending) void syncLearningNow();
+  const requestSync = (reason = 'startup') => {
+    if (!startupRecoveryPending) void syncLearningNow({ reason });
   };
   const authChanged = () => {
     const expected = owner();
@@ -231,40 +288,53 @@ export function initializeLearningSync(): () => void {
     typeof BroadcastChannel === 'undefined'
       ? null
       : new BroadcastChannel('opencw:learning-evidence');
-  const changed = (expected: string, local = false) => {
+  const changed = (expected: string, local = false, content = true) => {
     if (expected !== owner()) return;
+    if (content) diagnostics.contentPublications++;
+    else diagnostics.statusPublications++;
     publish({
       version: learningSyncState.version + 1,
-      dataVersion: learningSyncState.dataVersion + 1,
+      ...(content ? { dataVersion: learningSyncState.dataVersion + 1 } : {}),
       ...(local ? { synced: false } : {})
     });
     void refresh(expected).catch(() => {});
-    if (local && !learningSyncState.unavailable) {
+    if (local && content && !learningSyncState.unavailable) {
       if (running) rerun = true;
-      else requestSync();
+      else void syncLearningNow({ reason: 'local' });
     }
   };
-  const data = subscribeTrainingDataChanges(({ ownerKey, scope, local }) => {
+  const data = subscribeTrainingDataChanges(({ ownerKey, scope, local, content }) => {
     if (scope !== 'learning-evidence') return;
-    changed(ownerKey, local);
-    channel?.postMessage({ owner: ownerKey, local });
+    changed(ownerKey, local, content);
+    channel?.postMessage({ owner: ownerKey, local, content });
   });
   if (channel)
-    channel.onmessage = (event) => changed(String(event.data?.owner), event.data?.local === true);
-  const wake = () => {
-    if (document.visibilityState !== 'hidden') requestSync();
+    channel.onmessage = (event) =>
+      changed(String(event.data?.owner), event.data?.local === true, event.data?.content !== false);
+  const wake = (reason: string) => {
+    if (document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) {
+      diagnostics.coalescedTriggers++;
+      return;
+    }
+    lastWakeAt = now;
+    void syncLearningNow({ reason });
   };
   const offline = () => publish({ synced: false });
   window.addEventListener('offline', offline);
-  window.addEventListener('online', wake);
-  window.addEventListener('focus', wake);
-  document.addEventListener('visibilitychange', wake);
+  const online = () => wake('online');
+  const focus = () => wake('wake');
+  const visibility = () => wake('wake');
+  window.addEventListener('online', online);
+  window.addEventListener('focus', focus);
+  document.addEventListener('visibilitychange', visibility);
   const recoveryOwner = owner();
   void recoverInterruptedEvidence(recoveryOwner, () => mounted && owner() === recoveryOwner)
     .catch(() => {})
     .finally(() => {
       startupRecoveryPending = false;
-      void syncLearningNow();
+      void syncLearningNow({ reason: 'startup' });
     });
   return () => {
     mounted = false;
@@ -277,9 +347,9 @@ export function initializeLearningSync(): () => void {
     data();
     channel?.close();
     window.removeEventListener('offline', offline);
-    window.removeEventListener('online', wake);
-    window.removeEventListener('focus', wake);
-    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('online', online);
+    window.removeEventListener('focus', focus);
+    document.removeEventListener('visibilitychange', visibility);
   };
 }
 

@@ -39,6 +39,13 @@ function object(value: unknown): value is Record<string, unknown> {
 export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Promise<void> {
   const repo = ports.repository;
   current(ports);
+  // Deleted local records cannot be recovered from an incremental feed: the
+  // retained cursor already passed them. Ask for a full re-download instead.
+  if (await repo.needsFullResync()) {
+    current(ports);
+    await repo.resetCursor(await repo.getCursor());
+    current(ports);
+  }
   const clientId = await repo.clientId();
   current(ports);
   const attempted = new Set<string>();
@@ -99,9 +106,12 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
     await repo.acknowledge(accepted);
   }
   let reset = false;
+  // A feed that starts without a cursor is authoritative for the whole ledger.
+  let fullDownload = false;
   for (;;) {
     current(ports);
     const cursor = await repo.getCursor();
+    if (cursor === null) fullDownload = true;
     current(ports);
     let body: unknown;
     try {
@@ -119,6 +129,7 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
       ) {
         await repo.resetCursor(cursor);
         reset = true;
+        fullDownload = true;
         continue;
       }
       throw error;
@@ -151,7 +162,7 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
       throw new EvidenceSyncError('STALLED_EVIDENCE_CURSOR');
     current(ports);
     // Commit the completion marker in the same transaction as the final page.
-    await repo.applyPage(changes, body.next_cursor, cursor, !body.has_more);
+    await repo.applyPage(changes, body.next_cursor, cursor, !body.has_more, fullDownload);
     if (!body.has_more) break;
   }
   if (deferred) {

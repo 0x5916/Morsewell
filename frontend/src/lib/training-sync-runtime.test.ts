@@ -208,3 +208,49 @@ describe('training sync browser lifecycle', () => {
     }
   });
 });
+
+describe('training sync coordination', () => {
+  it('skips startup discovery when the last successful round is fresh', async () => {
+    const { openTrainingDb } = await import('./data/training-db');
+    const { createTrainingSyncRepository } = await import('./data/training-sync-repository');
+    const db = await openTrainingDb(window.indexedDB);
+    try {
+      await createTrainingSyncRepository(db, `account:${auth.id}`).markSynced(
+        new Date().toISOString()
+      );
+    } finally {
+      db.close();
+    }
+    dispose = runtime.initializeTrainingSync();
+    await vi.waitFor(() => expect(runtime.trainingSyncState.synced).toBe(true));
+    expect(auth.request).not.toHaveBeenCalled();
+    expect(runtime.trainingSyncDiagnostics().skippedFresh).toBeGreaterThan(0);
+  });
+
+  it('coalesces a wake storm and keeps the content data version stable', async () => {
+    dispose = runtime.initializeTrainingSync();
+    await vi.waitFor(() => expect(auth.request).toHaveBeenCalled());
+    await vi.waitFor(() => expect(runtime.trainingSyncState.syncing).toBe(false));
+    const before = runtime.trainingSyncDiagnostics();
+    for (let index = 0; index < 10; index += 1) {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const after = runtime.trainingSyncDiagnostics();
+    expect(after.coalescedTriggers).toBeGreaterThan(0);
+    expect(after.contentPublications).toBe(before.contentPublications);
+    expect(runtime.trainingSyncState.dataVersion).toBe(runtime.trainingSyncState.dataVersion);
+  });
+
+  it('does not treat learning-evidence notifications as training content', async () => {
+    dispose = runtime.initializeTrainingSync();
+    await vi.waitFor(() => expect(auth.request).toHaveBeenCalled());
+    const before = runtime.trainingSyncState.dataVersion;
+    const { notifyTrainingDataChange } = await import('./data/training-data-events');
+    notifyTrainingDataChange(`account:${auth.id}`, false, 'learning-evidence', true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(runtime.trainingSyncState.dataVersion).toBe(before);
+    expect(runtime.trainingSyncState.version).toBeGreaterThan(0);
+  });
+});

@@ -10,7 +10,9 @@ import {
   type EvidenceRecord
 } from './learning-evidence';
 import { createAttemptRepository } from './attempt-repository';
-import { openTrainingDb } from './training-db';
+import { openTrainingDb, withTransaction } from './training-db';
+import { OWNED_STORES } from './training-schema';
+import { readTrainingContentRevision } from './owned-training';
 import { readClientCwSettings } from '../cwSync';
 import {
   priorExposure,
@@ -31,6 +33,7 @@ import {
   coverageForCompleteness,
   defaultHistoryStatus,
   deriveHistoryCompleteness,
+  isHistoryReady,
   type HistoryCompleteness,
   type HistoryStateMeta,
   type HistoryStatus
@@ -65,6 +68,21 @@ export interface LearningCharacter {
   lastAssessedAt: string | null;
   evidence: CharacterEvidence;
 }
+/**
+ * A projection whose history readiness is resolved. Action-bearing consumers
+ * (recommendations, screening targets, unlock decisions) must narrow to this
+ * type instead of treating an unresolved projection as authoritative.
+ */
+export type AuthoritativeLearningSnapshot = LearningSnapshot & {
+  historyStatus: 'ready' | 'local-only';
+};
+
+export function isAuthoritativeLearningSnapshot(
+  snapshot: LearningSnapshot | null | undefined
+): snapshot is AuthoritativeLearningSnapshot {
+  return Boolean(snapshot && isHistoryReady(snapshot.historyStatus));
+}
+
 export interface LearningSnapshot {
   ownerKey: string;
   profile: GoalProfile;
@@ -76,6 +94,14 @@ export interface LearningSnapshot {
   /** Policy coverage derived from completeness; never from sync activity. */
   coverage: 'complete' | 'local-only' | 'partial';
   knownCharacters: string[];
+  /** Persisted revision of projected evidence content at projection time. */
+  evidenceRevision?: number;
+  /** Persisted revision of projected training content at projection time. */
+  trainingRevision?: number;
+  /** Persisted completeness facts at projection time (wake verification). */
+  evidenceRecordCount?: number;
+  evidenceCompletedRecordCount?: number | null;
+  evidenceCompletedAt?: string | null;
   hasProspectiveEvidence: boolean;
   hasMixedCheckHistory: boolean;
   characters: LearningCharacter[];
@@ -96,6 +122,11 @@ export interface LearningSnapshotOptions {
   historyStatus?: HistoryStatus;
   records?: readonly EvidenceRecord[];
   knownCharacters?: readonly string[];
+  evidenceRevision?: number;
+  trainingRevision?: number;
+  evidenceRecordCount?: number;
+  evidenceCompletedRecordCount?: number | null;
+  evidenceCompletedAt?: string | null;
   /** Terminal local rejections stay in the ledger but must not project claims. */
   excludedRecordIds?: readonly string[];
 }
@@ -535,6 +566,11 @@ export function projectLearningSnapshot(
     historyStatus,
     coverage,
     knownCharacters,
+    evidenceRevision: options.evidenceRevision ?? 0,
+    trainingRevision: options.trainingRevision ?? 0,
+    evidenceRecordCount: options.evidenceRecordCount ?? 0,
+    evidenceCompletedRecordCount: options.evidenceCompletedRecordCount ?? null,
+    evidenceCompletedAt: options.evidenceCompletedAt ?? null,
     // Even a rejected plan or an earlier milestone rules out a first-use empty state.
     hasMixedCheckHistory: sourceRecords.some(
       (r) =>
@@ -567,6 +603,11 @@ export async function loadLearningSnapshot(
   let records = options.records;
   let excludedRecordIds = options.excludedRecordIds;
   let historyMeta: HistoryStateMeta | null = null;
+  let evidenceRevision = options.evidenceRevision ?? 0;
+  let trainingRevision = options.trainingRevision ?? 0;
+  let evidenceRecordCount = options.evidenceRecordCount ?? 0;
+  let evidenceCompletedRecordCount = options.evidenceCompletedRecordCount ?? null;
+  let evidenceCompletedAt = options.evidenceCompletedAt ?? null;
   if (!records) {
     const db = await openLearningEvidenceDb();
     try {
@@ -580,6 +621,10 @@ export async function loadLearningSnapshot(
       // usable truth, not incompleteness. The next successful sync establishes
       // the completion marker.
       historyMeta = await repository.getHistoryState({ claimLegacyAdoption: true });
+      evidenceRevision = await repository.getContentRevision();
+      evidenceRecordCount = historyMeta.recordCount;
+      evidenceCompletedRecordCount = historyMeta.completedRecordCount;
+      evidenceCompletedAt = historyMeta.initialSyncCompletedAt;
     } finally {
       db.close();
     }
@@ -612,6 +657,9 @@ export async function loadLearningSnapshot(
           options.nowIso ?? new Date().toISOString()
         )
       );
+      trainingRevision = await withTransaction(db, OWNED_STORES.meta, 'readonly', (stores) =>
+        readTrainingContentRevision(stores, options.ownerKey)
+      );
     } catch {
       known = [];
     } finally {
@@ -623,6 +671,11 @@ export async function loadLearningSnapshot(
     knownCharacters: known,
     excludedRecordIds,
     historyCompleteness,
+    evidenceRevision,
+    trainingRevision,
+    evidenceRecordCount,
+    evidenceCompletedRecordCount,
+    evidenceCompletedAt,
     coverage: options.coverage ?? coverageForCompleteness(options.ownerKey, historyCompleteness),
     historyStatus:
       options.historyStatus ??

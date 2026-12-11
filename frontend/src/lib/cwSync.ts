@@ -1,4 +1,5 @@
 import { getTrainingOwner, trainingEpoch } from './training-owner';
+import { notifyTrainingDataChange } from './data/training-data-events';
 import { assertAuthSessionCurrent, getAuthAccountId, getAuthSession } from '#lib/auth.ts';
 import {
   getSettings,
@@ -147,6 +148,9 @@ export function saveClientCwSettings(settings: CWSettings): CWSettings {
   }
 
   touchLocalCwSettingsUpdatedAt();
+  // Sound settings are the learning-policy profile input: a change can alter
+  // recommendation eligibility and evidence classification.
+  notifyTrainingDataChange(getTrainingOwner(), true, 'settings', true);
 
   return normalized;
 }

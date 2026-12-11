@@ -31,8 +31,15 @@ import {
 } from './learning-sync.svelte';
 import { subscribeTrainingDataChanges } from './data/training-data-events';
 import { subscribeTrainingSync, trainingSyncState } from './training-sync.svelte';
+import { createLearningEvidenceRepository, openLearningEvidenceDb } from './data/learning-evidence';
+import { openTrainingDb, withTransaction } from './data/training-db';
+import { OWNED_STORES } from './data/training-schema';
+import { readTrainingContentRevision } from './data/owned-training';
+import { readClientCwSettings } from './cwSync';
+import { nextLearningBoundary } from './learning-time-boundaries';
+import { WAKE_TRIGGER_COALESCE_MS } from './sync-policy';
 import { loadOwnerLearningSnapshot } from './learning-view.svelte';
-import type { LearningSnapshot } from './data/learning-snapshot';
+import { isAuthoritativeLearningSnapshot, type LearningSnapshot } from './data/learning-snapshot';
 import {
   resolveHistoryStatus,
   type HistoryStatus,
@@ -49,6 +56,13 @@ class LearningData {
   sessionGeneration = $state(0);
   /** Last projected snapshot for `ownerKey`; kept while a refresh runs. */
   snapshot = $state.raw<LearningSnapshot | null>(null);
+  /**
+   * The snapshot only when its history readiness is resolved. Consumers that
+   * act on recommendations/eligibility must use this instead of `snapshot`.
+   */
+  authoritativeSnapshot = $derived(
+    isAuthoritativeLearningSnapshot(this.snapshot) ? this.snapshot : null
+  );
   /** Resolved render-visible history readiness for `snapshot`. */
   historyStatus = $state<HistoryStatus>('initializing');
   /** Synchronization freshness; status only, never a content decision. */
@@ -116,6 +130,14 @@ interface Diagnostics {
   syncRequests: number;
   /** Status-only updates that did not re-project the ledger. */
   statusOnlyUpdates: number;
+  /** Lightweight revision checks (wake verification, authoritative-use checks). */
+  revisionChecks: number;
+  /** Revision checks that found unchanged inputs and skipped a projection. */
+  skippedUnchanged: number;
+  /** Projections caused by a time-dependent learning boundary. */
+  timeInvalidations: number;
+  /** Projections grouped by originating reason. */
+  projectionsByReason: Record<string, number>;
   lastProjectionMs: number;
   lastReason: string;
 }
@@ -129,6 +151,10 @@ const diagnostics: Diagnostics = {
   failedProjections: 0,
   syncRequests: 0,
   statusOnlyUpdates: 0,
+  revisionChecks: 0,
+  skippedUnchanged: 0,
+  timeInvalidations: 0,
+  projectionsByReason: {},
   lastProjectionMs: 0,
   lastReason: 'none'
 };
@@ -159,9 +185,22 @@ let queued = false;
 let rerun = false;
 let rerunReason: string | null = null;
 let learningDataVersion = learningSyncState.dataVersion;
-let trainingVersion = trainingSyncState.version;
+let trainingDataVersion = trainingSyncState.dataVersion;
 /** Avoid starting duplicate sync rounds while a ledger's completeness is unresolved. */
 let unresolvedSyncRequestedFor: string | null = null;
+/** Persisted inputs behind the installed snapshot (wake/authoritative verification). */
+let lastInputs: {
+  evidenceRevision: number;
+  trainingRevision: number;
+  profile: number;
+  recordCount: number;
+  completedRecordCount: number | null;
+  completedAt: string | null;
+} | null = null;
+let verifyInFlight: Promise<boolean> | null = null;
+let timeTimer: ReturnType<typeof setTimeout> | undefined;
+let scheduledBoundary: number | null = null;
+let lastWakeCheckAt = 0;
 
 function identity(): { owner: string; generation: number } {
   const session = getAuthSession();
@@ -189,6 +228,10 @@ function failUnresolvedAuth() {
 function resetForOwner(owner: string, generation: number) {
   loadToken++;
   unresolvedSyncRequestedFor = null;
+  lastInputs = null;
+  clearTimeout(timeTimer);
+  timeTimer = undefined;
+  scheduledBoundary = null;
   inFlight = null;
   queued = false;
   rerun = false;
@@ -225,7 +268,38 @@ function applySnapshot(next: LearningSnapshot) {
   learningData.readyAt ??= Date.now();
   learningData.revision++;
   publish();
+  lastInputs = {
+    evidenceRevision: next.evidenceRevision ?? 0,
+    trainingRevision: next.trainingRevision ?? 0,
+    profile: next.profile.charWpm,
+    recordCount: next.evidenceRecordCount ?? 0,
+    completedRecordCount: next.evidenceCompletedRecordCount ?? null,
+    completedAt: next.evidenceCompletedAt ?? null
+  };
+  scheduleTimeBoundary(next);
   requestSyncForUnresolvedLedger(next);
+}
+
+/** Schedule one projection at the next time-dependent policy boundary. */
+function scheduleTimeBoundary(snapshot: LearningSnapshot) {
+  const boundary = nextLearningBoundary(snapshot);
+  if (!boundary) {
+    clearTimeout(timeTimer);
+    timeTimer = undefined;
+    scheduledBoundary = null;
+    return;
+  }
+  if (scheduledBoundary === boundary.at) return;
+  clearTimeout(timeTimer);
+  scheduledBoundary = boundary.at;
+  // setTimeout overflows above ~24.8 days; re-check then.
+  const delay = Math.min(Math.max(boundary.at - Date.now(), 0), 2_147_483_647);
+  timeTimer = setTimeout(() => {
+    timeTimer = undefined;
+    scheduledBoundary = null;
+    diagnostics.timeInvalidations++;
+    scheduleProjection('time');
+  }, delay);
 }
 
 /**
@@ -242,10 +316,10 @@ function requestSyncForUnresolvedLedger(snapshot: LearningSnapshot) {
   if (!snapshot.ownerKey.startsWith('account:')) return;
   if (unresolvedSyncRequestedFor === snapshot.ownerKey) return;
   const sync = currentLearningSyncState();
-  if (!sync.initialized || !sync.online) return;
+  if (!sync.initialized || !sync.online || sync.syncing) return;
   unresolvedSyncRequestedFor = snapshot.ownerKey;
   diagnostics.syncRequests++;
-  void syncLearningNow();
+  void syncLearningNow({ force: true, reason: 'coordinator' });
 }
 
 function reResolveStatus() {
@@ -291,6 +365,7 @@ async function project(reason: string): Promise<void> {
   const token = ++loadToken;
   const began = Date.now();
   diagnostics.projections++;
+  diagnostics.projectionsByReason[reason] = (diagnostics.projectionsByReason[reason] ?? 0) + 1;
   diagnostics.lastReason = reason;
   if (learningData.snapshot?.ownerKey === owner) learningData.refreshing = true;
   else learningData.phase = 'initializing';
@@ -388,26 +463,15 @@ function onLearningSync(state: LearningSyncSnapshot) {
     scheduleProjection('learning-data');
     return;
   }
-  // A completed round can persist the completeness marker without a record
-  // change. Refresh once the round settles if completeness is still unresolved.
-  const snapshot = learningData.snapshot;
-  if (
-    snapshot &&
-    !state.syncing &&
-    state.synced &&
-    snapshot.historyCompleteness !== 'complete' &&
-    snapshot.historyCompleteness !== 'local'
-  )
-    scheduleProjection('sync-settled');
 }
 
-function onTrainingSync(state: { owner: string; version: number }) {
+function onTrainingSync(state: { owner: string; dataVersion: number }) {
   if (state.owner !== learningData.ownerKey) {
-    trainingVersion = state.version;
+    trainingDataVersion = state.dataVersion;
     return;
   }
-  if (state.version === trainingVersion) return;
-  trainingVersion = state.version;
+  if (state.dataVersion === trainingDataVersion) return;
+  trainingDataVersion = state.dataVersion;
   scheduleProjection('training-data');
 }
 
@@ -447,6 +511,89 @@ export function primeLearningData(): void {
   void project('initial');
 }
 
+/**
+ * Cheap persisted-input verification: reads only revision counters, never a
+ * full snapshot. Used on wake and before authoritative use so external storage
+ * deletion/changes are still detected when projections are no longer driven by
+ * every wake event.
+ */
+async function readInputRevisions(ownerKey: string): Promise<{
+  evidenceRevision: number;
+  trainingRevision: number;
+  profile: number;
+  recordCount: number;
+  completedRecordCount: number | null;
+  completedAt: string | null;
+} | null> {
+  diagnostics.revisionChecks++;
+  try {
+    let evidence = {
+      revision: 0,
+      recordCount: 0,
+      completedRecordCount: null as number | null,
+      initialSyncCompletedAt: null as string | null
+    };
+    const evidenceDb = await openLearningEvidenceDb();
+    try {
+      evidence = await createLearningEvidenceRepository(evidenceDb, ownerKey).getInputFingerprint();
+    } finally {
+      evidenceDb.close();
+    }
+    let training = 0;
+    const trainingDb = await openTrainingDb();
+    try {
+      training = await withTransaction(trainingDb, OWNED_STORES.meta, 'readonly', (stores) =>
+        readTrainingContentRevision(stores, ownerKey)
+      );
+    } finally {
+      trainingDb.close();
+    }
+    return {
+      evidenceRevision: evidence.revision,
+      trainingRevision: training,
+      profile: readClientCwSettings().char_wpm,
+      recordCount: evidence.recordCount,
+      completedRecordCount: evidence.completedRecordCount,
+      completedAt: evidence.initialSyncCompletedAt
+    };
+  } catch {
+    // Unreadable storage is a real change; the projection surfaces the failure.
+    return null;
+  }
+}
+
+/** Returns true when a projection was requested because inputs changed. */
+async function verifyInputs(reason: string): Promise<boolean> {
+  if (!started) return false;
+  if (verifyInFlight) return verifyInFlight;
+  const ownerKey = learningData.ownerKey;
+  verifyInFlight = (async () => {
+    const next = await readInputRevisions(ownerKey);
+    if (!started || learningData.ownerKey !== ownerKey) return false;
+    if (!next) {
+      scheduleProjection(reason);
+      return true;
+    }
+    if (
+      !lastInputs ||
+      next.evidenceRevision !== lastInputs.evidenceRevision ||
+      next.trainingRevision !== lastInputs.trainingRevision ||
+      next.profile !== lastInputs.profile ||
+      next.recordCount !== lastInputs.recordCount ||
+      next.completedRecordCount !== lastInputs.completedRecordCount ||
+      next.completedAt !== lastInputs.completedAt
+    ) {
+      scheduleProjection(reason);
+      return true;
+    }
+    diagnostics.skippedUnchanged++;
+    return false;
+  })().finally(() => {
+    verifyInFlight = null;
+  });
+  return verifyInFlight;
+}
+
 /** Attach document listeners; the root layout calls this once after hydration. */
 export function initializeLearningData(): () => void {
   if (typeof window === 'undefined' || mounted) return () => {};
@@ -456,14 +603,40 @@ export function initializeLearningData(): () => void {
   const unsubscribeEpoch = subscribeTrainingEpoch(() => onIdentityChanged());
   const unsubscribeLearning = subscribeLearningSync(onLearningSync);
   const unsubscribeTraining = subscribeTrainingSync(onTrainingSync);
-  const unsubscribeData = subscribeTrainingDataChanges(({ ownerKey }) => {
-    if (ownerKey === learningData.ownerKey) scheduleProjection('data-change');
+  const unsubscribeData = subscribeTrainingDataChanges(({ ownerKey, scope, content }) => {
+    // Profile settings change the learning policy input; all other data changes
+    // arrive through the runtimes' content dataVersions.
+    if (scope === 'settings' && content && ownerKey === learningData.ownerKey)
+      scheduleProjection('profile');
   });
   const wake = () => {
-    if (document.visibilityState !== 'hidden') scheduleProjection('wake');
+    if (document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (now - lastWakeCheckAt < WAKE_TRIGGER_COALESCE_MS) {
+      diagnostics.coalescedRefreshes++;
+      return;
+    }
+    lastWakeCheckAt = now;
+    // A boundary that passed while the tab was hidden must be applied promptly.
+    if (scheduledBoundary !== null && scheduledBoundary <= now) {
+      diagnostics.timeInvalidations++;
+      scheduleProjection('time');
+      return;
+    }
+    void verifyInputs('wake');
+  };
+  const storage = (event: StorageEvent) => {
+    if (event.key === null) {
+      // localStorage.clear() can remove profile settings; verify persisted inputs.
+      void verifyInputs('storage');
+      return;
+    }
+    if (event.key.startsWith('cw.settings.v1') || event.key.startsWith('cw.settings.updated_at.v1'))
+      scheduleProjection('profile');
   };
   window.addEventListener('focus', wake);
   window.addEventListener('online', wake);
+  window.addEventListener('storage', storage);
   document.addEventListener('visibilitychange', wake);
   return () => {
     mounted = false;
@@ -476,8 +649,12 @@ export function initializeLearningData(): () => void {
     unsubscribeLearning();
     unsubscribeTraining();
     unsubscribeData();
+    clearTimeout(timeTimer);
+    timeTimer = undefined;
+    scheduledBoundary = null;
     window.removeEventListener('focus', wake);
     window.removeEventListener('online', wake);
+    window.removeEventListener('storage', storage);
     document.removeEventListener('visibilitychange', wake);
   };
 }
@@ -500,6 +677,10 @@ export async function learningSnapshotForOwner(ownerKey: string): Promise<Learni
   if (learningData.ownerKey !== ownerKey) return null;
   await ensureLearningData();
   if (learningData.ownerKey !== ownerKey) return null;
+  // Never authorize a session from a projection whose persisted inputs changed
+  // without an event (for example external storage deletion).
+  await verifyInputs('authoritative-use');
+  if (learningData.ownerKey !== ownerKey) return null;
   return learningData.snapshot?.ownerKey === ownerKey ? learningData.snapshot : null;
 }
 
@@ -516,6 +697,20 @@ export function invalidateLearningData(): void {
   }
   learningData.error = null;
   scheduleProjection('invalidate');
+}
+
+/**
+ * Explicit re-check after a local mutation that did not publish a content
+ * revision through a runtime (tests, one-off tooling, or external storage
+ * changes). Reads only persisted revisions; projects only when they changed.
+ */
+export async function refreshLearningData(reason = 'manual'): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (!started) {
+    primeLearningData();
+    return;
+  }
+  await verifyInputs(reason);
 }
 
 /** Retry a failed initialization or a failed background refresh. */

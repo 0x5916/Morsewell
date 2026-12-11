@@ -187,7 +187,10 @@
     if (retrying) return;
     retrying = true;
     try {
-      await Promise.allSettled([syncTrainingNow(), syncLearningNow()]);
+      await Promise.allSettled([
+        syncTrainingNow({ force: true, reason: 'manual' }),
+        syncLearningNow({ force: true, reason: 'manual' })
+      ]);
     } finally {
       retrying = false;
       void refresh();
