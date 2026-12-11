@@ -137,6 +137,15 @@
 
   $effect(() => {
     if (typeof window === 'undefined') return;
+    const resolved = learningData.snapshot !== null;
+    // The pre-paint hints are only for the hydration window. Once the shared
+    // projection resolves (or an account owns the shell), drop the attributes
+    // and timers so the resolver's placeholder classes are the only source of
+    // boot-placeholder visibility.
+    if (resolved || learningData.ownerKey !== 'unclaimed') {
+      delete document.documentElement.dataset.homeHint;
+      clearTimeout(window.__morsewellHomeHintTimer);
+    }
     if (learningData.ownerKey !== 'unclaimed' || !learningData.snapshot) return;
     writeHomeHistoryHint(
       Boolean(snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length)
