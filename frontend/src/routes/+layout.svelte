@@ -45,6 +45,8 @@
   import MigrationBanner from '#lib/components/migration/MigrationBanner.svelte';
   import TestEnvironmentNotice from '#lib/components/TestEnvironmentNotice.svelte';
   import { restoreAppearance } from '#lib/theme.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
+  import LocalDataRecovery from '#lib/components/LocalDataRecovery.svelte';
   import { navigationDestination } from '#lib/navigation.ts';
   import { ProfileIcon, ProgressIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -83,6 +85,9 @@
   const scope = createSessionScope();
   onDestroy(scope.dispose);
   let reconciledSettingsForSession = $state<number | null>(null);
+  // Corrupt local generation pointers must show a recovery surface, not crash
+  // route loaders. Set after mount so hydration matches the prerendered markup.
+  let ownerError = $state(false);
 
   const structuredDataScripts = $derived(
     data.seo.structuredData.map((schema) => {
@@ -98,6 +103,9 @@
 
   $effect(() => {
     initAuth();
+    // The pre-paint session hint only suppresses guest chrome; once auth is
+    // resolved the real state owns rendering.
+    if (typeof document !== 'undefined') delete document.documentElement.dataset.authHint;
   });
 
   $effect(() => {
@@ -126,6 +134,12 @@
 
   restoreAppearance();
 
+  $effect(() => {
+    void $user;
+    if (typeof window === 'undefined') return;
+    ownerError = !tryGetTrainingOwner().ok;
+  });
+
   // Begin the learning-data lifecycle during hydration so the first projection
   // starts before route components mount. This reads local storage only and
   // cannot change the prerendered markup.
@@ -142,11 +156,14 @@
     };
   });
 
-  async function handleLogout() {
+  function handleLogout() {
+    // clearAuthSession runs synchronously inside logout(), so the UI is already
+    // signed out; do not hold the guest-state page behind the network response.
     const pending = logout();
     const current = scope.capture();
-    await pending;
-    if (current()) await goto(href('/'));
+    void goto(href('/')).then(() => {
+      if (current()) void pending.catch(() => {});
+    });
   }
 
   function handlePendingTrainingUnload(event: BeforeUnloadEvent) {
@@ -159,6 +176,12 @@
   function handleStorage(event: StorageEvent) {
     if (event.key === null || Object.values(UI_STORAGE_KEYS).some((key) => key === event.key)) {
       restoreAppearance();
+
+      $effect(() => {
+        void $user;
+        if (typeof window === 'undefined') return;
+        ownerError = !tryGetTrainingOwner().ok;
+      });
     }
     if (event.key === null || Object.values(AUTH_STORAGE_KEYS).some((key) => key === event.key)) {
       initAuth();
@@ -274,6 +297,7 @@
         </div>
         <div class="navbar-tools">
           <div class="navbar-account">
+            <span class="navbar-auth-placeholder" aria-hidden="true"></span>
             {#if $user}
               <Dropdown id="user-menu" label={$user.username}>
                 {#snippet trigger()}
@@ -301,26 +325,28 @@
                 {/snippet}
               </Dropdown>
             {:else}
-              <Dropdown id="guest-menu" label={m.nav_guest()}>
-                {#snippet trigger()}
-                  <span class="nav-account-label">{m.nav_guest()}</span>
-                  <User class="nav-icon" aria-hidden="true" />
-                {/snippet}
-                {#snippet menu()}
-                  <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
-                    ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
-                  >
-                  <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
-                    ><Settings size={14} /> {m.nav_settings()}</a
-                  >
-                  <a href={href('/login')} class="user-dropdown-item" role="menuitem"
-                    ><LogIn size={14} /> {m.nav_login()}</a
-                  >
-                  <a href={href('/register')} class="user-dropdown-item" role="menuitem"
-                    ><UserPlus size={14} /> {m.nav_register()}</a
-                  >
-                {/snippet}
-              </Dropdown>
+              <div class="navbar-guest">
+                <Dropdown id="guest-menu" label={m.nav_guest()}>
+                  {#snippet trigger()}
+                    <span class="nav-account-label">{m.nav_guest()}</span>
+                    <User class="nav-icon" aria-hidden="true" />
+                  {/snippet}
+                  {#snippet menu()}
+                    <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
+                      ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
+                    >
+                    <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
+                      ><Settings size={14} /> {m.nav_settings()}</a
+                    >
+                    <a href={href('/login')} class="user-dropdown-item" role="menuitem"
+                      ><LogIn size={14} /> {m.nav_login()}</a
+                    >
+                    <a href={href('/register')} class="user-dropdown-item" role="menuitem"
+                      ><UserPlus size={14} /> {m.nav_register()}</a
+                    >
+                  {/snippet}
+                </Dropdown>
+              </div>
             {/if}
           </div>
           <ThemeButton />
@@ -354,7 +380,9 @@
     tabindex="-1"
   >
     {#key lang.value}
-      {#if showMigrationBanner}
+      {#if ownerError}
+        <LocalDataRecovery />
+      {:else if showMigrationBanner}
         <MigrationBanner>{@render children()}</MigrationBanner>
       {:else}
         {@render children()}

@@ -36,6 +36,12 @@ export class AuthStorageError extends Error {
 }
 
 let storageBlocked = false;
+let authResolved = false;
+
+/** True once initAuth() has resolved the stored session for this document. */
+export function isAuthResolved(): boolean {
+  return authResolved;
+}
 let generation = 0;
 let credentialAttempt = 0;
 let credentialController = new AbortController();
@@ -101,6 +107,7 @@ export function initAuth() {
   const token = readAuth(AUTH_STORAGE_KEYS.accessToken);
   const username = readAuth(AUTH_STORAGE_KEYS.username);
   user.set(token && username ? { username } : null);
+  authResolved = true;
 }
 
 export async function register(username: string, email: string, password: string): Promise<void> {

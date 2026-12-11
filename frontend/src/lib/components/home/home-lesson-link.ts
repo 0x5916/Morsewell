@@ -59,7 +59,15 @@ export function homeLessonLink({
 }: HomeLessonInput): HomeLessonLink {
   const title = m.nav_learn();
   const path = '/morse/learn';
-  if (!dashboard) return { title, hint: '', path };
+  if (!dashboard) {
+    if (historyFailed)
+      return {
+        title: m.learning_history_unavailable_title(),
+        hint: m.learning_history_unavailable(),
+        path: '/settings#learning-evidence'
+      };
+    return { title, hint: '', path };
+  }
 
   if (dashboard.savedSession) return savedSessionAction(dashboard.savedSession);
   const unfinished = dashboard.unfinishedSession;

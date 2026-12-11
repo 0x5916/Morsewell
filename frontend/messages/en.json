@@ -922,5 +922,12 @@
   "test_notice_primary": "Go to {domain}",
   "test_notice_continue": "Continue testing",
   "test_notice_indicator": "Test site",
-  "test_notice_indicator_label": "You are on the Morsewell test site"
+  "test_notice_indicator_label": "You are on the Morsewell test site",
+  "local_data_unavailable_title": "Local data could not be opened",
+  "local_data_unavailable_body": "This browser's stored training generation is invalid. Your learning history has not been changed.",
+  "local_data_retry": "Try again",
+  "local_data_reset": "Reset local training data",
+  "local_data_reset_confirm": "Confirm reset",
+  "learning_refresh_failed": "Showing saved learning data. A background refresh failed.",
+  "practice_owner_switched": "Practice restarted for the signed-in account."
 }

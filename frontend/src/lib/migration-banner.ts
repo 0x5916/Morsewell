@@ -61,7 +61,12 @@ export function resolveMigrationBanner(input: MigrationBannerInput): MigrationBa
     input.learning.blocked > 0 ||
     Boolean(input.learning.error) ||
     input.learning.unavailable;
-  const syncPending = input.training.pending > 0 || input.learning.pending > 0;
+  // Pending work during an active round is normal startup bookkeeping, not a
+  // recovery announcement; only a settled backlog deserves a banner.
+  const syncPending =
+    !input.training.syncing &&
+    !input.learning.syncing &&
+    (input.training.pending > 0 || input.learning.pending > 0);
   const canRetry =
     !input.training.syncing &&
     !input.learning.syncing &&
@@ -84,18 +89,21 @@ export function resolveMigrationBanner(input: MigrationBannerInput): MigrationBa
     kind = 'guest-empty';
   }
 
-  const critical = ['signed-in-unclaimed', 'sync-pending', 'sync-failed', 'unknown'].includes(kind);
+  // `sync-pending` is informational and compact: rendering it above content
+  // during startup caused the original banner layout shifts.
+  const critical = ['signed-in-unclaimed', 'sync-failed', 'unknown'].includes(kind);
   const tone: MigrationBannerState['tone'] =
     kind === 'sync-failed' ? 'danger' : critical ? 'warning' : 'info';
   const showCheckpoint = kind === 'guest-history' && input.hasCheckpoints;
+  // Dismissal is keyed to the material state, not volatile counters: a
+  // dismissal must not be invalidated by a changing pending count, or the
+  // banner re-inserts (and shifts layout) on every sync publication.
   const signature = [
     input.owner,
     kind,
-    input.training.pending,
     input.training.error ? 'training-error' : '',
-    input.learning.pending,
-    input.learning.rejected,
-    input.learning.blocked,
+    input.learning.rejected > 0 ? 'learning-rejected' : '',
+    input.learning.blocked > 0 ? 'learning-blocked' : '',
     input.learning.unavailable ? 'learning-unavailable' : '',
     input.hasUnimportedDeviceData ? 'unimported' : '',
     input.hasCheckpoints ? 'checkpoints' : '',

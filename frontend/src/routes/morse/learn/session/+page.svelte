@@ -42,6 +42,7 @@
     learningSnapshotForOwner,
     retryLearningData
   } from '#lib/learning-data-state.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import { learningSyncState, syncLearningNow } from '#lib/learning-sync.svelte.ts';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
   import { openTrainingDb } from '#lib/data/training-db.ts';
@@ -191,7 +192,13 @@
     beginReview ||= requestedCheck !== null && Boolean(entryAudio);
     reviewStarted = beginReview;
     answerDraft = '';
-    const owner = getTrainingOwner();
+    const resolvedOwner = tryGetTrainingOwner();
+    if (!resolvedOwner.ok) {
+      historyBlocked = 'unavailable';
+      initializing = false;
+      return;
+    }
+    const owner = resolvedOwner.owner;
     sessionOwner = owner;
     const generation = ++initialization;
     const current = () =>

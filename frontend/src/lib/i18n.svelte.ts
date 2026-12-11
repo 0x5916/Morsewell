@@ -105,8 +105,19 @@ export async function initializeBrowserLanguage(): Promise<void> {
     applyDocumentLocale(lang.value);
     return;
   }
-  applyPreference(langPreference.value);
-  await navigateToLocalizedPathIfNeeded(true);
+  // Canonicalize a bare URL with a full document navigation. Mutating
+  // `lang.value` first would destroy and recreate the whole route subtree
+  // (all mounts/loaders, scroll and focus) before the router replaces the URL.
+  const preference = langPreference.value;
+  const target =
+    preference === 'auto' ? detectLocaleFromAcceptedLanguages(browserLanguages()) : preference;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const next = localizeAppHref(current, target);
+  if (next !== current) {
+    window.location.replace(next);
+    return;
+  }
+  applyPreference(preference);
 }
 
 export function setLangPreference(

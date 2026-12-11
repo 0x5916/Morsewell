@@ -25,6 +25,7 @@
     subscribeTrainingSync,
     trainingSyncState
   } from '#lib/training-sync.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
 
   let practice = $state<{
     hasUnfinishedCopy: () => boolean;
@@ -78,6 +79,8 @@
   let attemptOwner: string | null = null;
   let recordOwner: string | null = null;
   let practiceOwner = $state('unclaimed');
+  let entryError = $state(false);
+  let ownerSwitched = $state(false);
   const unsavedRecords = new SvelteMap<string, TrainingSessionRecord>();
   const hasPendingResult = $derived(unsavedRecords.has(practiceOwner));
 
@@ -206,9 +209,20 @@
   }
 
   async function loadEntry() {
-    const owner = getTrainingOwner();
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      entryError = true;
+      return;
+    }
+    entryError = false;
+    const owner = resolved.owner;
     const resumeRequested = page.url.searchParams.get('resume') === 'copy';
-    await copyStore.load();
+    try {
+      await copyStore.load();
+    } catch {
+      if (!destroyed) entryError = true;
+      return;
+    }
     if (resumeRequested && !destroyed && owner === getTrainingOwner() && copyStore.saved) {
       await copyStore.resume(copyStore.saved);
     }
@@ -216,7 +230,9 @@
 
   // Keep existing character-explorer bookmarks useful after giving the tool its own page.
   onMount(() => {
-    practiceOwner = getTrainingOwner();
+    const initialOwner = tryGetTrainingOwner();
+    practiceOwner = initialOwner.ok ? initialOwner.owner : 'unclaimed';
+    if (!initialOwner.ok) entryError = true;
     loadDefaults();
     void loadEntry();
     const unsubscribe = subscribeTrainingSync(() => {
@@ -224,6 +240,7 @@
       if (practiceOwner === owner) return;
       void cancelDeparture();
       practiceOwner = owner;
+      ownerSwitched = true;
       void copyStore.load();
       loadDefaults();
       attemptOwner = null;
@@ -273,7 +290,13 @@
   {:else if copyStore.saveError}<p role="alert">{m.session_save_error()}</p>
     <button class="btn-ghost" onclick={() => copyStore.retry()}>{m.common_retry()}</button>
   {/if}
-  {#if copyStore.loading}<p role="status">{m.common_loading()}</p>
+  {#if ownerSwitched}
+    <p class="notice" role="status">{m.practice_owner_switched()}</p>
+  {/if}
+  {#if entryError}
+    <p role="alert">{m.common_load_error()}</p>
+    <button class="btn-ghost" onclick={() => void loadEntry()}>{m.common_retry()}</button>
+  {:else if copyStore.loading}<p role="status">{m.common_loading()}</p>
   {:else if copyStore.saved && !copyStore.blocked}<SavedSessions
       entries={[copyStore.saved]}
       onContinue={(entry) => void copyStore.resume(entry)}

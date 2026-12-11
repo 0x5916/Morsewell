@@ -20,6 +20,18 @@
     <meta name="theme-color" content="#F4F4F1" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#191B1C" media="(prefers-color-scheme: dark)" />
     <script>
+      // Non-authoritative session hint: a stored session may exist, so guest
+      // chrome must not be painted before hydration. This never grants access,
+      // establishes identity, or exposes account data.
+      try {
+        if (localStorage.getItem('access_token') && localStorage.getItem('username')) {
+          document.documentElement.dataset.authHint = 'present';
+          // If the bundle never boots, restore guest chrome rather than hiding it.
+          setTimeout(() => delete document.documentElement.dataset.authHint, 3000);
+        }
+      } catch {
+        // Storage unavailable: render as a guest and let auth recovery handle it.
+      }
       // Restore before CSS and hydration. Keys match UI_STORAGE_KEYS in storageKeys.ts.
       try {
         const theme = localStorage.getItem('theme');

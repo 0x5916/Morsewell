@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { afterNavigate, goto } from '$app/navigation';
-  import { user, getAuthSession } from '#lib/auth.ts';
+  import { user, getAuthSession, isAuthResolved } from '#lib/auth.ts';
   import {
     FORUM_CATEGORIES,
     createForumThread,
@@ -101,12 +101,40 @@
 
   $effect(() => {
     // A change of account or category refreshes the list. Changing categories
-    // keeps the current posting permission and form fields in place.
+    // keeps the current posting permission and form fields in place. The first
+    // load waits for auth restoration so the page does not fetch twice.
     void $user;
-    if (filterInitialized) void loadFirstPage(filter);
+    if (!filterInitialized) return;
+    let attempts = 0;
+    const run = () => {
+      if (!isAuthResolved() && attempts++ < 8) {
+        queueMicrotask(run);
+        return;
+      }
+      void loadFirstPage(filter);
+    };
+    run();
   });
 
+  let inFlightKey: string | null = null;
+  let inFlight: Promise<void> | null = null;
+
   async function loadFirstPage(category: ForumCategoryValue | null): Promise<void> {
+    const key = `${category ?? ''}|${$user?.username ?? ''}`;
+    if (inFlight && inFlightKey === key) return inFlight;
+    inFlightKey = key;
+    inFlight = runFirstPage(category);
+    try {
+      await inFlight;
+    } finally {
+      if (inFlightKey === key) {
+        inFlightKey = null;
+        inFlight = null;
+      }
+    }
+  }
+
+  async function runFirstPage(category: ForumCategoryValue | null): Promise<void> {
     const token = ++loadToken;
     const current = scope.capture();
     loading = true;
@@ -123,8 +151,8 @@
       totalCount = result.total;
     } catch (error) {
       if (!current() || token !== loadToken) return;
-      threads = [];
-      totalCount = null;
+      // Keep the previous filter's list usable instead of blanking the page.
+      if (threads.length === 0) totalCount = null;
       loadFailed = localizeApiError(error, () => m.api_error_forum_query_failed());
     } finally {
       if (current() && token === loadToken) loading = false;
@@ -352,7 +380,7 @@
     </section>
   {/if}
 
-  {#if loading}
+  {#if loading && threads.length === 0}
     <div class="skeleton-rows">
       {#each SKELETON_ROWS as row (row)}
         <div class="skeleton-row">

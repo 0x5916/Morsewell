@@ -152,6 +152,7 @@
     return () => cancelAnimationFrame(frame);
   });
 
+  let revealedFragment: string | null = null;
   $effect(() => {
     if (!desktop) return;
     const id = fragment;
@@ -186,7 +187,12 @@
       scheduleRead();
     }
     frame = requestAnimationFrame(() => {
-      revealDesktop(id);
+      // Reveal only for a new deep link; inserting async sections must not
+      // re-scroll or re-focus a user who has started reading/scrolling.
+      if (revealedFragment !== id) {
+        revealedFragment = id;
+        revealDesktop(id);
+      }
       readPosition();
     });
     const observer = new ResizeObserver(layoutChanged);

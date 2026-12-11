@@ -14,6 +14,7 @@
     trainingSyncState,
     subscribeTrainingSync
   } from '#lib/training-sync.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import { buildTrainingHabits, utcDayStart } from '#lib/profile-heatmap.ts';
   import { Calendar, Check, X, Mail, UserRound, Settings } from '@lucide/svelte';
   import InfoTip from '#lib/components/InfoTip.svelte';
@@ -66,8 +67,16 @@
     return unsubscribe;
   });
 
+  let identityFetchedFor: string | null = null;
+
   async function loadAll() {
-    const owner = getTrainingOwner();
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      loading = false;
+      loadError = m.common_load_error();
+      return;
+    }
+    const owner = resolved.owner;
     const active = loadScope.begin();
     const token = ++loadToken;
     const current = () => active() && token === loadToken && owner === getTrainingOwner();
@@ -87,11 +96,14 @@
       earliestHistoryMs = null;
     }
     loadError = '';
-    if (owner !== 'unclaimed') {
-      // Account details are optional: cached history remains usable while offline.
-      void getUserInfo()
-        .then((info) => {
-          if (!current()) return;
+    // Account details are fetched once per account identity and awaited before
+    // the page leaves its loading state, so a signed-in user never sees the
+    // "details unavailable" copy merely because the network is slower than IDB.
+    if (owner !== 'unclaimed' && identityFetchedFor !== owner) {
+      identityFetchedFor = owner;
+      try {
+        const info = await getUserInfo();
+        if (current()) {
           username = info.username;
           email = info.email;
           callSign = info.call_sign;
@@ -103,8 +115,11 @@
           memberSince = Number.isFinite(createdMs)
             ? formatMemberSince(createdMs)
             : m.progress_unmeasured();
-        })
-        .catch(() => {});
+        }
+      } catch {
+        // Offline/API failure: keep cached local history usable and show the
+        // unavailable copy only after this settled failure.
+      }
     }
     let db: IDBDatabase | null = null;
     try {
@@ -218,12 +233,19 @@
 
   {#if loading}
     <LoadingSpinner />
-  {:else if loadError}
+  {:else if loadError && records.length === 0}
     <ErrorAlert message={loadError} />
     <button type="button" class="btn-ghost" onclick={() => void loadAll()}
       >{m.common_retry()}</button
     >
   {:else}
+    {#if loadError}
+      <p class="notice" role="status">
+        {loadError}
+        <button type="button" class="link" onclick={() => void loadAll()}>{m.common_retry()}</button
+        >
+      </p>
+    {/if}
     <ProfileHeatmap {records} {memberCreatedAtMs} {earliestHistoryMs} />
     <section class="panel" aria-labelledby="profile-habits-title">
       <div class="profile-habits-header">

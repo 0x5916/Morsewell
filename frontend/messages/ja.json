@@ -922,5 +922,12 @@
   "test_notice_primary": "{domain} へ",
   "test_notice_continue": "テストを続ける",
   "test_notice_indicator": "テストサイト",
-  "test_notice_indicator_label": "Morsewell のテストサイトを表示しています"
+  "test_notice_indicator_label": "Morsewell のテストサイトを表示しています",
+  "local_data_unavailable_title": "ローカルデータを開けませんでした",
+  "local_data_unavailable_body": "このブラウザの保存されたトレーニング世代が無効です。学習履歴は変更されていません。",
+  "local_data_retry": "再試行",
+  "local_data_reset": "ローカルトレーニングデータをリセット",
+  "local_data_reset_confirm": "リセットを確認",
+  "learning_refresh_failed": "保存された学習データを表示しています。バックグラウンド更新に失敗しました。",
+  "practice_owner_switched": "サインイン中のアカウントで練習を再開しました。"
 }

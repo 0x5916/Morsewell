@@ -21,11 +21,13 @@
   let err = $state('');
   let loading = $state(false);
   let authRevision = $state(0);
+  let redirecting = $state(false);
 
   // A signed-in visitor has nothing to do here; send them home instead of
   // showing a registration form for a new account they don't need.
   $effect(() => {
     if ($user) {
+      redirecting = true;
       void goto(localizedHref('/'), { replace: true });
     }
   });
@@ -61,67 +63,73 @@
   }
 </script>
 
-<AuthCard title={m.register_title()} subtitle={m.register_subtitle()} {loading} {authRevision}>
-  <form onsubmit={handleRegister} class="auth-form">
-    <RegistrationUsername label={m.register_username_label()} bind:value={username} />
+{#if redirecting}
+  <p class="page-narrow" role="status">{m.common_loading()}</p>
+{:else}
+  <AuthCard title={m.register_title()} subtitle={m.register_subtitle()} {loading} {authRevision}>
+    <form onsubmit={handleRegister} class="auth-form">
+      <RegistrationUsername label={m.register_username_label()} bind:value={username} />
 
-    <label class="field">
-      <span class="label-text">{m.register_email_label()}</span>
-      <input
-        type="email"
-        bind:value={email}
-        class="input"
-        placeholder={m.register_email_placeholder()}
-        autocomplete="email"
-        required
-      />
-    </label>
+      <label class="field">
+        <span class="label-text">{m.register_email_label()}</span>
+        <input
+          type="email"
+          bind:value={email}
+          class="input"
+          placeholder={m.register_email_placeholder()}
+          autocomplete="email"
+          required
+        />
+      </label>
 
-    <div class="field">
-      <label for="register-password" class="label-text">{m.register_password_label()}</label>
-      <PasswordInput
-        id="register-password"
-        bind:value={password}
-        placeholder={m.register_password_placeholder()}
-        autocomplete="new-password"
-        minlength={8}
-        required
-        showLabel={m.register_password_show()}
-        hideLabel={m.register_password_hide()}
-      />
-    </div>
+      <div class="field">
+        <label for="register-password" class="label-text">{m.register_password_label()}</label>
+        <PasswordInput
+          id="register-password"
+          bind:value={password}
+          placeholder={m.register_password_placeholder()}
+          autocomplete="new-password"
+          minlength={8}
+          required
+          showLabel={m.register_password_show()}
+          hideLabel={m.register_password_hide()}
+        />
+      </div>
 
-    <div class="field">
-      <label for="register-confirm-password" class="label-text">{m.register_confirm_label()}</label>
-      <PasswordInput
-        id="register-confirm-password"
-        bind:value={confirmPassword}
-        placeholder={m.register_confirm_placeholder()}
-        autocomplete="new-password"
-        minlength={8}
-        required
-        showLabel={m.register_confirm_show()}
-        hideLabel={m.register_confirm_hide()}
-      />
-    </div>
+      <div class="field">
+        <label for="register-confirm-password" class="label-text"
+          >{m.register_confirm_label()}</label
+        >
+        <PasswordInput
+          id="register-confirm-password"
+          bind:value={confirmPassword}
+          placeholder={m.register_confirm_placeholder()}
+          autocomplete="new-password"
+          minlength={8}
+          required
+          showLabel={m.register_confirm_show()}
+          hideLabel={m.register_confirm_hide()}
+        />
+      </div>
 
-    {#if err}
-      <ErrorAlert message={err} />
-    {/if}
+      {#if err}
+        <ErrorAlert message={err} />
+      {/if}
 
-    <p id="register-email-notice" class="body-text">{m.signup_email_notice()}</p>
-    <button
-      type="submit"
-      class="btn-primary"
-      aria-describedby="register-email-notice"
-      disabled={loading}
-    >
-      {loading ? m.register_submitting() : m.register_submit()}
-    </button>
-  </form>
+      <p id="register-email-notice" class="body-text">{m.signup_email_notice()}</p>
+      <button
+        type="submit"
+        class="btn-primary"
+        aria-describedby="register-email-notice"
+        disabled={loading}
+      >
+        {loading ? m.register_submitting() : m.register_submit()}
+      </button>
+    </form>
 
-  {#snippet footer()}
-    {m.register_has_account()}
-    <a href={localizedHref('/login')} class="link">{m.register_login_link()}</a>
-  {/snippet}
-</AuthCard>
+    {#snippet footer()}
+      {m.register_has_account()}
+      <a href={localizedHref('/login')} class="link">{m.register_login_link()}</a>
+    {/snippet}
+  </AuthCard>
+{/if}

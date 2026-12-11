@@ -260,3 +260,16 @@ describe('homeLessonLink', () => {
     expect(link.path).toBe('/morse/learn');
   });
 });
+
+describe('history initialization failures', () => {
+  it('shows recovery instead of a generic lesson action when dashboard data is absent', () => {
+    const link = homeLessonLink({
+      dashboard: null,
+      snapshot: null,
+      recentReview: false,
+      historyFailed: true
+    });
+    expect(link.path).toBe('/settings#learning-evidence');
+    expect(link.title).not.toBe(m.nav_learn());
+  });
+});

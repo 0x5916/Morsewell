@@ -1,3 +1,32 @@
+<script module lang="ts">
+  import type { ProgressSummary as RetainedSummary } from '#lib/training/v2/progress-summary.ts';
+  import type { HistorySessionRecord as RetainedHistory } from '#lib/training/v2/types.ts';
+  import type { SessionCheckpoint as RetainedCheckpoint } from '#lib/data/session-checkpoints.ts';
+  import type { LearningPilotHistory as RetainedPilotHistory } from '#lib/data/learning-pilot.ts';
+
+  export interface RetainedProgress {
+    owner: string;
+    summary: RetainedSummary;
+    history: RetainedHistory[];
+    knownCharacters: string[];
+    guidedUnlockedStep: number;
+    savedSession: RetainedCheckpoint | null;
+    reviewHistory: RetainedPilotHistory[];
+  }
+
+  /**
+   * Last successful account-scoped Progress data, retained across internal
+   * navigation so a return visit renders real values instead of a skeleton.
+   * It is display data only; every action still reads the authoritative
+   * learning snapshot and owner fencing.
+   */
+  let retainedProgress: RetainedProgress | null = null;
+
+  export function retainedProgressFor(owner: string): RetainedProgress | null {
+    return retainedProgress && retainedProgress.owner === owner ? retainedProgress : null;
+  }
+</script>
+
 <script lang="ts">
   import { browser } from '$app/env';
   import { page } from '$app/state';
@@ -12,6 +41,7 @@
   import { syncLearningNow } from '#lib/learning-sync.svelte.ts';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
+  import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
   import { onMount } from 'svelte';
   import { CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
@@ -21,6 +51,7 @@
     trainingSyncState,
     subscribeTrainingSync
   } from '#lib/training-sync.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import { SITE_NAME } from '#lib/seo.ts';
   import { formatDateTime, formatPercent } from '#lib/format.ts';
@@ -57,12 +88,17 @@
   ] as const;
 
   let showHistory = $state(false);
-  let loading = $state(true);
+  const initialOwner = (() => {
+    const resolved = tryGetTrainingOwner();
+    return resolved.ok ? resolved.owner : null;
+  })();
+  const retained = initialOwner ? retainedProgressFor(initialOwner) : null;
+  let loading = $state(!retained);
   let loadError = $state(false);
-  let summary = $state.raw<ProgressSummary | null>(null);
-  let history = $state.raw<HistorySessionRecord[]>([]);
-  let knownCharacters = $state.raw<string[]>([]);
-  let savedSession = $state.raw<SessionCheckpoint | null>(null);
+  let summary = $state.raw<ProgressSummary | null>(retained?.summary ?? null);
+  let history = $state.raw<HistorySessionRecord[]>(retained?.history ?? []);
+  let knownCharacters = $state.raw<string[]>(retained?.knownCharacters ?? []);
+  let savedSession = $state.raw<SessionCheckpoint | null>(retained?.savedSession ?? null);
   const resumeAction = $derived(savedSession ? savedSessionAction(savedSession) : null);
   const historyStatus = $derived(learningData.historyStatus);
   const evidenceReady = $derived(isHistoryReady(historyStatus));
@@ -70,8 +106,8 @@
   const optionalCheck = $derived(
     authoritative && isOptionalCheck(authoritative.recommendation.primary)
   );
-  let guidedUnlockedStep = $state(1);
-  let reviewHistory = $state.raw<LearningPilotHistory[]>([]);
+  let guidedUnlockedStep = $state(retained?.guidedUnlockedStep ?? 1);
+  let reviewHistory = $state.raw<LearningPilotHistory[]>(retained?.reviewHistory ?? []);
   let reviewHistoryError = $state(false);
   const hasActivity = $derived(
     savedSession ||
@@ -97,11 +133,17 @@
   );
   let mounted = false;
   let loadVersion = 0;
-  let loadedOwner: string | null = null;
+  let loadedOwner: string | null = initialOwner && retained ? initialOwner : null;
   let activeDb: IDBDatabase | null = null;
 
   async function loadProgress() {
-    const owner = getTrainingOwner();
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      loadError = true;
+      loading = false;
+      return;
+    }
+    const owner = resolved.owner;
     const version = ++loadVersion;
     const current = () => mounted && version === loadVersion && owner === getTrainingOwner();
     // Background history updates replace the result only after they finish.
@@ -152,6 +194,16 @@
       } catch {
         if (current()) reviewHistoryError = true;
       }
+      if (current())
+        retainedProgress = {
+          owner,
+          summary,
+          history,
+          knownCharacters,
+          guidedUnlockedStep,
+          savedSession,
+          reviewHistory
+        };
     } catch (error) {
       if (current()) {
         console.error('Failed to load progress data:', error);
@@ -202,6 +254,7 @@
       {/each}
     </nav>
 
+    <LearningRefreshNotice />
     <TrainingSyncStatus
       owner={trainingSyncState.owner}
       pending={trainingSyncState.pending}
@@ -210,7 +263,7 @@
       error={trainingSyncState.error}
     />
 
-    {#if loadError || learningData.phase === 'failed' || (reviewHistoryError && !hasActivity)}
+    {#if (loadError && !summary) || learningData.phase === 'failed'}
       <div class="progress-section">
         <p role="alert">{m.progress_load_error()}</p>
         <button
@@ -306,7 +359,7 @@
             progressView={view}
           />
         {/if}
-        {#if view !== 'history' && characterRecords.length === 0}
+        {#if view !== 'history' && characterRecords.length === 0 && evidenceReady}
           <section
             class="progress-section progress-empty"
             aria-labelledby="character-empty-heading"

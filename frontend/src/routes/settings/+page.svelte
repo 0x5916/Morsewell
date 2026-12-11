@@ -29,6 +29,7 @@
     importUnclaimedTraining,
     getUnclaimedTrainingCount
   } from '#lib/training-sync.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import {
     deleteAccount,
     type AccountDeletionProof,
@@ -375,42 +376,55 @@
     }
   }
 
+  let loadedOwner: string | null = null;
+
+  function applyLocalSettings() {
+    applyCwState(readClientCwSettings());
+    applyPageState(
+      readClientPageSettings(readStoredLesson(LESSONS.length), LESSONS.length, langPreference.value)
+    );
+  }
+
   async function loadAll() {
     const current = sessionScope.begin();
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
-    username = '';
-    callSign = '';
-    initialCallSign = '';
-    email = '';
-    initialEmail = '';
-    emailVerified = false;
-    passwordEnabled = null;
-    googleLinked = null;
-    callSignSaving = emailSaving = pageSaving = cwSaving = false;
-    callSignSaved = emailSaved = pageSaved = cwSaved = false;
-    callSignError = emailError = pageError = cwError = '';
-    verificationSendLoading = verificationCheckLoading = false;
-    resetEmailVerificationState();
-    loading = true;
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      loading = false;
+      loadError = m.settings_load_error();
+      return;
+    }
+    const requestedOwner = resolved.owner;
+    const ownerChanged = requestedOwner !== loadedOwner;
     loadError = '';
+    if (ownerChanged) {
+      username = '';
+      callSign = '';
+      initialCallSign = '';
+      email = '';
+      initialEmail = '';
+      emailVerified = false;
+      passwordEnabled = null;
+      googleLinked = null;
+      callSignSaving = emailSaving = pageSaving = cwSaving = false;
+      callSignSaved = emailSaved = pageSaved = cwSaved = false;
+      callSignError = emailError = pageError = cwError = '';
+      verificationSendLoading = verificationCheckLoading = false;
+      resetEmailVerificationState();
+      loading = true;
+    }
 
     if (!$user) {
-      const localCw = readClientCwSettings();
-      const localPage = readClientPageSettings(
-        readStoredLesson(LESSONS.length),
-        LESSONS.length,
-        langPreference.value
-      );
-
-      applyCwState(localCw);
-      applyPageState(localPage);
-
+      // A stored session is still restoring; wait for the auth effect instead of
+      // painting guest settings and then resetting the page.
+      if (requestedOwner.startsWith('account:')) return;
+      applyLocalSettings();
       loading = false;
+      loadedOwner = requestedOwner;
       return;
     }
 
-    const requestedOwner = getTrainingOwner();
     try {
       const [info, settings] = await Promise.all([getUserInfo(), restoreSettingsFromServer()]);
       if (!current()) return;
@@ -429,9 +443,14 @@
       else pageLesson = initialPageLesson = 1;
     } catch (e) {
       if (!current()) return;
+      // Keep local-only sections usable when the account API is unreachable.
+      applyLocalSettings();
       loadError = localizeApiError(e, () => m.settings_load_error());
     } finally {
-      if (current()) loading = false;
+      if (current()) {
+        loading = false;
+        loadedOwner = requestedOwner;
+      }
     }
   }
 
@@ -1019,7 +1038,7 @@
 {/snippet}
 
 <SettingsLayout
-  loaded={!loading && !loadError}
+  loaded={!loading}
   accountData={!loading && !loadError && !!$user && passwordEnabled !== null}
   {preferences}
   {sound}
