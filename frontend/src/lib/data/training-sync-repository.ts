@@ -179,7 +179,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
       });
     },
     async applyDownloadPage(page: DownloadPage): Promise<void> {
-      await withTransaction(
+      const changed = await withTransaction(
         db,
         [OWNED_STORES.attempts, OWNED_STORES.sessions, OWNED_STORES.outbox, OWNED_STORES.meta],
         'readwrite',
@@ -228,9 +228,11 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
             })
           );
           if (changed) await bumpTrainingContentRevision(stores, ownerKey);
+          return changed;
         }
       );
-      notifyTrainingDataChange(ownerKey, false, undefined, true);
+      // An empty or fully duplicate download page is bookkeeping only.
+      notifyTrainingDataChange(ownerKey, false, undefined, changed);
     },
     async getUnclaimedCount(): Promise<number> {
       return withTransaction(

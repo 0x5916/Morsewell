@@ -243,6 +243,19 @@ describe('training sync coordination', () => {
     expect(runtime.trainingSyncState.dataVersion).toBe(runtime.trainingSyncState.dataVersion);
   });
 
+  it('does not bump the content data version for an empty download page', async () => {
+    dispose = runtime.initializeTrainingSync();
+    await vi.waitFor(() => expect(auth.request).toHaveBeenCalled());
+    await vi.waitFor(() => expect(runtime.trainingSyncState.syncing).toBe(false));
+    const before = runtime.trainingSyncState.dataVersion;
+    const { notifyTrainingDataChange } = await import('./data/training-data-events');
+    // The runtime's own sync round notification for an unchanged page is
+    // bookkeeping; a dataVersion bump would project the learning snapshot.
+    notifyTrainingDataChange(`account:${auth.id}`, false, undefined, false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(runtime.trainingSyncState.dataVersion).toBe(before);
+  });
+
   it('does not treat learning-evidence notifications as training content', async () => {
     dispose = runtime.initializeTrainingSync();
     await vi.waitFor(() => expect(auth.request).toHaveBeenCalled());
