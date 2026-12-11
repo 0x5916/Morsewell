@@ -150,7 +150,8 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
     if (body.has_more && (!changes.length || body.next_cursor === cursor))
       throw new EvidenceSyncError('STALLED_EVIDENCE_CURSOR');
     current(ports);
-    await repo.applyPage(changes, body.next_cursor, cursor);
+    // Commit the completion marker in the same transaction as the final page.
+    await repo.applyPage(changes, body.next_cursor, cursor, !body.has_more);
     if (!body.has_more) break;
   }
   if (deferred) {

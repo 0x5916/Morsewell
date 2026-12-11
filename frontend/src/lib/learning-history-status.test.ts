@@ -34,11 +34,14 @@ const meta = (patch: Partial<HistoryStateMeta> = {}): HistoryStateMeta => ({
   lastSyncedAt: null,
   hasCursor: false,
   adoptedLegacy: false,
+  completedRecordCount: null,
+  completedMarkerInvalid: false,
   firstRead: false,
   ...patch
 });
 const sync = (patch: Partial<HistorySyncState> = {}): HistorySyncState => ({
   owner: ownerKey,
+  initialized: true,
   online: true,
   syncing: false,
   synced: true,
@@ -100,6 +103,40 @@ describe('deriveHistoryCompleteness', () => {
         ownerKey,
         records: [localRecord],
         meta: meta({ hasCursor: true })
+      })
+    ).toBe('partial');
+  });
+
+  it('invalidates a completion marker whose ledger lost records after syncing', () => {
+    expect(
+      deriveHistoryCompleteness({
+        ownerKey,
+        records: [serverRecord],
+        meta: meta({ initialSyncCompletedAt: '2026-10-02T00:00:00.000Z', completedRecordCount: 3 })
+      })
+    ).toBe('partial');
+    expect(
+      deriveHistoryCompleteness({
+        ownerKey,
+        records: [serverRecord, localRecord, { ...localRecord, id: 'plan-2' }],
+        meta: meta({ initialSyncCompletedAt: '2026-10-02T00:00:00.000Z', completedRecordCount: 3 })
+      })
+    ).toBe('complete');
+  });
+
+  it('never trusts a corrupt completion marker', () => {
+    expect(
+      deriveHistoryCompleteness({
+        ownerKey,
+        records: [localRecord],
+        meta: meta({ completedMarkerInvalid: true })
+      })
+    ).toBe('unknown');
+    expect(
+      deriveHistoryCompleteness({
+        ownerKey,
+        records: [serverRecord],
+        meta: meta({ completedMarkerInvalid: true, hasCursor: true })
       })
     ).toBe('partial');
   });
@@ -177,6 +214,23 @@ describe('resolveHistoryStatus', () => {
         sync: sync({ unavailable: true, synced: false })
       })
     ).toBe('unavailable');
+  });
+
+  it('does not flash recovery for a partial ledger before the sync runtime restores its owner', () => {
+    expect(
+      resolveHistoryStatus({
+        ownerKey,
+        completeness: 'partial',
+        sync: sync({ initialized: false, owner: 'unclaimed', synced: false })
+      })
+    ).toBe('initializing');
+    expect(
+      resolveHistoryStatus({
+        ownerKey,
+        completeness: 'unknown',
+        sync: sync({ initialized: false, owner: 'unclaimed', online: false, synced: false })
+      })
+    ).toBe('initializing');
   });
 
   it('marks genuinely incomplete history as incomplete once loading stops', () => {

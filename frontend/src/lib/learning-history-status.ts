@@ -25,6 +25,10 @@ export interface HistoryStateMeta {
   lastSyncedAt: string | null;
   /** A download cursor exists: a changes feed has been partially applied. */
   hasCursor: boolean;
+  /** Ledger size when the completion marker was last written (watermark). */
+  completedRecordCount: number | null;
+  /** A persisted completion marker exists but is unreadable/corrupt. */
+  completedMarkerInvalid: boolean;
   /** This owner's pre-marker local ledger was adopted as usable history. */
   adoptedLegacy: boolean;
   /** True only for the first history-state read of this owner (migration). */
@@ -34,6 +38,8 @@ export interface HistoryStateMeta {
 /** Synchronization facts. None of these may change content completeness. */
 export interface HistorySyncState {
   owner: string;
+  /** False until the sync runtime has restored its owner for this document. */
+  initialized: boolean;
   online: boolean;
   syncing: boolean;
   synced: boolean;
@@ -67,11 +73,26 @@ export function deriveHistoryCompleteness(input: {
   records: readonly EvidenceRecord[];
   meta: Pick<
     HistoryStateMeta,
-    'initialSyncCompletedAt' | 'hasCursor' | 'adoptedLegacy' | 'firstRead'
+    | 'initialSyncCompletedAt'
+    | 'hasCursor'
+    | 'adoptedLegacy'
+    | 'firstRead'
+    | 'completedRecordCount'
+    | 'completedMarkerInvalid'
   >;
 }): HistoryCompleteness {
   if (!accountOwner(input.ownerKey)) return 'local';
-  if (input.meta.initialSyncCompletedAt) return 'complete';
+  if (input.meta.completedMarkerInvalid)
+    // A corrupt marker cannot establish completeness. A known cursor also tells
+    // us evidence is missing, so keep the genuine-incomplete state in that case.
+    return input.meta.hasCursor ? 'partial' : 'unknown';
+  if (input.meta.initialSyncCompletedAt) {
+    const expected = input.meta.completedRecordCount;
+    // Records are append-only, so a ledger smaller than its completion
+    // watermark means local evidence was deleted or replaced after syncing.
+    if (expected !== null && input.records.length < expected) return 'partial';
+    return 'complete';
+  }
   if (input.meta.adoptedLegacy) return 'local';
   // A pre-marker ledger with any local history is adopted as usable on its
   // first read; a later sync establishes the completion marker. Per-owner
@@ -109,10 +130,14 @@ export function resolveHistoryStatus(input: {
     case 'local':
       return 'ready';
     case 'partial':
+      // Before the sync runtime restores its owner, a partial ledger must not
+      // flash a recovery state; it resolves once the first round is known.
+      if (!input.sync.initialized) return 'initializing';
       return input.sync.syncing && input.sync.owner === input.ownerKey
         ? 'initializing'
         : 'incomplete';
     case 'unknown': {
+      if (!input.sync.initialized) return 'initializing';
       const owned = input.sync.owner === input.ownerKey;
       if (owned && input.sync.syncing) return 'initializing';
       if (owned && (input.sync.unavailable || input.sync.error || !input.sync.online))

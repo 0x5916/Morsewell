@@ -75,6 +75,14 @@ export function assertAuthSessionCurrent(session: AuthSession): void {
   if (!isAuthSessionCurrent(session)) throw new SessionChangedError();
 }
 
+/**
+ * True when a failed credential cleanup could not be confirmed, so the current
+ * owner is unresolved rather than a genuine guest.
+ */
+export function isAuthStorageBlocked(): boolean {
+  return storageBlocked;
+}
+
 /** Rehydrate user from stored tokens on app start */
 export function initAuth() {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;

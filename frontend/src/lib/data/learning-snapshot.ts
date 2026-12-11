@@ -302,7 +302,9 @@ export function projectLearningSnapshot(
     profile = options.profile ?? activeLearningProfile(),
     scope = profileKey(profile),
     // Unknown runtime state is not incompleteness: without persisted metadata a
-    // projection is only `partial` when the caller explicitly says so.
+    // projection is only `partial` when the caller explicitly says so. Account
+    // projections with no metadata stay `unknown` (initializing) so a pure
+    // caller can never mistake "not read yet" for confirmed completeness.
     historyCompleteness =
       options.historyCompleteness ??
       (options.coverage
@@ -313,7 +315,7 @@ export function projectLearningSnapshot(
             : 'complete'
         : !options.ownerKey.startsWith('account:')
           ? 'local'
-          : 'complete'),
+          : 'unknown'),
     coverage = options.coverage ?? coverageForCompleteness(options.ownerKey, historyCompleteness),
     historyStatus =
       options.historyStatus ??
@@ -573,18 +575,11 @@ export async function loadLearningSnapshot(
       // cannot be missed; the next snapshot catches any later rejection.
       records = await repository.all();
       excludedRecordIds = await repository.rejectedIds();
-      historyMeta = await repository.getHistoryState();
-      // One-time adoption of a pre-marker ledger: local history that predates
-      // completion markers is usable truth, not incompleteness. The next
-      // successful sync establishes the completion marker.
-      if (
-        historyMeta.firstRead &&
-        !historyMeta.adoptedLegacy &&
-        (historyMeta.hasCursor || records.length > 0)
-      ) {
-        await repository.adoptLegacyHistory();
-        historyMeta = { ...historyMeta, adoptedLegacy: true };
-      }
+      // One-time adoption of a pre-marker ledger is decided atomically with the
+      // first-read claim: local history that predates completion markers is
+      // usable truth, not incompleteness. The next successful sync establishes
+      // the completion marker.
+      historyMeta = await repository.getHistoryState({ claimLegacyAdoption: true });
     } finally {
       db.close();
     }
@@ -605,7 +600,7 @@ export async function loadLearningSnapshot(
             : 'complete'
         : !options.ownerKey.startsWith('account:')
           ? 'local'
-          : 'complete');
+          : 'unknown');
   let known = options.knownCharacters;
   if (!known) {
     let db: IDBDatabase | null = null;

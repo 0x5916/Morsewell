@@ -26,6 +26,10 @@ export interface LearningSyncSnapshot {
   /** Persisted completion time of the last full sync round (freshness only). */
   lastSyncedAt: string | null;
   version: number;
+  /** Bumped only when projected learning data may have changed. */
+  dataVersion: number;
+  /** True once the runtime has restored its owner for this document. */
+  initialized: boolean;
 }
 class State implements LearningSyncSnapshot {
   owner = $state('unclaimed');
@@ -38,6 +42,8 @@ class State implements LearningSyncSnapshot {
   error = $state<string | null>(null);
   lastSyncedAt = $state<string | null>(null);
   version = $state(0);
+  dataVersion = $state(0);
+  initialized = $state(false);
 }
 export const learningSyncState = new State();
 const listeners = new SvelteSet<(state: LearningSyncSnapshot) => void>();
@@ -51,7 +57,9 @@ const snapshot = (): LearningSyncSnapshot => ({
   unavailable: learningSyncState.unavailable,
   error: learningSyncState.error,
   lastSyncedAt: learningSyncState.lastSyncedAt,
-  version: learningSyncState.version
+  version: learningSyncState.version,
+  dataVersion: learningSyncState.dataVersion,
+  initialized: learningSyncState.initialized
 });
 function publish(patch: Partial<LearningSyncSnapshot>) {
   Object.assign(learningSyncState, patch);
@@ -116,16 +124,19 @@ export async function syncLearningNow(): Promise<void> {
         });
       else await synchronize();
       if (active()) {
-        const repository = createLearningEvidenceRepository(db, expected);
-        // A completed round establishes content completeness. Later sync
-        // activity/failures update freshness only and never revoke this.
-        await repository.markSyncCompleted();
+        // Completeness is committed atomically with the drained download page
+        // (see learning-evidence applyPage), so later upload failures or a
+        // browser termination cannot leave a false incomplete state.
         const status = await repository.getSyncStatus();
-        publish({
-          ...status,
-          synced: status.pending === 0,
-          version: learningSyncState.version + 1
-        });
+        // Re-check after the await: the owner/session may change while the
+        // status read is in flight.
+        if (active())
+          publish({
+            ...status,
+            synced: status.pending === 0,
+            version: learningSyncState.version + 1,
+            dataVersion: learningSyncState.dataVersion + 1
+          });
       }
     } catch (error) {
       if (active()) {
@@ -180,6 +191,9 @@ export async function getGuestEvidenceImportStatus() {
 export function initializeLearningSync(): () => void {
   if (typeof window === 'undefined' || mounted) return () => {};
   mounted = true;
+  // Publish runtime availability before the owner subscription so readiness
+  // resolution can distinguish "not restored yet" from a real recovery state.
+  learningSyncState.initialized = true;
   const releaseCapture = retainCaptureLease();
   let generation = -1;
   // Recovery can append interrupted evidence, so automatic startup syncs wait
@@ -219,7 +233,11 @@ export function initializeLearningSync(): () => void {
       : new BroadcastChannel('opencw:learning-evidence');
   const changed = (expected: string, local = false) => {
     if (expected !== owner()) return;
-    publish({ version: learningSyncState.version + 1, ...(local ? { synced: false } : {}) });
+    publish({
+      version: learningSyncState.version + 1,
+      dataVersion: learningSyncState.dataVersion + 1,
+      ...(local ? { synced: false } : {})
+    });
     void refresh(expected).catch(() => {});
     if (local && !learningSyncState.unavailable) {
       if (running) rerun = true;
@@ -250,6 +268,7 @@ export function initializeLearningSync(): () => void {
     });
   return () => {
     mounted = false;
+    learningSyncState.initialized = false;
     releaseCapture();
     abort.abort();
     clearTimeout(retry);
@@ -272,6 +291,7 @@ export function initializeLearningSync(): () => void {
 export function currentLearningSyncState(): HistorySyncState {
   return {
     owner: learningSyncState.owner,
+    initialized: learningSyncState.initialized,
     online: typeof navigator === 'undefined' || navigator.onLine,
     syncing: learningSyncState.syncing,
     synced: learningSyncState.synced,

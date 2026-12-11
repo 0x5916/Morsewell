@@ -231,6 +231,74 @@ describe('history completeness is independent of synchronization activity', () =
   });
 });
 
+describe('completion metadata is committed with the data it describes', () => {
+  it('never adopts a partially applied download as legacy history', async () => {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      const repository = createLearningEvidenceRepository(db, 'account:a');
+      // A protocol page applied before any projection must consume the one-time
+      // legacy-adoption read, otherwise an interrupted download looks like a
+      // pre-marker ledger on the next document.
+      await repository.applyPage(
+        [{ revision: '1', kind: 'milestone', record: milestone('remote', 'K') }],
+        'cp',
+        null
+      );
+    } finally {
+      db.close();
+    }
+    sync.learningSyncState.initialized = true;
+    const snapshot = await view.loadOwnerLearningSnapshot('account:a');
+    expect(snapshot.historyCompleteness).toBe('partial');
+    expect(snapshot.historyStatus).toBe('incomplete');
+    expect((await readHistoryState('account:a')).adoptedLegacy).toBe(false);
+  });
+
+  it('marks completeness when the changes feed is drained, even if a later upload retry fails', async () => {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      const repository = createLearningEvidenceRepository(db, 'account:a');
+      await repository.getHistoryState();
+      await repository.applyPage([], 'cp', null, true);
+    } finally {
+      db.close();
+    }
+    const state = await readHistoryState('account:a');
+    expect(state.initialSyncCompletedAt).not.toBeNull();
+    sync.learningSyncState.initialized = true;
+    const snapshot = await view.loadOwnerLearningSnapshot('account:a');
+    expect(snapshot.historyCompleteness).toBe('complete');
+    expect(snapshot.historyStatus).toBe('ready');
+  });
+
+  it('invalidates the completion marker when the server requires a full re-download', async () => {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      const repository = createLearningEvidenceRepository(db, 'account:a');
+      await repository.getHistoryState();
+      await repository.applyPage(
+        [{ revision: '1', kind: 'milestone', record: milestone('remote', 'K') }],
+        'cp',
+        null,
+        true
+      );
+      expect((await repository.getHistoryState()).initialSyncCompletedAt).not.toBeNull();
+      await repository.resetCursor('cp');
+      const reset = await repository.getHistoryState();
+      expect(reset.initialSyncCompletedAt).toBeNull();
+      expect(reset.lastSyncedAt).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe('unknown and genuinely incomplete history', () => {
   it('renders unknown initialization as initializing, never incomplete', async () => {
     recovery.defer();
@@ -271,6 +339,7 @@ describe('unknown and genuinely incomplete history', () => {
     } finally {
       db.close();
     }
+    sync.learningSyncState.initialized = true;
     const snapshot = await view.loadOwnerLearningSnapshot('account:a');
     expect(snapshot.historyCompleteness).toBe('partial');
     expect(snapshot.historyStatus).toBe('incomplete');
@@ -407,5 +476,86 @@ describe('learning-policy guarantees are preserved', () => {
     expect(snapshot.characters.every((item) => item.proficiency === null)).toBe(true);
     expect(snapshot.coverage).toBe('complete');
     expect(snapshot.historyStatus).toBe('ready');
+  });
+});
+
+describe('legacy ledger adoption', () => {
+  async function seedLegacyLedger(owner = 'account:a') {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      const repository = createLearningEvidenceRepository(db, owner);
+      await repository.append([
+        {
+          id: 'legacy-plan',
+          kind: 'plan',
+          policy_version: 'learning-policy-1.0',
+          recorded_at: '2026-10-01T00:00:00.000Z',
+          session_id: 'legacy-session'
+        }
+      ]);
+      // Pre-marker clients persisted the download cursor without any history
+      // state metadata; write it directly to reproduce that ledger shape.
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({ owner, key: 'cursor', value: 'legacy-cursor' });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  it('adopts a pre-marker ledger once, regardless of history-state read order', async () => {
+    await seedLegacyLedger();
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      // A generic history-state read must not consume the one-time migration.
+      const plain = await createLearningEvidenceRepository(db, 'account:a').getHistoryState();
+      expect(plain.firstRead).toBe(true);
+      expect(plain.adoptedLegacy).toBe(false);
+    } finally {
+      db.close();
+    }
+    const first = await view.loadOwnerLearningSnapshot('account:a');
+    expect(first.historyCompleteness).toBe('local');
+    expect(first.historyStatus).toBe('ready');
+    expect(first.coverage).toBe('complete');
+    const state = await readHistoryState('account:a');
+    expect(state.adoptedLegacy).toBe(true);
+    expect(state.initialSyncCompletedAt).toBeNull();
+    // A reload reuses the persisted adoption without re-reading as incomplete.
+    const reloaded = await view.loadOwnerLearningSnapshot('account:a');
+    expect(reloaded.historyCompleteness).toBe('local');
+    expect(reloaded.historyStatus).toBe('ready');
+  });
+
+  it('adopts a cursor-only pre-marker ledger as ready local history', async () => {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('meta', 'readwrite');
+        tx.objectStore('meta').put({
+          owner: 'account:a',
+          key: 'cursor',
+          value: 'legacy-cursor'
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      await createLearningEvidenceRepository(db, 'account:a').getHistoryState();
+    } finally {
+      db.close();
+    }
+    const snapshot = await view.loadOwnerLearningSnapshot('account:a');
+    expect(snapshot.historyCompleteness).toBe('local');
+    expect(snapshot.historyStatus).toBe('ready');
+    expect(snapshot.knownCharacters).toEqual([]);
   });
 });

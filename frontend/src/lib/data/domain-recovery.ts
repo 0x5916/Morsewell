@@ -161,7 +161,12 @@ async function mergeDatabase(db: IDBDatabase, prepared: PreparedStore[], commit:
           if (fingerprint) seen.add(fingerprint);
           if (
             (name === OWNED_STORES.meta && source.key === 'downloadCursor') ||
-            (evidence && name === 'meta' && ['cursor', 'client'].includes(String(source.key)))
+            (evidence &&
+              name === 'meta' &&
+              (['cursor', 'client'].includes(String(source.key)) ||
+                // Completion/adoption metadata describes the source ledger, not
+                // the ledger being rebuilt by this import.
+                String(source.key).startsWith('sync:')))
           )
             continue;
           const row: LocalRow =
