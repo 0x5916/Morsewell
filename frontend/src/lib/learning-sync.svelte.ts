@@ -172,6 +172,7 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
         synchronizeLearningEvidence({
           repository,
           isCurrent: active,
+          force: options.force,
           request: (path, init) => requestTrainingData(expected, path, { ...init, signal })
         });
       // One checkpoint writer per account across tabs; the protocol remains idempotent

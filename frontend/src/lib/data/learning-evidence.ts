@@ -340,13 +340,14 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
   }
   /**
    * Persist completion metadata atomically with the data that established it.
-   * `authoritative` is set after a full re-download: the server feed then defines
-   * the whole ledger, so the loss watermark is replaced instead of preserved.
+   * `serverAuthoritativeReset` is set only when the server mandates a full
+   * re-download: that feed then defines the ledger, so the watermark is replaced
+   * instead of preserved. A loss-repair re-download preserves it.
    */
   async function recordCompletion(
     s: Record<string, IDBObjectStore>,
     at: string,
-    authoritative = false
+    serverAuthoritativeReset = false
   ): Promise<boolean> {
     const completed = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:completed']));
     const markerChanged = !completed || timestampValue(completed.value) === null;
@@ -358,12 +359,22 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
     // local evidence was deleted and cannot trust the marker.
     const count = await reqToPromise<number>(s.records.index('owner').count(owner));
     const previous = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+    const repair = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:repair']));
     const previousWatermark =
       typeof previous?.value === 'number' && Number.isSafeInteger(previous.value)
         ? previous.value
         : null;
-    const watermark = authoritative ? count : Math.max(previousWatermark ?? 0, count);
+    const repairWatermark =
+      typeof repair?.value === 'number' && Number.isSafeInteger(repair.value) ? repair.value : null;
+    // A repair re-download must not lower the watermark: if the remote no
+    // longer holds records the marker certified, the ledger stays genuinely
+    // incomplete instead of silently accepting the loss. Only a
+    // server-mandated reset makes the remote feed authoritative.
+    const watermark = serverAuthoritativeReset
+      ? count
+      : Math.max(previousWatermark ?? repairWatermark ?? 0, count);
     await reqToPromise(s.meta.put({ owner, key: 'sync:records', value: watermark }));
+    if (count >= watermark) await reqToPromise(s.meta.delete([owner, 'sync:repair']));
     return markerChanged || watermark !== previousWatermark;
   }
   return {
@@ -542,6 +553,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         const adopted = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:adopted']));
         const cursor = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
         const records = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+        const repair = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:repair']));
         const currentRecordCount = await reqToPromise<number>(
           s.records.index('owner').count(owner)
         );
@@ -578,6 +590,10 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           adoptedLegacy: adoptedLegacy || timestampValue(adopted?.value) !== null,
           completedRecordCount,
           recordCount: currentRecordCount,
+          // Presence of the repair marker means a full re-download was already
+          // attempted for the certified watermark; it is cleared on recovery,
+          // server reset or a new completion.
+          repairAttempted: typeof repair?.value === 'number',
           completedMarkerInvalid: completed !== undefined && at === null,
           firstRead
         };
@@ -606,6 +622,12 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           return true;
         // A corrupt marker can only be repaired by an authoritative re-download.
         return completed !== undefined && timestampValue(completed.value) === null;
+      });
+    },
+    /** Record that a full re-download was attempted for the current watermark. */
+    async markRepairAttempted(watermark: number): Promise<void> {
+      await transaction(db, 'readwrite', async (s) => {
+        await reqToPromise(s.meta.put({ owner, key: 'sync:repair', value: watermark }));
       });
     },
     /** Record that this owner's evidence changes feed has been fully applied. */
@@ -708,8 +730,8 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
       expectedCursor?: string | null,
       /** True when this page drains the changes feed (has_more === false). */
       drained = false,
-      /** True when this feed started without a cursor (full re-download). */
-      fullDownload = false
+      /** True only when the server mandated the full re-download. */
+      serverAuthoritativeReset = false
     ) {
       const content = await transaction(db, 'readwrite', async (s) => {
         const previous = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
@@ -745,7 +767,9 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         // Commit completeness with the same transaction so a later upload
         // failure or browser termination cannot leave a false incomplete state.
         if (drained)
-          changed = (await recordCompletion(s, new Date().toISOString(), fullDownload)) || changed;
+          changed =
+            (await recordCompletion(s, new Date().toISOString(), serverAuthoritativeReset)) ||
+            changed;
         if (changed) await bumpContentRevision(s);
         return changed;
       });
@@ -773,6 +797,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         await reqToPromise(s.meta.delete([owner, 'sync:completed']));
         await reqToPromise(s.meta.delete([owner, 'sync:last']));
         await reqToPromise(s.meta.delete([owner, 'sync:records']));
+        await reqToPromise(s.meta.delete([owner, 'sync:repair']));
         await bumpContentRevision(s);
       });
       notify(false, true);

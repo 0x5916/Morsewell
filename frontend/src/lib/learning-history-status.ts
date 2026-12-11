@@ -32,6 +32,8 @@ export interface HistoryStateMeta {
   completedRecordCount: number | null;
   /** Current number of evidence records for this owner. */
   recordCount: number;
+  /** A full re-download was already attempted for the current watermark. */
+  repairAttempted: boolean;
   /** A persisted completion marker exists but is unreadable/corrupt. */
   completedMarkerInvalid: boolean;
   /** This owner's pre-marker local ledger was adopted as usable history. */

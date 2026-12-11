@@ -232,7 +232,7 @@ describe('missing-record recovery', () => {
     expect(completed.recordCount).toBe(2);
   });
 
-  it('does not loop full re-downloads when the remote no longer has the lost records', async () => {
+  it('stays incomplete and bounds repair attempts when the remote no longer has the lost records', async () => {
     const { db, repo } = await fixture();
     await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
     await clearLocalRecords(db);
@@ -245,15 +245,31 @@ describe('missing-record recovery', () => {
     };
     await synchronizeLearningEvidence({ repository: repo, isCurrent: () => true, request });
     const afterFirst = await repo.getHistoryState();
+    // The certified watermark is preserved: silent data loss is never accepted.
     expect(afterFirst.initialSyncCompletedAt).not.toBeNull();
-    expect(afterFirst.completedRecordCount).toBe(0);
-    expect(await repo.needsFullResync()).toBe(false);
+    expect(afterFirst.completedRecordCount).toBe(2);
+    expect(afterFirst.recordCount).toBe(0);
+    expect(afterFirst.repairAttempted).toBe(true);
+    expect(await repo.needsFullResync()).toBe(true);
 
     paths.length = 0;
     await synchronizeLearningEvidence({ repository: repo, isCurrent: () => true, request });
-    // The second round is incremental (cursor retained), not another full download.
+    // The automatic round is incremental: no second full download loop.
     expect(
-      paths.filter((path) => path.includes('/changes')).some((path) => path.includes('cursor='))
+      paths.filter((path) => path.includes('/changes')).every((path) => path.includes('cursor='))
+    ).toBe(true);
+    expect((await repo.getHistoryState()).completedRecordCount).toBe(2);
+
+    // A manual refresh may retry the repair once more.
+    paths.length = 0;
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      force: true,
+      request
+    });
+    expect(
+      paths.filter((path) => path.includes('/changes')).some((path) => !path.includes('cursor='))
     ).toBe(true);
   });
 });
