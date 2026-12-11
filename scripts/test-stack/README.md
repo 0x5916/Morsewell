@@ -7,20 +7,20 @@ This directory runs the real Morsewell application locally for manual acceptance
 | Frontend   | Root production image, including the service worker, plus an acceptance nginx proxy | `http://127.0.0.1:13000/en`        |
 | Backend    | Root Go API image, release mode, no profiling routes                                | `http://127.0.0.1:18080/v1`        |
 | Health     | Backend and same-origin nginx proxy                                                | `http://127.0.0.1:18080/v1/health` |
-| PostgreSQL | Root `db` service, data under `scripts/test-stack/runtime/postgres`       | `127.0.0.1:15432`                  |
+| PostgreSQL | Root `db` service, data in Docker volume `morsewell-final-acceptance_postgres_data` | `127.0.0.1:15432`                  |
 
-The stack is the root [Compose file](../../docker-compose.yaml) plus [compose.override.yaml](compose.override.yaml): application services, images and healthchecks have one definition, and this stack only changes loopback ports, credentials and the services it omits (pgAdmin and the tunnel). The frontend uses `PUBLIC_API_BASE=/v1`, so browser requests stay same-origin and nginx proxies them to the backend. This makes the production service-worker/offline behavior meaningful.
+The stack is the root [Compose file](../../docker-compose.yaml) plus [compose.override.yaml](compose.override.yaml): application services, images and healthchecks have one definition, and this stack only changes loopback ports, credentials, database storage and the services it omits (pgAdmin and the tunnel). The frontend uses `PUBLIC_API_BASE=/v1`, so browser requests stay same-origin and nginx proxies them to the backend. This makes the production service-worker/offline behavior meaningful.
 
 On `start`, the script starts `db`, waits for it, applies the same explicit `backend migrate up` command used by a deployment, then starts the application services; the API verifies the schema and refuses to serve an incompatible one. The disposable stack runs the bootstrap administrator as its runtime role (`DB_ALLOW_ADMIN_RUNTIME=1`) for convenience, which a real deployment configuration never does. It also enables the production test-environment notice (`PUBLIC_TEST_ENVIRONMENT=true`); `smoke` and `check-guided` dismiss the first-visit dialog before their flows so the persistent indicator is the only notice left. No production endpoint or database is used.
 
 ## Commands
 
-Run from the repository root. `start` and `stop` preserve data; `reset` and `clean` require the explicit `--yes` safety flag.
+Run from the repository root. `start` and `stop` preserve data. `reset` and `clean` require the explicit `--yes` safety flag and delete this stack's test database and runtime credentials; no test data is migrated.
 
 ```sh
 scripts/test-stack/manage.sh start          # start, reusing the existing test database
 scripts/test-stack/manage.sh reset --yes    # destroy ONLY this stack, recreate empty DB, new accounts
-scripts/test-stack/manage.sh status         # containers, data directory, health, URLs, row counts
+scripts/test-stack/manage.sh status         # containers, database volume, health, URLs, row counts
 scripts/test-stack/manage.sh logs           # follow all logs
 scripts/test-stack/manage.sh logs backend   # one service
 scripts/test-stack/manage.sh stop           # stop containers; preserve DB and credentials
@@ -32,9 +32,9 @@ scripts/test-stack/manage.sh check-guided   # complete a real guided lesson in C
 scripts/test-stack/manage.sh smoke          # cross-browser navigation/login/offline/audio smoke
 ```
 
-After a Mac restart, start Docker Desktop and run `manage.sh start`. The PostgreSQL data directory and mode-600 runtime credentials remain on disk until `reset --yes` or `clean --yes`.
+After a Mac restart, start Docker Desktop and run `manage.sh start`. The PostgreSQL data volume and mode-600 runtime credentials remain until `reset --yes` or `clean --yes`.
 
-A stack created for the previous standalone Compose file (or before explicit migrations) must be recreated once with `scripts/test-stack/manage.sh reset --yes`. `start` refuses an older `runtime/stack.env` instead of guessing.
+A stack created for the previous standalone Compose file (or before explicit migrations) must be recreated once with `scripts/test-stack/manage.sh reset --yes`. `start` refuses an older `runtime/stack.env` instead of guessing. The same reset is required once for stack version 2, which bind-mounted PostgreSQL data under `runtime/postgres`; stack version 3 uses a Docker-managed volume so the image's postgres user can initialise it on Linux hosts. `reset --yes` deletes the version-2 test data and credentials rather than migrating them.
 
 ## Test accounts
 
@@ -48,7 +48,7 @@ Do not commit that file, copy the credentials into production, or reuse them out
 
 ## Exact resources and safety scope
 
-New stacks use the Compose project `morsewell-final-acceptance`; resources from a pre-rebrand `ditpath-final-acceptance` stack remain until `reset --yes` or `clean --yes` removes that project. The stack owns the project-scoped default network, the PostgreSQL data directory `scripts/test-stack/runtime/postgres`, and the generated credentials and nginx proxy under `scripts/test-stack/runtime/`. Container names follow the Compose project (`morsewell-final-acceptance-db-1`, `-backend-1`, `-frontend-1`).
+New stacks use the Compose project `morsewell-final-acceptance`; resources from a pre-rebrand `ditpath-final-acceptance` stack remain until `reset --yes` or `clean --yes` removes that project. The stack owns the project-scoped default network, the Docker volume `morsewell-final-acceptance_postgres_data`, and the generated credentials and nginx proxy under `scripts/test-stack/runtime/`. Container names follow the Compose project (`morsewell-final-acceptance-db-1`, `-backend-1`, `-frontend-1`).
 
 `reset --yes` and `clean --yes` list the containers, volumes, networks and runtime path before removing them. They use project-scoped Compose `down -v` or label-filtered removal, never `docker system prune`, `docker volume prune`, broad `rm`, production Compose files, or other worktrees. Built images are retained for faster restarts; `clean` prints that fact. The frontend build is produced inside its Docker image, so no host `frontend/build/` directory is required or deleted.
 

@@ -26,9 +26,16 @@ acquire_lock() {
   exec {MW_LOCK_FD}>>"${LOCK_FILE}" || die "cannot open ${LOCK_FILE}"
   chmod 600 -- "${LOCK_FILE}" 2>/dev/null || true
   if ! flock -n "${MW_LOCK_FD}"; then
-    holder="$(cat -- "${LOCK_FILE}" 2>/dev/null | tr -d '\n' || true)"
+    # Report only the current holder line. Historical lines may remain from an
+    # older script version, and concatenating every one makes the refusal
+    # unreadable.
+    holder="$(tail -n 1 -- "${LOCK_FILE}" 2>/dev/null | tr -d '\n' || true)"
     die "another operation is already running${holder:+ (${holder})}; wait for it to finish"
   fi
+  # The lock is ours, so replace the previous holder metadata in place. This
+  # must not happen before flock succeeds, and it must not unlink or rename the
+  # file: other processes hold locks on this inode. Truncation keeps it stable.
+  : >"${LOCK_FILE}" || die "cannot write ${LOCK_FILE}"
   printf 'pid=%s operation=%s started=%s\n' "$$" "${operation}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&"${MW_LOCK_FD}"
   MW_LOCKED=1
   export MW_LOCKED MW_LOCK_FD

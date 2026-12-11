@@ -7,6 +7,13 @@ services:
   db:
     ports: !override
       - "127.0.0.1:${TEST_DB_PORT}:5432"
+    # Docker owns the volume, so the image's unprivileged postgres user can
+    # initialise it on Linux hosts; a host bind mount inherits the operator's
+    # ownership and permissions instead. `down -v` removes it with the project.
+    volumes: !override
+      - type: volume
+        source: postgres_data
+        target: /var/lib/postgresql
 
   backend:
     environment:
@@ -37,3 +44,6 @@ services:
     profiles: ["test-stack-disabled"]
   cloudflared:
     profiles: ["test-stack-disabled"]
+
+volumes:
+  postgres_data:
