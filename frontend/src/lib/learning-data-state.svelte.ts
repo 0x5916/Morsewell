@@ -322,7 +322,9 @@ function requestSyncForUnresolvedLedger(snapshot: LearningSnapshot) {
   if (!sync.initialized || !sync.online || sync.syncing) return;
   unresolvedSyncRequestedFor = snapshot.ownerKey;
   diagnostics.syncRequests++;
-  void syncLearningNow({ force: true, reason: 'coordinator' });
+  // Automatic repair/discovery request: non-forced so a previously attempted
+  // (and failed) repair stays bounded; the user-facing retry remains forced.
+  void syncLearningNow({ reason: 'coordinator' });
 }
 
 function reResolveStatus() {

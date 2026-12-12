@@ -209,28 +209,40 @@ describe('missing-record recovery', () => {
     expect(state.hasCursor).toBe(true);
     expect(state.recordCount).toBe(1);
     // The certified watermark survives the interrupted repair, so the loss is
-    // still detected; the repair marker bounds automatic attempts and the next
-    // round resumes from the retained cursor instead of restarting a full one.
+    // still detected; the repair marker bounds automatic attempts.
     expect(await repo.needsFullResync()).toBe(true);
-    const resumed: string[] = [];
+    const automatic: string[] = [];
     await synchronizeLearningEvidence({
       repository: repo,
       isCurrent: () => true,
       request: async (path) => {
-        resumed.push(path);
+        automatic.push(path);
         return path.endsWith('/batch')
           ? Response.json({ acknowledged_ids: [], rejected_records: [] })
-          : Response.json({
-              changes: [remoteRecord('r2', '2')],
-              next_cursor: 'c2',
-              has_more: false
-            });
+          : Response.json({ changes: [], next_cursor: 'x', has_more: false });
       }
     });
-    expect(resumed.filter((path) => path.includes('/changes'))[0]).toContain('cursor=');
+    // An automatic round after a failed repair does not re-download.
+    expect(automatic.filter((path) => path.includes('/changes'))).toEqual([]);
+
+    // A manual refresh may retry the full repair.
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      force: true,
+      request: async (path) =>
+        path.endsWith('/batch')
+          ? Response.json({ acknowledged_ids: [], rejected_records: [] })
+          : Response.json({
+              changes: [remoteRecord('r1', '1'), remoteRecord('r2', '2')],
+              next_cursor: 'c2',
+              has_more: false
+            })
+    });
     const completed = await repo.getHistoryState();
     expect(completed.initialSyncCompletedAt).not.toBeNull();
     expect(completed.recordCount).toBe(2);
+    expect(await repo.needsFullResync()).toBe(false);
   });
 
   it('stays incomplete and bounds repair attempts when the remote no longer has the lost records', async () => {

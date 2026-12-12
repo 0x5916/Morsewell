@@ -43,15 +43,21 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
   current(ports);
   // Deleted local records cannot be recovered from an incremental feed: the
   // retained cursor already passed them. Ask for a full re-download instead.
-  if (await repo.needsFullResync()) {
+  const needsRepair = await repo.needsFullResync();
+  let skipDownload = false;
+  if (needsRepair) {
     const state = await repo.getHistoryState();
     current(ports);
     // Automatic rounds attempt one repair per watermark; a manual refresh may
-    // retry it. Without this guard an unrecoverable loss would trigger a full
-    // download on every wake/sync while remaining incomplete.
+    // retry it. Once an automatic attempt has run, later automatic rounds must
+    // not start another cursor-less download (a failed/unrecoverable repair
+    // would otherwise re-download the whole ledger on every wake while the
+    // ledger stays incomplete).
     if (!state.repairAttempted || ports.force) {
       await repo.beginRepair(state.completedRecordCount ?? 0);
       current(ports);
+    } else {
+      skipDownload = true;
     }
   }
   const clientId = await repo.clientId();
@@ -113,6 +119,7 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
     current(ports);
     await repo.acknowledge(accepted);
   }
+  if (skipDownload) return;
   let reset = false;
   // Only a server-mandated reset makes a cursor-less feed authoritative for the
   // ledger's completeness watermark.
