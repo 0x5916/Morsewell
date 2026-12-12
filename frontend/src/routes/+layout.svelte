@@ -148,9 +148,18 @@
 
   onMount(() => {
     const unsubscribeEpoch = subscribeTrainingEpoch(refreshOwnerError);
-    const stopLearningData = initializeLearningData();
-    const stopTraining = initializeTrainingSync();
-    const stopLearning = initializeLearningSync();
+    let stopLearningData = () => {};
+    let stopTraining = () => {};
+    let stopLearning = () => {};
+    try {
+      stopLearningData = initializeLearningData();
+      stopTraining = initializeTrainingSync();
+      stopLearning = initializeLearningSync();
+    } catch {
+      // Blocked storage can throw from the runtimes' owner resolution; render
+      // the recovery surface instead of an uncaught error in the layout effect.
+      ownerError = true;
+    }
     return () => {
       unsubscribeEpoch();
       stopLearning();

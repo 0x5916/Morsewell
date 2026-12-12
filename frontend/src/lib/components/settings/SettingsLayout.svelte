@@ -188,8 +188,12 @@
     }
     frame = requestAnimationFrame(() => {
       // Reveal only for a new deep link; inserting async sections must not
-      // re-scroll or re-focus a user who has started reading/scrolling.
-      if (revealedFragment !== id) {
+      // re-scroll or re-focus a user who has started reading/scrolling. A
+      // deferred section (e.g. #account-data behind an API) must not be marked
+      // revealed before it exists, or its later insertion never scrolls to it.
+      const target = id ? document.getElementById(id) : null;
+      const ready = !id || (target !== null && content.contains(target));
+      if (ready && revealedFragment !== id) {
         revealedFragment = id;
         revealDesktop(id);
       }

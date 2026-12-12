@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { afterNavigate, goto } from '$app/navigation';
-  import { user, getAuthSession, isAuthResolved } from '#lib/auth.ts';
+  import { user, getAuthSession } from '#lib/auth.ts';
   import {
     FORUM_CATEGORIES,
     createForumThread,
@@ -101,40 +101,12 @@
 
   $effect(() => {
     // A change of account or category refreshes the list. Changing categories
-    // keeps the current posting permission and form fields in place. The first
-    // load waits for auth restoration so the page does not fetch twice.
+    // keeps the current posting permission and form fields in place.
     void $user;
-    if (!filterInitialized) return;
-    let attempts = 0;
-    const run = () => {
-      if (!isAuthResolved() && attempts++ < 8) {
-        queueMicrotask(run);
-        return;
-      }
-      void loadFirstPage(filter);
-    };
-    run();
+    if (filterInitialized) void loadFirstPage(filter);
   });
 
-  let inFlightKey: string | null = null;
-  let inFlight: Promise<void> | null = null;
-
   async function loadFirstPage(category: ForumCategoryValue | null): Promise<void> {
-    const key = `${category ?? ''}|${$user?.username ?? ''}`;
-    if (inFlight && inFlightKey === key) return inFlight;
-    inFlightKey = key;
-    inFlight = runFirstPage(category);
-    try {
-      await inFlight;
-    } finally {
-      if (inFlightKey === key) {
-        inFlightKey = null;
-        inFlight = null;
-      }
-    }
-  }
-
-  async function runFirstPage(category: ForumCategoryValue | null): Promise<void> {
     const token = ++loadToken;
     const current = scope.capture();
     loading = true;
