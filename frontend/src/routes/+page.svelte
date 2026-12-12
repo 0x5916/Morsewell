@@ -12,7 +12,10 @@
   import { page } from '$app/state';
   import { user } from '#lib/auth.ts';
   import { homeLessonLink } from '#lib/components/home/home-lesson-link.ts';
+  import { resolveHomeView } from '#lib/components/home/home-view.ts';
+  import { writeHomeHistoryHint } from '#lib/home-history-hint.ts';
   import HomeLanding from '#lib/components/home/HomeLanding.svelte';
+  import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
   import PracticeActivity from '#lib/components/progress/PracticeActivity.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { loadLearningPilotHistory } from '#lib/data/learning-pilot.ts';
@@ -20,32 +23,68 @@
   import { closeTrainingDb, openTrainingDb } from '#lib/data/training-db.ts';
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import { MorseTableIcon } from '#lib/navigation-icons.ts';
-  import { createLearningView } from '#lib/learning-view.svelte.ts';
+  import { learningData } from '#lib/learning-data-state.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
-  import {
-    getTrainingOwner,
-    subscribeTrainingSync,
-    trainingSyncState
-  } from '#lib/training-sync.svelte.ts';
+  import { subscribeTrainingSync, trainingSyncState } from '#lib/training-sync.svelte.ts';
+  import { getTrainingOwner, tryGetTrainingOwner } from '#lib/training-owner.ts';
 
-  const learning = createLearningView();
+  const snapshot = $derived(learningData.snapshot);
 
   // Keep the prerendered landing page until local history chooses a layout.
-  let dashboardVisible = $state(false);
+  // Authenticated learners get a neutral dashboard placeholder instead of the
+  // marketing landing; guests keep the landing until local activity proves a
+  // dashboard is the right shell. Internal navigation reuses the shared
+  // projection, so a known learner never repaints the landing.
+  let dashboardChosen = $state(false);
   let loading = $state(true);
   let loadError = $state(false);
   let dashboard = $state.raw<HomeDashboard | null>(null);
+  const homeView = $derived(
+    resolveHomeView({
+      authenticated: Boolean($user),
+      dashboardChosen,
+      dashboardLoaded: dashboard !== null,
+      hasLearningEvidence: Boolean(
+        snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length
+      )
+    })
+  );
+  const dashboardVisible = $derived(homeView === 'dashboard');
   let mounted = false;
   let loadVersion = 0;
   let loadedOwner: string | null = null;
+  let shellOwner: string | null = null;
   let activeDb: IDBDatabase | null = null;
   let recentReview = $state(false);
   const lessonLink = $derived(
-    homeLessonLink({ dashboard, snapshot: learning.snapshot, recentReview })
+    homeLessonLink({
+      dashboard,
+      snapshot,
+      recentReview,
+      historyFailed: learningData.phase === 'failed'
+    })
   );
 
   async function loadHome() {
-    const owner = getTrainingOwner();
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      // Never keep the previous owner's dashboard shell on an owner-resolution
+      // failure; the shared recovery surface owns the page instead.
+      dashboardChosen = false;
+      dashboard = null;
+      shellOwner = null;
+      loadError = true;
+      loading = false;
+      return;
+    }
+    const owner = resolved.owner;
+    if (shellOwner !== null && shellOwner !== owner) {
+      // Account change: never keep the previous learner's dashboard shell.
+      dashboardChosen = false;
+      dashboard = null;
+      loading = true;
+    }
+    shellOwner = owner;
     const version = ++loadVersion;
     // Keep this owner's last result visible while sync refreshes it.
     if (owner !== loadedOwner) {
@@ -81,13 +120,13 @@
       if (current()) {
         dashboard = result;
         loadedOwner = owner;
-        dashboardVisible =
-          Boolean($user || result.unfinishedSession || result.savedSession) || result.hasActivity;
+        if (Boolean($user || result.unfinishedSession || result.savedSession) || result.hasActivity)
+          dashboardChosen = true;
       }
     } catch {
       if (current()) {
         loadError = true;
-        dashboardVisible = true;
+        dashboardChosen = true;
       }
     } finally {
       if (db) closeTrainingDb(db);
@@ -96,8 +135,32 @@
     }
   }
 
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const resolved = learningData.snapshot !== null;
+    // The pre-paint hints are only for the hydration window. Once the shared
+    // projection resolves (or an account owns the shell), drop the attributes
+    // and timers so the resolver's placeholder classes are the only source of
+    // boot-placeholder visibility.
+    if (resolved || learningData.ownerKey !== 'unclaimed') {
+      delete document.documentElement.dataset.homeHint;
+      clearTimeout(window.__morsewellHomeHintTimer);
+      // Account projections never use the guest-history hint; leaving a stale
+      // device flag would show the dashboard placeholder to a guest who later
+      // has no history at all.
+      if (learningData.ownerKey !== 'unclaimed') writeHomeHistoryHint(false);
+    }
+    if (learningData.ownerKey !== 'unclaimed') return;
+    if (!learningData.snapshot) {
+      if (learningData.phase === 'failed') writeHomeHistoryHint(false);
+      return;
+    }
+    writeHomeHistoryHint(
+      Boolean(snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length)
+    );
+  });
+
   onMount(() => {
-    const stopLearning = learning.start();
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync(({ owner, version }) => {
@@ -108,7 +171,6 @@
     });
     return () => {
       unsubscribe();
-      stopLearning();
       mounted = false;
       loadVersion++;
       if (activeDb) closeTrainingDb(activeDb);
@@ -125,10 +187,31 @@
     {/if}
   </p>
 {/if}
-{#if !dashboardVisible && !learning.snapshot?.hasProspectiveEvidence}
-  <HomeLanding />
-{:else}
+<div
+  class="page-narrow page-stack home-boot"
+  class:home-boot--hidden={homeView !== 'placeholder'}
+  aria-hidden={homeView !== 'placeholder'}
+>
+  {#if homeView === 'placeholder'}
+    <p class="sr-only" role="status">{m.common_loading()}</p>
+  {/if}
+  <div class="home-boot-heading">
+    <span class="skeleton home-boot-title"></span>
+    <span class="skeleton home-boot-link"></span>
+  </div>
+  <div class="home-boot-links">
+    <span class="skeleton home-boot-card"></span>
+    <span class="skeleton home-boot-card"></span>
+  </div>
+  <span class="skeleton home-boot-reference"></span>
+  <div class="home-boot-progress">
+    <span class="skeleton home-boot-progress-title"></span>
+    <span class="skeleton home-boot-progress-body"></span>
+  </div>
+</div>
+{#if dashboardVisible}
   <div class="page-narrow page-stack home-dashboard">
+    <LearningRefreshNotice />
     <header class="home-heading">
       <h1 class="page-title">{m.home_dashboard_title()}</h1>
       <a class="link browse-lessons" href={href('/morse/learn')}>
@@ -197,6 +280,8 @@
       {/if}
     </section>
   </div>
+{:else if homeView === 'landing'}
+  <HomeLanding />
 {/if}
 
 <style>
@@ -308,6 +393,65 @@
   }
   .progress-skeleton {
     min-height: 8rem;
+  }
+  /* Neutral dashboard-shaped placeholder while an authenticated learner's
+     local data resolves; geometry approximates the real dashboard. */
+  .home-boot {
+    display: none;
+  }
+  .home-boot:not(.home-boot--hidden) {
+    display: block;
+  }
+  :global(html[data-auth-hint='present']) .home-boot,
+  :global(html[data-home-hint='history']) .home-boot {
+    display: block;
+  }
+  .home-boot-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 2.5rem;
+  }
+  .home-boot-title {
+    width: min(16rem, 50%);
+    height: 2rem;
+  }
+  .home-boot-link {
+    width: 7rem;
+    height: 1.25rem;
+  }
+  .home-boot-links {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .home-boot-card {
+    display: block;
+    min-height: 5.5rem;
+    border-radius: var(--radius-md);
+  }
+  .home-boot-reference {
+    display: block;
+    min-height: 3.25rem;
+    border-radius: var(--radius-md);
+  }
+  .home-boot-progress {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .home-boot-progress-title {
+    width: 10rem;
+    height: 1.75rem;
+  }
+  .home-boot-progress-body {
+    display: block;
+    min-height: 8rem;
+    border-radius: var(--radius-md);
+  }
+  @media (min-width: 600px) {
+    .home-boot-links {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    }
   }
   @media (min-width: 600px) {
     .training-links {

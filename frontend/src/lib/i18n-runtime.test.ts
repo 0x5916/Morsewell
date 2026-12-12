@@ -8,15 +8,17 @@ vi.mock('#lib/cookies.ts', () => ({ migrateLegacyPreferences: vi.fn() }));
 let i18n: typeof import('./i18n.svelte');
 let storage: Map<string, string>;
 let assign: ReturnType<typeof vi.fn>;
+let replace: ReturnType<typeof vi.fn>;
 function setUrl(path: string) {
   const url = new URL(path, 'https://morsewell.com');
-  vi.stubGlobal('window', { location: Object.assign(url, { assign }) });
+  vi.stubGlobal('window', { location: Object.assign(url, { assign, replace }) });
 }
 
 beforeEach(async () => {
   vi.resetModules();
   navigation.goto.mockReset().mockResolvedValue(undefined);
   assign = vi.fn();
+  replace = vi.fn();
   storage = new Map();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -49,7 +51,7 @@ describe('locale startup', () => {
     ['auto', 'en'],
     ['de', 'de']
   ])(
-    'canonicalizes bare URLs after hydration using %s without a document reload',
+    'canonicalizes bare URLs after hydration using %s with a document navigation',
     async (pref, locale) => {
       setUrl('/morse/learn?step=2#lesson');
       storage.set(LOCALE_PREFERENCE_STORAGE_KEY, pref);
@@ -57,11 +59,10 @@ describe('locale startup', () => {
       expect(i18n.lang.value).toBe('en');
       expect(navigation.goto).not.toHaveBeenCalled();
       await i18n.initializeBrowserLanguage();
-      expect(navigation.goto).toHaveBeenCalledExactlyOnceWith(
-        new URL(`https://morsewell.com/${locale}/morse/learn?step=2#lesson`),
-        { replace: true }
-      );
-      expect(i18n.lang.value).toBe(locale);
+      expect(replace).toHaveBeenCalledExactlyOnceWith(`/${locale}/morse/learn?step=2#lesson`);
+      // No in-page locale flip: the localized document boots with the right locale.
+      expect(i18n.lang.value).toBe('en');
+      expect(navigation.goto).not.toHaveBeenCalled();
       expect(assign).not.toHaveBeenCalled();
     }
   );
@@ -105,5 +106,22 @@ describe('locale startup', () => {
     expect(storage.get(LOCALE_PREFERENCE_STORAGE_KEY)).toBe('de');
     expect(i18n.lang.value).toBe('zh-Hant');
     expect(navigation.goto).not.toHaveBeenCalled();
+  });
+
+  it('flags a bare URL document as pending locale canonicalization', () => {
+    setUrl('/morse/learn/session?step=1');
+    i18n.initLang('en');
+    expect(i18n.hasPendingLocaleCanonicalization()).toBe(true);
+  });
+
+  it('does not flag a locale-prefixed document as pending canonicalization', () => {
+    setUrl('/de/morse/learn?step=2');
+    i18n.initLang('de');
+    expect(i18n.hasPendingLocaleCanonicalization()).toBe(false);
+  });
+
+  it('does not flag canonicalization without browser globals', () => {
+    vi.stubGlobal('window', undefined);
+    expect(i18n.hasPendingLocaleCanonicalization()).toBe(false);
   });
 });

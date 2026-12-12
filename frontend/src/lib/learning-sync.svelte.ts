@@ -1,4 +1,8 @@
-import { getTrainingOwner as owner, subscribeTrainingEpoch } from './training-owner';
+import {
+  getTrainingOwner as owner,
+  subscribeTrainingEpoch,
+  tryGetTrainingOwner
+} from './training-owner';
 import { requestTrainingData } from './account-data';
 import { stopEvidenceAudio } from './audio/evidence-engine';
 import { SvelteSet } from 'svelte/reactivity';
@@ -7,6 +11,12 @@ import { createLearningEvidenceRepository, openLearningEvidenceDb } from './data
 import { subscribeTrainingDataChanges } from './data/training-data-events';
 import { retainCaptureLease, recoverInterruptedEvidence } from './learning-evidence/recovery';
 import { EvidenceSyncError, synchronizeLearningEvidence } from './learning-evidence/sync';
+import { WAKE_TRIGGER_COALESCE_MS, isSyncFresh } from './sync-policy';
+import {
+  syncFreshness,
+  type HistorySyncState,
+  type SyncFreshness
+} from './learning-history-status';
 export interface LearningSyncSnapshot {
   owner: string;
   pending: number;
@@ -18,7 +28,13 @@ export interface LearningSyncSnapshot {
   synced: boolean;
   unavailable: boolean;
   error: string | null;
+  /** Persisted completion time of the last full sync round (freshness only). */
+  lastSyncedAt: string | null;
   version: number;
+  /** Bumped only when projected learning data may have changed. */
+  dataVersion: number;
+  /** True once the runtime has restored its owner for this document. */
+  initialized: boolean;
 }
 class State implements LearningSyncSnapshot {
   owner = $state('unclaimed');
@@ -29,7 +45,10 @@ class State implements LearningSyncSnapshot {
   synced = $state(false);
   unavailable = $state(false);
   error = $state<string | null>(null);
+  lastSyncedAt = $state<string | null>(null);
   version = $state(0);
+  dataVersion = $state(0);
+  initialized = $state(false);
 }
 export const learningSyncState = new State();
 const listeners = new SvelteSet<(state: LearningSyncSnapshot) => void>();
@@ -42,7 +61,10 @@ const snapshot = (): LearningSyncSnapshot => ({
   synced: learningSyncState.synced,
   unavailable: learningSyncState.unavailable,
   error: learningSyncState.error,
-  version: learningSyncState.version
+  lastSyncedAt: learningSyncState.lastSyncedAt,
+  version: learningSyncState.version,
+  dataVersion: learningSyncState.dataVersion,
+  initialized: learningSyncState.initialized
 });
 function publish(patch: Partial<LearningSyncSnapshot>) {
   Object.assign(learningSyncState, patch);
@@ -58,8 +80,28 @@ export function subscribeLearningSync(fn: (s: LearningSyncSnapshot) => void) {
 let mounted = false,
   running: Promise<void> | null = null,
   rerun = false,
+  rerunForce = false,
   abort = new AbortController();
 let retry: ReturnType<typeof setTimeout> | undefined;
+let lastWakeAt = 0;
+const diagnostics = {
+  rounds: 0,
+  networkRounds: 0,
+  skippedFresh: 0,
+  forcedRounds: 0,
+  coalescedTriggers: 0,
+  contentPublications: 0,
+  statusPublications: 0,
+  triggers: {} as Record<string, number>,
+  lastRoundMs: 0,
+  lastSkipReason: null as string | null
+};
+export function learningSyncDiagnostics() {
+  return { ...diagnostics, triggers: { ...diagnostics.triggers } };
+}
+function countTrigger(reason: string) {
+  diagnostics.triggers[reason] = (diagnostics.triggers[reason] ?? 0) + 1;
+}
 async function refresh(expected: string) {
   let db: IDBDatabase | null = null;
   try {
@@ -70,14 +112,32 @@ async function refresh(expected: string) {
     db?.close();
   }
 }
-export async function syncLearningNow(): Promise<void> {
+export interface LearningSyncOptions {
+  /** Manual refresh, retry, recovery and repair bypass the freshness window. */
+  force?: boolean;
+  /** Diagnostics label for the originating trigger. */
+  reason?: string;
+}
+
+export async function syncLearningNow(options: LearningSyncOptions = {}): Promise<void> {
   if (!mounted) return;
+  const reason = options.reason ?? 'other';
+  countTrigger(reason);
   if (running) {
     rerun = true;
+    // A manual/forced request must not be downgraded to a freshness-skipped
+    // rerun of the active automatic round.
+    rerunForce ||= options.force === true;
     return running;
   }
   clearTimeout(retry);
-  const expected = owner();
+  let expected: string;
+  try {
+    expected = owner();
+  } catch {
+    publish({ syncing: false, synced: false, error: 'LEARNING_OWNER_UNAVAILABLE' });
+    return;
+  }
   const session = getAuthSession();
   const signal = abort.signal;
   const active = () =>
@@ -86,17 +146,47 @@ export async function syncLearningNow(): Promise<void> {
     await refresh(expected).catch(() => {});
     return;
   }
-  publish({ syncing: true, error: null, unavailable: false });
+  const began = Date.now();
+  diagnostics.rounds++;
   running = (async () => {
     let db: IDBDatabase | null = null;
+    // Settle status and syncing flag in one publication per round.
+    let settle: Partial<LearningSyncSnapshot> | null = null;
     try {
       db = await openLearningEvidenceDb();
       if (!active()) return;
       const repository = createLearningEvidenceRepository(db, expected);
+      if (!options.force) {
+        // Automatic triggers skip the network only when there is no pending
+        // work, no detected record loss and the last success is fresh.
+        const status = await repository.getSyncStatus();
+        const needsRepair = await repository.needsFullResync();
+        if (
+          status.pending === 0 &&
+          !needsRepair &&
+          isSyncFresh(status.lastSyncedAt) &&
+          !learningSyncState.error &&
+          !learningSyncState.unavailable
+        ) {
+          diagnostics.skippedFresh++;
+          diagnostics.lastSkipReason = reason;
+          if (active())
+            publish({
+              ...status,
+              synced: true,
+              version: learningSyncState.version + 1
+            });
+          return;
+        }
+      } else diagnostics.forcedRounds++;
+      if (!active()) return;
+      diagnostics.networkRounds++;
+      publish({ syncing: true, error: null, unavailable: false });
       const synchronize = () =>
         synchronizeLearningEvidence({
           repository,
           isCurrent: active,
+          force: options.force,
           request: (path, init) => requestTrainingData(expected, path, { ...init, signal })
         });
       // One checkpoint writer per account across tabs; the protocol remains idempotent
@@ -107,30 +197,37 @@ export async function syncLearningNow(): Promise<void> {
         });
       else await synchronize();
       if (active()) {
-        const status = await createLearningEvidenceRepository(db, expected).getSyncStatus();
-        publish({
-          ...status,
-          synced: status.pending === 0,
-          version: learningSyncState.version + 1
-        });
+        // Completeness is committed atomically with the drained download page
+        // (see learning-evidence applyPage), so later upload failures or a
+        // browser termination cannot leave a false incomplete state.
+        const status = await repository.getSyncStatus();
+        // Re-check after the await: the owner/session may change while the
+        // status read is in flight.
+        if (active())
+          settle = {
+            ...status,
+            synced: status.pending === 0,
+            version: learningSyncState.version + 1
+          };
       }
     } catch (error) {
       if (active()) {
         const unavailable = error instanceof EvidenceSyncError && error.unavailable;
-        publish({
+        settle = {
           synced: false,
           unavailable,
           error: error instanceof Error ? error.message : 'LEARNING_SYNC_FAILED'
-        });
+        };
         if (!unavailable)
           retry = setTimeout(
-            () => void syncLearningNow(),
+            () => void syncLearningNow({ force: true, reason: 'retry' }),
             Math.max(15000, error instanceof EvidenceSyncError ? error.retryAfterMs : 0)
           );
       }
     } finally {
       db?.close();
-      if (active()) publish({ syncing: false });
+      diagnostics.lastRoundMs = Date.now() - began;
+      if (active()) publish({ syncing: false, ...(settle ?? {}) });
     }
   })();
   try {
@@ -138,8 +235,11 @@ export async function syncLearningNow(): Promise<void> {
   } finally {
     running = null;
     const again = rerun;
+    const force = rerunForce || options.force === true;
     rerun = false;
-    if (again && mounted && !learningSyncState.unavailable) void syncLearningNow();
+    rerunForce = false;
+    if (again && mounted && !learningSyncState.unavailable)
+      void syncLearningNow({ force, reason: 'rerun' });
   }
 }
 /** Explicit, captured-account import; signing in never calls this action. */
@@ -167,16 +267,25 @@ export async function getGuestEvidenceImportStatus() {
 export function initializeLearningSync(): () => void {
   if (typeof window === 'undefined' || mounted) return () => {};
   mounted = true;
+  // Publish runtime availability before the owner subscription so readiness
+  // resolution can distinguish "not restored yet" from a real recovery state.
+  learningSyncState.initialized = true;
   const releaseCapture = retainCaptureLease();
   let generation = -1;
   // Recovery can append interrupted evidence, so automatic startup syncs wait
   // until it settles. One sync after recovery then covers the recovered ledger.
   let startupRecoveryPending = true;
-  const requestSync = () => {
-    if (!startupRecoveryPending) void syncLearningNow();
+  const requestSync = (reason = 'startup') => {
+    if (!startupRecoveryPending) void syncLearningNow({ reason });
   };
   const authChanged = () => {
-    const expected = owner();
+    let expected: string;
+    try {
+      expected = owner();
+    } catch {
+      publish({ syncing: false, synced: false, error: 'LEARNING_OWNER_UNAVAILABLE' });
+      return;
+    }
     const currentGeneration = getAuthSession().generation;
     if (expected === learningSyncState.owner && generation === currentGeneration) return;
     generation = currentGeneration;
@@ -193,6 +302,7 @@ export function initializeLearningSync(): () => void {
       synced: false,
       error: null,
       unavailable: false,
+      lastSyncedAt: null,
       version: learningSyncState.version + 1
     });
     requestSync();
@@ -203,39 +313,66 @@ export function initializeLearningSync(): () => void {
     typeof BroadcastChannel === 'undefined'
       ? null
       : new BroadcastChannel('opencw:learning-evidence');
-  const changed = (expected: string, local = false) => {
+  const changed = (expected: string, local = false, content = true) => {
     if (expected !== owner()) return;
-    publish({ version: learningSyncState.version + 1, ...(local ? { synced: false } : {}) });
+    if (content) diagnostics.contentPublications++;
+    else diagnostics.statusPublications++;
+    publish({
+      version: learningSyncState.version + 1,
+      ...(content ? { dataVersion: learningSyncState.dataVersion + 1 } : {}),
+      ...(local ? { synced: false } : {})
+    });
     void refresh(expected).catch(() => {});
-    if (local && !learningSyncState.unavailable) {
+    if (local && content && !learningSyncState.unavailable) {
       if (running) rerun = true;
-      else requestSync();
+      else void syncLearningNow({ reason: 'local' });
     }
   };
-  const data = subscribeTrainingDataChanges(({ ownerKey, scope, local }) => {
+  const data = subscribeTrainingDataChanges(({ ownerKey, scope, local, content }) => {
     if (scope !== 'learning-evidence') return;
-    changed(ownerKey, local);
-    channel?.postMessage({ owner: ownerKey, local });
+    changed(ownerKey, local, content);
+    channel?.postMessage({ owner: ownerKey, local, content });
   });
   if (channel)
-    channel.onmessage = (event) => changed(String(event.data?.owner), event.data?.local === true);
-  const wake = () => {
-    if (document.visibilityState !== 'hidden') requestSync();
+    channel.onmessage = (event) =>
+      changed(String(event.data?.owner), event.data?.local === true, event.data?.content !== false);
+  const wake = (reason: string) => {
+    if (document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) {
+      diagnostics.coalescedTriggers++;
+      return;
+    }
+    lastWakeAt = now;
+    void syncLearningNow({ reason });
   };
   const offline = () => publish({ synced: false });
   window.addEventListener('offline', offline);
-  window.addEventListener('online', wake);
-  window.addEventListener('focus', wake);
-  document.addEventListener('visibilitychange', wake);
-  const recoveryOwner = owner();
-  void recoverInterruptedEvidence(recoveryOwner, () => mounted && owner() === recoveryOwner)
-    .catch(() => {})
-    .finally(() => {
-      startupRecoveryPending = false;
-      void syncLearningNow();
-    });
+  const online = () => wake('online');
+  const focus = () => wake('wake');
+  const visibility = () => wake('wake');
+  window.addEventListener('online', online);
+  window.addEventListener('focus', focus);
+  document.addEventListener('visibilitychange', visibility);
+  const resolvedRecovery = tryGetTrainingOwner();
+  if (!resolvedRecovery.ok) {
+    startupRecoveryPending = false;
+    publish({ syncing: false, synced: false, error: 'LEARNING_OWNER_UNAVAILABLE' });
+  } else {
+    const recoveryOwner = resolvedRecovery.owner;
+    void recoverInterruptedEvidence(recoveryOwner, () => {
+      const current = tryGetTrainingOwner();
+      return mounted && current.ok && current.owner === recoveryOwner;
+    })
+      .catch(() => {})
+      .finally(() => {
+        startupRecoveryPending = false;
+        void syncLearningNow({ reason: 'startup' });
+      });
+  }
   return () => {
     mounted = false;
+    learningSyncState.initialized = false;
     releaseCapture();
     abort.abort();
     clearTimeout(retry);
@@ -244,24 +381,45 @@ export function initializeLearningSync(): () => void {
     data();
     channel?.close();
     window.removeEventListener('offline', offline);
-    window.removeEventListener('online', wake);
-    window.removeEventListener('focus', wake);
-    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('online', online);
+    window.removeEventListener('focus', focus);
+    document.removeEventListener('visibilitychange', visibility);
   };
 }
 
-/** Coverage is evidence-ledger state, independent of legacy training synchronization. */
-export function learningEvidenceCoverage(
-  expectedOwner: string
-): 'complete' | 'local-only' | 'partial' {
-  if (!expectedOwner.startsWith('account:')) return 'local-only';
-  return (typeof navigator === 'undefined' || navigator.onLine) &&
-    learningSyncState.owner === expectedOwner &&
-    learningSyncState.synced &&
-    !learningSyncState.syncing &&
-    learningSyncState.pending === 0 &&
-    !learningSyncState.error &&
-    !learningSyncState.unavailable
-    ? 'complete'
-    : 'partial';
+/**
+ * Current synchronization facts. These are exposed separately from history
+ * completeness and must never be used to decide whether local evidence is
+ * incomplete (see learning-history-status.ts).
+ */
+export function currentLearningSyncState(): HistorySyncState {
+  return {
+    owner: learningSyncState.owner,
+    initialized: learningSyncState.initialized,
+    online: typeof navigator === 'undefined' || navigator.onLine,
+    syncing: learningSyncState.syncing,
+    synced: learningSyncState.synced,
+    pending: learningSyncState.pending,
+    error: learningSyncState.error,
+    unavailable: learningSyncState.unavailable
+  };
+}
+
+/** Freshness/activity classification for status display and diagnostics. */
+export function learningSyncFreshness(expectedOwner: string): {
+  freshness: SyncFreshness;
+  ownerMatched: boolean;
+  pending: number;
+  lastSyncedAt: string | null;
+  error: string | null;
+} {
+  const state = currentLearningSyncState();
+  const ownerMatched = state.owner === expectedOwner;
+  return {
+    freshness: ownerMatched ? syncFreshness(state) : 'unknown',
+    ownerMatched,
+    pending: state.pending,
+    lastSyncedAt: learningSyncState.lastSyncedAt,
+    error: state.error
+  };
 }

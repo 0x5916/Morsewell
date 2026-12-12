@@ -14,6 +14,7 @@
     assertAuthSessionCurrent,
     clearAuthSession,
     getAuthSession,
+    isAuthResolved,
     isAuthSessionCurrent,
     user,
     type AuthSession
@@ -29,6 +30,7 @@
     importUnclaimedTraining,
     getUnclaimedTrainingCount
   } from '#lib/training-sync.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import {
     deleteAccount,
     type AccountDeletionProof,
@@ -375,42 +377,76 @@
     }
   }
 
+  let loadedOwner: string | null = null;
+  let loadInFlightFor: string | null = null;
+  let loadInFlightFence: (() => boolean) | null = null;
+
+  function applyLocalSettings() {
+    applyCwState(readClientCwSettings());
+    applyPageState(
+      readClientPageSettings(readStoredLesson(LESSONS.length), LESSONS.length, langPreference.value)
+    );
+  }
+
   async function loadAll() {
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      sessionScope.begin();
+      loading = false;
+      loadError = m.settings_load_error();
+      loadInFlightFor = null;
+      return;
+    }
+    const requestedOwner = resolved.owner;
+    // A stored session is still restoring; wait for the auth effect instead of
+    // painting guest settings and then resetting the page. Do not register a
+    // coalescing token here or the auth-driven retry would be swallowed.
+    if (!$user && requestedOwner.startsWith('account:')) return;
+    // Coalesce overlapping loads (mount, auth restore and sync publications)
+    // BEFORE starting a new scope: a second load must not invalidate the first
+    // one's request and leave the page stuck in its loading state. The fence
+    // makes the coalescing token safe across auth-generation changes: when an
+    // in-flight load has been fenced off (its requests aborted), a new load for
+    // the same owner must still run instead of being swallowed by the stale
+    // token.
+    if (loadInFlightFor === requestedOwner && loadInFlightFence?.()) return;
+    loadInFlightFor = requestedOwner;
     const current = sessionScope.begin();
+    loadInFlightFence = current;
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
-    username = '';
-    callSign = '';
-    initialCallSign = '';
-    email = '';
-    initialEmail = '';
-    emailVerified = false;
-    passwordEnabled = null;
-    googleLinked = null;
-    callSignSaving = emailSaving = pageSaving = cwSaving = false;
-    callSignSaved = emailSaved = pageSaved = cwSaved = false;
-    callSignError = emailError = pageError = cwError = '';
-    verificationSendLoading = verificationCheckLoading = false;
-    resetEmailVerificationState();
-    loading = true;
+    const ownerChanged = requestedOwner !== loadedOwner;
     loadError = '';
+    if (ownerChanged) {
+      username = '';
+      callSign = '';
+      initialCallSign = '';
+      email = '';
+      initialEmail = '';
+      emailVerified = false;
+      passwordEnabled = null;
+      googleLinked = null;
+      callSignSaving = emailSaving = pageSaving = cwSaving = false;
+      callSignSaved = emailSaved = pageSaved = cwSaved = false;
+      callSignError = emailError = pageError = cwError = '';
+      verificationSendLoading = verificationCheckLoading = false;
+      resetEmailVerificationState();
+      loading = true;
+    }
 
     if (!$user) {
-      const localCw = readClientCwSettings();
-      const localPage = readClientPageSettings(
-        readStoredLesson(LESSONS.length),
-        LESSONS.length,
-        langPreference.value
-      );
-
-      applyCwState(localCw);
-      applyPageState(localPage);
-
+      // A stored session is still restoring; wait for the auth effect instead of
+      // painting guest settings and then resetting the page. Once auth has
+      // resolved (even to guest with a partial credential set), fall through to
+      // local settings instead of waiting forever.
+      if (requestedOwner.startsWith('account:') && !isAuthResolved()) return;
+      applyLocalSettings();
       loading = false;
+      loadedOwner = requestedOwner;
+      loadInFlightFor = null;
       return;
     }
 
-    const requestedOwner = getTrainingOwner();
     try {
       const [info, settings] = await Promise.all([getUserInfo(), restoreSettingsFromServer()]);
       if (!current()) return;
@@ -429,9 +465,18 @@
       else pageLesson = initialPageLesson = 1;
     } catch (e) {
       if (!current()) return;
+      // Keep local-only sections usable when the account API is unreachable.
+      applyLocalSettings();
       loadError = localizeApiError(e, () => m.settings_load_error());
     } finally {
-      if (current()) loading = false;
+      if (current()) {
+        loading = false;
+        loadedOwner = requestedOwner;
+      }
+      if (loadInFlightFence === current) {
+        loadInFlightFor = null;
+        loadInFlightFence = null;
+      }
     }
   }
 
@@ -765,7 +810,7 @@
       synced={trainingSyncState.synced}
       error={trainingSyncState.error ??
         (importError || unclaimedError ? m.history_sync_error() : null)}
-      onSync={() => void syncTrainingNow()}
+      onSync={() => void syncTrainingNow({ force: true, reason: 'manual' })}
       onImport={() => void importHistory()}
       {unclaimedCount}
       {importing}
@@ -786,7 +831,7 @@
       syncing={learningSyncState.syncing}
       synced={learningSyncState.synced}
       error={learningSyncState.error}
-      onSync={() => void syncLearningNow()}
+      onSync={() => void syncLearningNow({ force: true, reason: 'manual' })}
     />
     {#if learningSyncState.owner !== 'unclaimed'}
       {#if guestEvidence.blocked}<p class="body-text">{m.learning_import_other()}</p>
@@ -1019,7 +1064,7 @@
 {/snippet}
 
 <SettingsLayout
-  loaded={!loading && !loadError}
+  loaded={!loading}
   accountData={!loading && !loadError && !!$user && passwordEnabled !== null}
   {preferences}
   {sound}

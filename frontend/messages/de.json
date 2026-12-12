@@ -624,6 +624,10 @@
   "learning_next_recover": "Sitzung fertig speichern",
   "learning_coverage_local": "Lernnachweise auf diesem Gerät gespeichert",
   "learning_coverage_partial": "Der Lernverlauf auf diesem Gerät ist unvollständig. Neue Meilensteine bleiben vorläufig, solange die Synchronisierung aussteht.",
+  "learning_history_loading": "Dein Lernverlauf wird geladen…",
+  "learning_history_unavailable_title": "Verlauf noch nicht geladen",
+  "learning_history_unavailable": "Dein Kontoverlauf konnte nicht geladen werden. Deine gespeicherte Übung bleibt erhalten.",
+  "learning_history_retry": "Verlauf erneut laden",
   "learning_proficiency": "Fertigkeit",
   "learning_retention": "Langfristiges Behalten",
   "learning_awarded": "Belegt",
@@ -918,5 +922,13 @@
   "test_notice_primary": "Zu {domain}",
   "test_notice_continue": "Weiter testen",
   "test_notice_indicator": "Testseite",
-  "test_notice_indicator_label": "Du befindest dich auf der Morsewell-Testseite"
+  "test_notice_indicator_label": "Du befindest dich auf der Morsewell-Testseite",
+  "local_data_unavailable_title": "Lokale Daten konnten nicht geöffnet werden",
+  "local_data_unavailable_body": "Die gespeicherte Trainingsgeneration dieses Browsers ist ungültig. Dein Lernverlauf wurde nicht verändert.",
+  "local_data_retry": "Erneut versuchen",
+  "local_data_reset": "Lokale Trainingsdaten zurücksetzen",
+  "local_data_reset_confirm": "Zurücksetzen bestätigen",
+  "learning_refresh_failed": "Gespeicherte Lerndaten werden angezeigt. Eine Hintergrundaktualisierung ist fehlgeschlagen.",
+  "practice_owner_switched": "Die Übung wurde für das angemeldete Konto neu gestartet.",
+  "common_cancel": "Abbrechen"
 }

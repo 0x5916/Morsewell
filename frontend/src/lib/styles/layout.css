@@ -564,3 +564,57 @@
     max-inline-size: min(8ch, 16vw);
   }
 }
+
+/* Non-authoritative session hint (app.html). It only suppresses guest chrome
+   until auth resolves; it never grants access, identity, or account data. */
+.navbar-auth-placeholder {
+  display: none;
+  min-width: 7.5rem;
+  height: var(--nav-control-height);
+}
+html[data-auth-hint='present'] .navbar-auth-placeholder {
+  display: inline-flex;
+}
+html[data-auth-hint='present'] .navbar-guest {
+  display: none;
+}
+html[data-auth-hint='present'] .welcome,
+html[data-home-hint='history'] .welcome {
+  display: none;
+}
+/* Keep the dashboard shell instead of the landing shell while auth resolves. */
+html[data-auth-hint='present'] .page-content:has(.welcome),
+html[data-home-hint='history'] .page-content:has(.welcome) {
+  max-width: var(--max-width-container);
+  padding: var(--page-top) var(--space-4) var(--page-bottom);
+  min-height: 0;
+  flex: 1 1 0;
+}
+html[data-auth-hint='present'] .page-content--home:has(.welcome) + .site-footer--full,
+html[data-home-hint='history'] .page-content--home:has(.welcome) + .site-footer--full {
+  display: none;
+}
+@media (width < 960px) {
+  html[data-auth-hint='present'] .page-wrapper:has(> .page-content--home .welcome) > .navbar,
+  html[data-home-hint='history'] .page-wrapper:has(> .page-content--home .welcome) > .navbar {
+    display: none;
+  }
+  html[data-auth-hint='present'] .page-content--home:has(.welcome) ~ .bottom-nav,
+  html[data-home-hint='history'] .page-content--home:has(.welcome) ~ .bottom-nav {
+    display: flex;
+  }
+  html[data-auth-hint='present'] .page-content:has(.welcome),
+  html[data-home-hint='history'] .page-content:has(.welcome) {
+    padding-top: calc(env(safe-area-inset-top) + var(--page-top-phone));
+    padding-bottom: max(
+      calc(env(safe-area-inset-bottom) + var(--bottom-nav-clearance)),
+      calc(var(--bottom-nav-height, 0px) + var(--space-2))
+    );
+  }
+}
+
+/* Inline notice actions must keep a comfortable pointer/touch target. */
+.notice button.link {
+  min-height: 2.5rem;
+  padding-inline: var(--space-2);
+}

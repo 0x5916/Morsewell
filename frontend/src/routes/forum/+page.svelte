@@ -123,8 +123,8 @@
       totalCount = result.total;
     } catch (error) {
       if (!current() || token !== loadToken) return;
-      threads = [];
-      totalCount = null;
+      // Keep the previous filter's list usable instead of blanking the page.
+      if (threads.length === 0) totalCount = null;
       loadFailed = localizeApiError(error, () => m.api_error_forum_query_failed());
     } finally {
       if (current() && token === loadToken) loading = false;
@@ -352,7 +352,7 @@
     </section>
   {/if}
 
-  {#if loading}
+  {#if loading && threads.length === 0}
     <div class="skeleton-rows">
       {#each SKELETON_ROWS as row (row)}
         <div class="skeleton-row">

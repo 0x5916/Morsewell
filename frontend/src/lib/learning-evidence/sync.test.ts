@@ -27,6 +27,266 @@ async function fixture() {
   dbs.push(db);
   return { db, repo: createLearningEvidenceRepository(db, 'account:a') };
 }
+async function clearLocalRecords(db: IDBDatabase, owner = 'account:a', ids?: string[]) {
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('records', 'readwrite');
+    const store = tx.objectStore('records');
+    const apply = (keys: IDBValidKey[]) => {
+      for (const key of keys) store.delete(key);
+    };
+    if (ids) apply(ids.map((id) => [owner, id]));
+    else {
+      const request = store.index('owner').getAllKeys(owner);
+      request.onsuccess = () => apply(request.result);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+describe('missing-record recovery', () => {
+  const remoteRecord = (
+    id: string,
+    revision: string
+  ): { revision: string; kind: 'plan'; record: EvidenceRecord } => ({
+    revision,
+    kind: 'plan',
+    record: {
+      id,
+      kind: 'plan',
+      policy_version: 'learning-policy-1.0',
+      recorded_at: '2026-10-01T00:00:00.000Z',
+      session_id: `s-${id}`
+    }
+  });
+
+  it('full re-downloads when the completion watermark detects deleted local records', async () => {
+    const { db, repo } = await fixture();
+    const records = [remoteRecord('r1', '1'), remoteRecord('r2', '2'), remoteRecord('r3', '3')];
+    await repo.applyPage(records, 'c3', null, true);
+    expect((await repo.getHistoryState()).completedRecordCount).toBe(3);
+    await clearLocalRecords(db);
+    expect(await repo.needsFullResync()).toBe(true);
+
+    const paths: string[] = [];
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      request: async (path) => {
+        paths.push(path);
+        if (path.endsWith('/batch'))
+          return Response.json({ acknowledged_ids: [], rejected_records: [] });
+        return Response.json({ changes: records, next_cursor: 'c9', has_more: false });
+      }
+    });
+
+    expect(
+      paths.filter((path) => path.includes('/changes')).every((path) => !path.includes('cursor='))
+    ).toBe(true);
+    expect((await repo.all()).map((record) => record.id).sort()).toEqual(['r1', 'r2', 'r3']);
+    const state = await repo.getHistoryState();
+    expect(state.completedRecordCount).toBe(3);
+    expect(state.recordCount).toBe(3);
+    expect(await repo.needsFullResync()).toBe(false);
+    expect(state.initialSyncCompletedAt).not.toBeNull();
+  });
+
+  it('an incremental empty feed does not restore completeness after record loss', async () => {
+    const { db, repo } = await fixture();
+    await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
+    await clearLocalRecords(db);
+    // Simulate an incremental no-change page (cursor retained, not a full download).
+    await repo.applyPage([], 'c3', 'c2', true, false);
+    const state = await repo.getHistoryState();
+    expect(state.recordCount).toBe(0);
+    expect(state.completedRecordCount).toBe(2);
+    expect(await repo.needsFullResync()).toBe(true);
+  });
+
+  it('preserves unsynchronized local evidence during the full re-download', async () => {
+    const { db, repo } = await fixture();
+    await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
+    const localRecord: EvidenceRecord = {
+      id: 'local-pending',
+      kind: 'plan',
+      policy_version: 'learning-policy-1.0',
+      recorded_at: '2026-10-02T00:00:00.000Z',
+      session_id: 's-local'
+    };
+    await repo.append([localRecord]);
+    // Remove only the downloaded records; the pending local write stays intact.
+    await clearLocalRecords(db, 'account:a', ['r1', 'r2']);
+
+    const uploaded: string[] = [];
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      request: async (path, init) => {
+        if (path.endsWith('/batch')) {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { records?: { id: string }[] };
+          uploaded.push(...(body.records ?? []).map((entry) => entry.id));
+          return Response.json({
+            acknowledged_ids: (body.records ?? []).map((entry) => entry.id),
+            rejected_records: []
+          });
+        }
+        return Response.json({
+          changes: [remoteRecord('r1', '1'), remoteRecord('r2', '2')],
+          next_cursor: 'c9',
+          has_more: false
+        });
+      }
+    });
+    expect(uploaded).toContain('local-pending');
+    expect((await repo.all()).map((record) => record.id).sort()).toEqual([
+      'local-pending',
+      'r1',
+      'r2'
+    ]);
+    expect(await repo.pending()).toEqual([]);
+  });
+
+  it('recovers when a corrupt marker is combined with record loss', async () => {
+    const { db, repo } = await fixture();
+    await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
+    await clearLocalRecords(db, 'account:a', ['r1']);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('meta', 'readwrite');
+      tx.objectStore('meta').put({
+        owner: 'account:a',
+        key: 'sync:completed',
+        value: 'not-a-timestamp'
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    expect(await repo.needsFullResync()).toBe(true);
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      request: async (path) =>
+        path.endsWith('/batch')
+          ? Response.json({ acknowledged_ids: [], rejected_records: [] })
+          : Response.json({
+              changes: [remoteRecord('r1', '1'), remoteRecord('r2', '2')],
+              next_cursor: 'c9',
+              has_more: false
+            })
+    });
+    const state = await repo.getHistoryState();
+    expect(state.completedMarkerInvalid).toBe(false);
+    expect(state.recordCount).toBe(2);
+    expect(state.completedRecordCount).toBe(2);
+    expect(await repo.needsFullResync()).toBe(false);
+  });
+
+  it('leaves an interrupted full re-download incomplete and bounded', async () => {
+    const { db, repo } = await fixture();
+    await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
+    await clearLocalRecords(db);
+    const paths: string[] = [];
+    await expect(
+      synchronizeLearningEvidence({
+        repository: repo,
+        isCurrent: () => true,
+        request: async (path) => {
+          paths.push(path);
+          if (path.endsWith('/batch'))
+            return Response.json({ acknowledged_ids: [], rejected_records: [] });
+          if (!path.includes('cursor='))
+            return Response.json({
+              changes: [remoteRecord('r1', '1')],
+              next_cursor: 'c1',
+              has_more: true
+            });
+          throw new TypeError('network down');
+        }
+      })
+    ).rejects.toThrow();
+    expect(paths.filter((path) => path.includes('/changes'))).toHaveLength(2);
+    const state = await repo.getHistoryState();
+    expect(state.initialSyncCompletedAt).toBeNull();
+    expect(state.hasCursor).toBe(true);
+    expect(state.recordCount).toBe(1);
+    // The certified watermark survives the interrupted repair, so the loss is
+    // still detected; the repair marker bounds automatic attempts.
+    expect(await repo.needsFullResync()).toBe(true);
+    const automatic: string[] = [];
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      request: async (path) => {
+        automatic.push(path);
+        return path.endsWith('/batch')
+          ? Response.json({ acknowledged_ids: [], rejected_records: [] })
+          : Response.json({ changes: [], next_cursor: 'x', has_more: false });
+      }
+    });
+    // An automatic round after a failed repair does not re-download.
+    expect(automatic.filter((path) => path.includes('/changes'))).toEqual([]);
+
+    // A manual refresh may retry the full repair.
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      force: true,
+      request: async (path) =>
+        path.endsWith('/batch')
+          ? Response.json({ acknowledged_ids: [], rejected_records: [] })
+          : Response.json({
+              changes: [remoteRecord('r1', '1'), remoteRecord('r2', '2')],
+              next_cursor: 'c2',
+              has_more: false
+            })
+    });
+    const completed = await repo.getHistoryState();
+    expect(completed.initialSyncCompletedAt).not.toBeNull();
+    expect(completed.recordCount).toBe(2);
+    expect(await repo.needsFullResync()).toBe(false);
+  });
+
+  it('stays incomplete and bounds repair attempts when the remote no longer has the lost records', async () => {
+    const { db, repo } = await fixture();
+    await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
+    await clearLocalRecords(db);
+    const paths: string[] = [];
+    const request = async (path: string) => {
+      paths.push(path);
+      return path.endsWith('/batch')
+        ? Response.json({ acknowledged_ids: [], rejected_records: [] })
+        : Response.json({ changes: [], next_cursor: 'c1', has_more: false });
+    };
+    await synchronizeLearningEvidence({ repository: repo, isCurrent: () => true, request });
+    const afterFirst = await repo.getHistoryState();
+    // The certified watermark is preserved: silent data loss is never accepted.
+    expect(afterFirst.initialSyncCompletedAt).not.toBeNull();
+    expect(afterFirst.completedRecordCount).toBe(2);
+    expect(afterFirst.recordCount).toBe(0);
+    expect(afterFirst.repairAttempted).toBe(true);
+    expect(await repo.needsFullResync()).toBe(true);
+
+    paths.length = 0;
+    await synchronizeLearningEvidence({ repository: repo, isCurrent: () => true, request });
+    // The automatic round is incremental: no second full download loop.
+    expect(
+      paths.filter((path) => path.includes('/changes')).every((path) => path.includes('cursor='))
+    ).toBe(true);
+    expect((await repo.getHistoryState()).completedRecordCount).toBe(2);
+
+    // A manual refresh may retry the repair once more.
+    paths.length = 0;
+    await synchronizeLearningEvidence({
+      repository: repo,
+      isCurrent: () => true,
+      force: true,
+      request
+    });
+    expect(
+      paths.filter((path) => path.includes('/changes')).some((path) => !path.includes('cursor='))
+    ).toBe(true);
+  });
+});
+
 describe('prospective evidence repository and synchronization', () => {
   it('preserves owner isolation and immutable pending records', async () => {
     const { db, repo } = await fixture();
@@ -195,7 +455,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 2,
-      error: null
+      error: null,
+      lastSyncedAt: expect.any(String)
     });
     expect((await repo.all()).map((record) => record.id)).toEqual([
       'plan',
@@ -277,7 +538,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 16,
-      error: null
+      error: null,
+      lastSyncedAt: expect.any(String)
     });
     // Reloading the same ledger cannot revive the terminal dependency chain.
     const reloaded = createLearningEvidenceRepository(db, 'account:a');
@@ -305,7 +567,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 16,
-      error: null
+      error: null,
+      lastSyncedAt: expect.any(String)
     });
   });
 
@@ -341,7 +604,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 0,
-      error: null
+      error: null,
+      lastSyncedAt: expect.any(String)
     });
     expect((await repo.all()).map((record) => record.id)).toEqual(['plan', 'independent']);
   });
@@ -374,7 +638,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 1,
       rejected: 0,
       blocked: 0,
-      error: 'MISSING_EVIDENCE_DEPENDENCY'
+      error: 'MISSING_EVIDENCE_DEPENDENCY',
+      lastSyncedAt: expect.any(String)
     });
   });
 
@@ -397,7 +662,8 @@ describe('prospective evidence repository and synchronization', () => {
       pending: 0,
       rejected: 1,
       blocked: 1,
-      error: null
+      error: null,
+      lastSyncedAt: null
     });
   });
 

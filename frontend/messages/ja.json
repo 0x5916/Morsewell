@@ -624,6 +624,10 @@
   "learning_next_recover": "セッションの保存を完了",
   "learning_coverage_local": "学習記録はこの端末に保存されています",
   "learning_coverage_partial": "この端末の学習履歴は不完全です。同期待ちの間、新しい達成は暫定となります。",
+  "learning_history_loading": "学習履歴を読み込んでいます…",
+  "learning_history_unavailable_title": "履歴はまだ読み込まれていません",
+  "learning_history_unavailable": "アカウントの履歴を読み込めませんでした。保存された練習はそのまま残ります。",
+  "learning_history_retry": "履歴を再読み込み",
   "learning_proficiency": "習熟",
   "learning_retention": "保持",
   "learning_awarded": "記録済み",
@@ -918,5 +922,13 @@
   "test_notice_primary": "{domain} へ",
   "test_notice_continue": "テストを続ける",
   "test_notice_indicator": "テストサイト",
-  "test_notice_indicator_label": "Morsewell のテストサイトを表示しています"
+  "test_notice_indicator_label": "Morsewell のテストサイトを表示しています",
+  "local_data_unavailable_title": "ローカルデータを開けませんでした",
+  "local_data_unavailable_body": "このブラウザの保存されたトレーニング世代が無効です。学習履歴は変更されていません。",
+  "local_data_retry": "再試行",
+  "local_data_reset": "ローカルトレーニングデータをリセット",
+  "local_data_reset_confirm": "リセットを確認",
+  "learning_refresh_failed": "保存された学習データを表示しています。バックグラウンド更新に失敗しました。",
+  "practice_owner_switched": "サインイン中のアカウントで練習を再開しました。",
+  "common_cancel": "キャンセル"
 }

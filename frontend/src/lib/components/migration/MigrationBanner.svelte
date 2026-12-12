@@ -20,11 +20,11 @@
     syncLearningNow
   } from '#lib/learning-sync.svelte.ts';
   import {
-    getTrainingOwner,
     subscribeTrainingSync,
     syncTrainingNow,
     trainingSyncState
   } from '#lib/training-sync.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
 
   let { children }: { children: Snippet } = $props();
   let mounted = $state(false);
@@ -38,9 +38,10 @@
 
   const input = $derived.by<MigrationBannerInput>(() => {
     const current = context;
+    const resolved = tryGetTrainingOwner();
     return {
-      signedIn: current?.signedIn ?? getTrainingOwner().startsWith('account:'),
-      owner: current?.owner ?? getTrainingOwner(),
+      signedIn: current?.signedIn ?? (resolved.ok && resolved.owner.startsWith('account:')),
+      owner: current?.owner ?? (resolved.ok ? resolved.owner : ''),
       contextLoaded: current !== null,
       contextError: current?.error ?? false,
       hasHistory: current?.hasHistory ?? false,
@@ -158,10 +159,11 @@
       context = next;
     } catch {
       if (!alive || version !== refreshVersion) return;
-      const owner = getTrainingOwner();
+      const resolved = tryGetTrainingOwner();
+      const owner = resolved.ok ? resolved.owner : '';
       context = {
         owner,
-        signedIn: owner.startsWith('account:'),
+        signedIn: resolved.ok && owner.startsWith('account:'),
         hasHistory: false,
         hasCheckpoints: false,
         hasUnimportedDeviceData: false,
@@ -178,29 +180,54 @@
 
   function dismiss() {
     if (!bannerState) return;
+    const wasCritical = bannerState.critical;
+    const active = document.activeElement;
+    const focusInsideBanner =
+      active instanceof HTMLElement && Boolean(active.closest('.migration-banner'));
     dismissMigrationBanner(bannerState, storage);
     locallyDismissed = bannerState.signature;
     dismissalNonce++;
+    // The banner is removed from the DOM on dismissal; return keyboard focus
+    // to the page content instead of dropping it to <body>.
+    if (wasCritical || focusInsideBanner)
+      requestAnimationFrame(() => {
+        const main = document.querySelector('main#main-content');
+        if (main instanceof HTMLElement) main.focus();
+      });
   }
 
   async function retrySync() {
     if (retrying) return;
     retrying = true;
     try {
-      await Promise.allSettled([syncTrainingNow(), syncLearningNow()]);
+      await Promise.allSettled([
+        syncTrainingNow({ force: true, reason: 'manual' }),
+        syncLearningNow({ force: true, reason: 'manual' })
+      ]);
     } finally {
       retrying = false;
       void refresh();
     }
   }
 
+  function dismissCritical() {
+    dismiss();
+    document.getElementById('main-content')?.focus();
+  }
+
+  function onCriticalKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && visible && bannerState?.critical) dismissCritical();
+  }
+
   onMount(() => {
     mounted = true;
+    window.addEventListener('keydown', onCriticalKeydown);
     void refresh();
     const stopTraining = subscribeTrainingSync(scheduleRefresh);
     const stopLearning = subscribeLearningSync(scheduleRefresh);
     return () => {
       alive = false;
+      window.removeEventListener('keydown', onCriticalKeydown);
       clearTimeout(refreshTimer);
       stopTraining();
       stopLearning();
@@ -224,6 +251,7 @@
   {#if visible && bannerState && context}
     <aside
       class="migration-banner"
+      class:critical={bannerState.critical}
       class:compact
       class:warning={bannerState.tone === 'warning'}
       class:danger={bannerState.tone === 'danger'}
@@ -326,6 +354,19 @@
     color: var(--text-primary);
   }
 
+  /* Critical recovery messages are presented in a fixed, dismissible rail so
+     their late async resolution cannot shift the page content (CLS). */
+  .critical {
+    position: fixed;
+    inset-inline: 0;
+    top: calc(env(safe-area-inset-top) + var(--space-3));
+    z-index: 80;
+    width: min(calc(100vw - 2 * var(--space-4)), 46rem);
+    max-height: min(70dvh, 40rem);
+    overflow: auto;
+    margin-inline: auto;
+    box-shadow: var(--shadow-overlay);
+  }
   .compact {
     margin: var(--space-6) 0 0;
     padding: var(--space-3) 0 0;
