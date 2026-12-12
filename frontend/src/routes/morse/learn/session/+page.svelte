@@ -3,6 +3,7 @@
   import { mixedGapText } from '#lib/components/learning/recommendation-copy.ts';
   import {
     loadCheckpoint,
+    listCheckpoints,
     saveCheckpoint,
     removeCheckpoint,
     claimSession,
@@ -14,7 +15,7 @@
   import { page } from '$app/state';
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { localizedHref } from '#lib/i18n.svelte.ts';
+  import { hasPendingLocaleCanonicalization, localizedHref } from '#lib/i18n.svelte.ts';
   import { createEvidenceAudioEngine } from '#lib/audio/evidence-engine.ts';
   import {
     createLearningEvidenceRepository,
@@ -179,6 +180,12 @@
   }
 
   async function startSession(beginReview = false, continueSaved = true) {
+    // A bare (non-localized) URL is replaced with its locale-prefixed equivalent
+    // by a full document navigation after the router settles. Starting a session
+    // in this document would persist a training session and guided checkpoint
+    // that the replacement document then duplicates with a fresh session, so the
+    // localized document owns the actual start.
+    if (hasPendingLocaleCanonicalization()) return;
     entryHidden = document.hidden;
     const entryHref = page.url.pathname + page.url.search;
     let entryAudio = consumeCheckStart(entryHref);
@@ -255,9 +262,30 @@
       const guidedAccess = deriveGuidedLessonAccess(allAttempts, nowIso);
       guidedUnlockedStep = guidedAccess.unlockedStep;
       const sound = readClientCwSettings();
-      const loaded = continueSaved && resumeValue ? await loadCheckpoint(owner, resumeValue) : null;
+      let loaded = continueSaved && resumeValue ? await loadCheckpoint(owner, resumeValue) : null;
       if (continueSaved && resumeValue && loaded?.kind !== 'guided')
         throw Error('Saved session unavailable');
+      // A browser reload or history return of the same session URL keeps the
+      // learner in the session they were running. Without this, the new document
+      // starts a duplicate session and leaves the saved checkpoint orphaned.
+      if (
+        continueSaved &&
+        resumeValue === null &&
+        loaded === null &&
+        !reviewRequest &&
+        !checkTargets &&
+        isReloadNavigation()
+      ) {
+        const saved = (await listCheckpoints(owner)).find(
+          (entry) =>
+            entry.kind === 'guided' &&
+            !entry.review &&
+            !entry.mixed &&
+            entry.href === intent.checkpointHref &&
+            entry.record.step === step
+        );
+        if (saved) loaded = saved;
+      }
       const resume = loaded?.kind === 'guided' ? loaded : null;
       const resumeIsAssessment = Boolean(resume?.review || resume?.mixed);
       const guidedStep = resume?.record.step ?? step;
@@ -815,6 +843,14 @@
       answerDraft = '';
       if (mixedPlan && controller.phase === 'ready' && !document.hidden) controller.play();
     }
+  }
+
+  /** A full-document reload or history return, as opposed to an in-app link. */
+  function isReloadNavigation(): boolean {
+    if (typeof performance === 'undefined') return false;
+    const entry = performance.getEntriesByType('navigation')[0] as
+      PerformanceNavigationTiming | undefined;
+    return entry?.type === 'reload' || entry?.type === 'back_forward';
   }
 
   function handleContinue() {

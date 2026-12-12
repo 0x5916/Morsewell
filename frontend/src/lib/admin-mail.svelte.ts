@@ -47,7 +47,17 @@ export class AdminMailSession {
     let generation = -1;
     let alive = true;
     const unsubscribe = user.subscribe((account) => {
-      const session = getAuthSession();
+      let session;
+      try {
+        session = getAuthSession();
+      } catch {
+        // A browser that blocks storage reads must not crash the layout store
+        // subscription; no readable credentials means no admin session. The
+        // shared blocked-storage recovery surface owns the UI state.
+        this.clear();
+        generation = -1;
+        return;
+      }
       if (!account || generation !== session.generation) this.clear();
       if (!account) {
         generation = -1;

@@ -177,6 +177,10 @@ export async function synchronizeTraining(ports: TrainingSyncPorts): Promise<voi
     }
     assertCurrent(ports);
     const page = parseChangePage(raw);
+    // A continuation that does not advance the checkpoint can never drain (and
+    // would re-apply the same page forever); reject it like the learning feed.
+    if (page.hasMore && page.nextCursor === expectedCursor)
+      throw new TrainingSyncError('STALLED_TRAINING_CURSOR');
     await repo.applyDownloadPage({ ...page, expectedCursor });
     assertCurrent(ports);
     if (!page.hasMore) break;

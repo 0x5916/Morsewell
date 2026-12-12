@@ -107,4 +107,21 @@ describe('locale startup', () => {
     expect(i18n.lang.value).toBe('zh-Hant');
     expect(navigation.goto).not.toHaveBeenCalled();
   });
+
+  it('flags a bare URL document as pending locale canonicalization', () => {
+    setUrl('/morse/learn/session?step=1');
+    i18n.initLang('en');
+    expect(i18n.hasPendingLocaleCanonicalization()).toBe(true);
+  });
+
+  it('does not flag a locale-prefixed document as pending canonicalization', () => {
+    setUrl('/de/morse/learn?step=2');
+    i18n.initLang('de');
+    expect(i18n.hasPendingLocaleCanonicalization()).toBe(false);
+  });
+
+  it('does not flag canonicalization without browser globals', () => {
+    vi.stubGlobal('window', undefined);
+    expect(i18n.hasPendingLocaleCanonicalization()).toBe(false);
+  });
 });

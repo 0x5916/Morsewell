@@ -257,6 +257,49 @@ it('does not import the source ledger’s synchronization metadata', async () =>
   db.close();
 });
 
+it('does not let per-device content revisions abort the whole recovery', async () => {
+  const factory = new IDBFactory();
+  const destination = await openLearningEvidenceDb(factory);
+  await reqToPromise(
+    destination
+      .transaction('meta', 'readwrite')
+      .objectStore('meta')
+      .put({ owner: 'unclaimed', key: 'content:revision', value: 5 })
+  );
+  destination.close();
+  const snapshots: DeviceDatabaseSnapshot[] = [
+    {
+      name: LEARNING_EVIDENCE_DB_NAME,
+      version: 1,
+      stores: {
+        meta: [
+          { owner: 'unclaimed', key: 'content:revision', value: 2 },
+          { owner: 'unclaimed', key: 'checkpoint:copy', value: { draft: 'S' } }
+        ],
+        records: [],
+        outbox: []
+      }
+    }
+  ];
+  // The differing source counter is projection bookkeeping, not a record
+  // conflict: recovery merges the payload and keeps the destination counter.
+  await expect(
+    restoreDeviceHistory({ snapshots, preferences: [] }, preferences(), factory)
+  ).resolves.toBe(1);
+  const evidence = await openLearningEvidenceDb(factory);
+  expect(
+    await reqToPromise(
+      evidence.transaction('meta').objectStore('meta').get(['unclaimed', 'content:revision'])
+    )
+  ).toMatchObject({ value: 5 });
+  expect(
+    await reqToPromise(
+      evidence.transaction('meta').objectStore('meta').get(['unclaimed', 'checkpoint:copy'])
+    )
+  ).toMatchObject({ value: { draft: 'S' } });
+  evidence.close();
+});
+
 it('accepts the same synchronized evidence with another local capture order', async () => {
   const factory = new IDBFactory();
   const db = await openLearningEvidenceDb(factory);

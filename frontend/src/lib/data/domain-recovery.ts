@@ -166,7 +166,12 @@ async function mergeDatabase(db: IDBDatabase, prepared: PreparedStore[], commit:
               (['cursor', 'client'].includes(String(source.key)) ||
                 // Completion/adoption metadata describes the source ledger, not
                 // the ledger being rebuilt by this import.
-                String(source.key).startsWith('sync:')))
+                String(source.key).startsWith('sync:') ||
+                // Content revisions are per-device projection fingerprints; the
+                // destination owns and recomputes its own counter. Copying a
+                // different counter must not fail the whole recovery as a
+                // record conflict.
+                String(source.key).startsWith('content:')))
           )
             continue;
           const row: LocalRow =

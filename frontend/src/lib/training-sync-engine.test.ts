@@ -377,6 +377,24 @@ describe('V1 training synchronization', () => {
     expect(await createAttemptRepository(current.db, owner).countAttempts()).toBe(0);
   });
 
+  it('rejects a non-advancing continuation instead of following it forever', async () => {
+    const requests: string[] = [];
+    const current = await device(async (path) => {
+      requests.push(path);
+      return json({
+        changes: [{ revision: '1', kind: 'attempt', record: attemptToWire(baseAttempt) }],
+        next_cursor: 'stalled',
+        has_more: true
+      });
+    });
+    await expect(synchronizeTraining(current.ports)).rejects.toMatchObject({
+      code: 'STALLED_TRAINING_CURSOR'
+    });
+    // One page applied, one repeated page rejected: never an unbounded feed.
+    expect(requests).toHaveLength(2);
+    expect(await current.repository.getCursor()).toBe('stalled');
+  });
+
   it('does not commit a download whose owner changes while its response body is pending', async () => {
     let active = true;
     const current = await device(

@@ -90,6 +90,23 @@ function hasLocalePrefix(pathname: string): boolean {
   return locales.some((locale) => pathname === `/${locale}` || pathname.startsWith(`/${locale}/`));
 }
 
+/**
+ * True while this document was loaded from a bare (non-localized) URL, which
+ * `initializeBrowserLanguage` replaces with a locale-prefixed document before
+ * the router settles. Callers that persist long-lived state on mount must wait
+ * for the canonicalized document: side effects from this document would be
+ * duplicated by the replacement document.
+ */
+export function hasPendingLocaleCanonicalization(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (hasLocalePrefix(window.location.pathname)) return false;
+  const preference = langPreference.value;
+  const target =
+    preference === 'auto' ? detectLocaleFromAcceptedLanguages(browserLanguages()) : preference;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  return localizeAppHref(current, target) !== current;
+}
+
 export function initLang(initialLocale: string, initialPreference: string = 'auto') {
   migrateLegacyPreferences();
   // The URL owns the displayed language. Keep the prerendered text through
