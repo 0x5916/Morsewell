@@ -64,14 +64,30 @@ function parseUpdatedAt(value: string | null | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+function storageGet(key: string): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key: string, value: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Device-local preferences stay in memory for this document.
+  }
+}
+
 function readLocalUpdatedAt(storageKey: string): number {
-  if (typeof localStorage === 'undefined') return 0;
-  return parseUpdatedAt(localStorage.getItem(storageKey));
+  return parseUpdatedAt(storageGet(storageKey));
 }
 
 function writeLocalUpdatedAt(storageKey: string, isoTimestamp: string): void {
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(storageKey, isoTimestamp);
+  storageSet(storageKey, isoTimestamp);
 }
 
 export function touchLocalPageSettingsUpdatedAt(isoTimestamp: string = nowIso()): void {
@@ -104,8 +120,7 @@ function touchLocalCwSettingsUpdatedAt(isoTimestamp: string = nowIso()): void {
 
 /** Read the locally stored lesson number, clamped to the available lessons. */
 export function readStoredLesson(maxLesson: number): number {
-  if (typeof localStorage === 'undefined') return 1;
-  const storedLessonString = localStorage.getItem(pageStorageKey(CW_STORAGE_KEYS.lesson));
+  const storedLessonString = storageGet(pageStorageKey(CW_STORAGE_KEYS.lesson));
   const parsedLesson = Number.parseInt(storedLessonString ?? '1', 10);
   return normalizeLesson(parsedLesson, maxLesson);
 }
@@ -124,7 +139,7 @@ export function readClientCwSettings(): CWSettings {
     return { ...DEFAULT_CW_SETTINGS };
   }
 
-  const raw = localStorage.getItem(accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY));
+  const raw = storageGet(accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY));
   if (!raw) {
     return { ...DEFAULT_CW_SETTINGS };
   }
@@ -140,12 +155,7 @@ export function readClientCwSettings(): CWSettings {
 export function saveClientCwSettings(settings: CWSettings): CWSettings {
   const normalized = normalizeClientCwSettings(settings);
 
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(
-      accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY),
-      JSON.stringify(normalized)
-    );
-  }
+  storageSet(accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY), JSON.stringify(normalized));
 
   touchLocalCwSettingsUpdatedAt();
   // Sound settings are the learning-policy profile input: a change can alter
@@ -167,10 +177,7 @@ export function readClientPageSettings(
   maxLesson: number,
   fallbackLanguagePreference: LocalePreference
 ): PageSettings {
-  const localLang =
-    typeof localStorage === 'undefined'
-      ? null
-      : localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY);
+  const localLang = storageGet(LOCALE_PREFERENCE_STORAGE_KEY);
   const language = normalizeLocalePreference(localLang ?? fallbackLanguagePreference);
 
   return {
@@ -189,12 +196,8 @@ export function applyClientPageSettings(
   const language = normalizeLocalePreference(page.language);
   const applyLanguage = options.applyLanguage ?? true;
 
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(pageStorageKey(CW_STORAGE_KEYS.lesson), String(lesson));
-    if (applyLanguage) {
-      localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, language);
-    }
-  }
+  storageSet(pageStorageKey(CW_STORAGE_KEYS.lesson), String(lesson));
+  if (applyLanguage) storageSet(LOCALE_PREFERENCE_STORAGE_KEY, language);
 
   if (applyLanguage && (language === 'auto' || isLocale(language))) {
     onLocale(language, { navigate: options.navigate });

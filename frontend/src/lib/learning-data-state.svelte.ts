@@ -686,9 +686,11 @@ export async function learningSnapshotForOwner(ownerKey: string): Promise<Learni
   await ensureLearningData();
   if (learningData.ownerKey !== ownerKey) return null;
   // Never authorize a session from a projection whose persisted inputs changed
-  // without an event (for example external storage deletion).
-  await verifyInputs('authoritative-use');
-  if (learningData.ownerKey !== ownerKey) return null;
+  // without an event (for example external storage deletion). The projection is
+  // refreshed in the background; callers render recovery and revalidate when
+  // readiness resolves rather than acting on the stale snapshot.
+  const changed = await verifyInputs('authoritative-use');
+  if (changed || learningData.ownerKey !== ownerKey) return null;
   return learningData.snapshot?.ownerKey === ownerKey ? learningData.snapshot : null;
 }
 

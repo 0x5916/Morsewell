@@ -473,6 +473,31 @@ describe('account scope and invalidation', () => {
     expect(state.learningDataDiagnostics().projections).toBe(before);
   });
 
+  it('never returns a stale authoritative snapshot after out-of-band record loss', async () => {
+    await seedSyncedLedger();
+    await mount();
+    await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('ready'));
+    const first = await state.learningSnapshotForOwner(OWNER_A);
+    expect(first?.historyCompleteness).toBe('complete');
+    // External tampering: delete the certified records without any app event.
+    const { openLearningEvidenceDb } = await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('records', 'readwrite');
+        tx.objectStore('records').clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+    // The verification detects the change and refuses to authorize from the
+    // stale projection; the refreshed projection follows in the background.
+    expect(await state.learningSnapshotForOwner(OWNER_A)).toBeNull();
+    await vi.waitFor(() => expect(state.learningData.historyStatus).toBe('incomplete'));
+  });
+
   it('detects externally cleared training attempts even when the revision is unchanged', async () => {
     const { openTrainingDb } = await import('./data/training-db');
     const { createAttemptRepository } = await import('./data/attempt-repository');

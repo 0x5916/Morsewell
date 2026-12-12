@@ -92,6 +92,18 @@ export function isAuthStorageBlocked(): boolean {
 /** Rehydrate user from stored tokens on app start */
 export function initAuth() {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    initAuthUnsafe();
+  } catch {
+    // A browser that blocks storage reads entirely must still render the public
+    // shell; auth resolves as unavailable instead of crashing the layout.
+    storageBlocked = true;
+    user.set(null);
+    authResolved = true;
+  }
+}
+
+function initAuthUnsafe() {
   if (storageBlocked) {
     try {
       // After failed cleanup, recover only from empty storage or a successful local login.
