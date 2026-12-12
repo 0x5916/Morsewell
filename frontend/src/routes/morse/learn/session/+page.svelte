@@ -125,6 +125,10 @@
   let reviewStarted = $state(false);
   let reviewUnavailable = $state(false);
   let historyBlocked = $state<'initializing' | 'unavailable' | 'incomplete' | null>(null);
+  // Revision at which a blocked entry last attempted validation. The recovery
+  // effect only retries after the shared projection actually advances, so a
+  // persistently failing refresh cannot livelock startSession.
+  let lastBlockedRevision = -1;
   let reviewRound = $state(0);
   const reviewValue = $derived(intent.review);
   const previousPrompt = $derived(controller?.state.prompts[controller.currentPromptIndex - 1]);
@@ -176,7 +180,14 @@
 
   async function startSession(beginReview = false, continueSaved = true) {
     entryHidden = document.hidden;
-    let entryAudio = consumeCheckStart(page.url.pathname + page.url.search);
+    const entryHref = page.url.pathname + page.url.search;
+    let entryAudio = consumeCheckStart(entryHref);
+    const releaseEntryAudio = () => {
+      if (!entryAudio) return;
+      // Re-arm the gesture-activated engine so a bounded retry keeps audio.
+      armCheckStart(entryHref, entryAudio);
+      entryAudio = undefined;
+    };
     const {
       reviewTargets: requestedReviewTargets,
       reviewRequest,
@@ -194,7 +205,9 @@
     answerDraft = '';
     const resolvedOwner = tryGetTrainingOwner();
     if (!resolvedOwner.ok) {
+      releaseEntryAudio();
       historyBlocked = 'unavailable';
+      lastBlockedRevision = learningData.revision;
       initializing = false;
       return;
     }
@@ -335,7 +348,9 @@
           return;
         }
         if (!snapshot) {
+          releaseEntryAudio();
           historyBlocked = 'unavailable';
+          lastBlockedRevision = learningData.revision;
           database.close();
           return;
         }
@@ -343,12 +358,14 @@
         // projection. The type guard is the API-level guarantee: everything
         // below only runs on an authoritative snapshot.
         if (!isAuthoritativeLearningSnapshot(snapshot)) {
+          releaseEntryAudio();
           historyBlocked =
             snapshot.historyStatus === 'initializing'
               ? 'initializing'
               : snapshot.historyStatus === 'unavailable'
                 ? 'unavailable'
                 : 'incomplete';
+          lastBlockedRevision = learningData.revision;
           database.close();
           return;
         }
@@ -583,7 +600,10 @@
   $effect(() => {
     if (!historyBlocked) return;
     const status = learningData.historyStatus;
-    if (isHistoryReady(status)) {
+    const revision = learningData.revision;
+    // Only retry after the projection advanced; otherwise keep the recovery
+    // panel (with its explicit retry action) instead of looping startSession.
+    if (isHistoryReady(status) && revision !== lastBlockedRevision) {
       historyBlocked = null;
       void startSession();
     } else if (status === 'unavailable' || status === 'incomplete') {

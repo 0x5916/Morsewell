@@ -180,9 +180,17 @@
 
   function dismiss() {
     if (!bannerState) return;
+    const wasCritical = bannerState.critical;
     dismissMigrationBanner(bannerState, storage);
     locallyDismissed = bannerState.signature;
     dismissalNonce++;
+    // The fixed critical rail is removed from the DOM on dismissal; return
+    // keyboard focus to the page content instead of dropping it to <body>.
+    if (wasCritical)
+      requestAnimationFrame(() => {
+        const main = document.querySelector('main#main-content');
+        if (main instanceof HTMLElement) main.focus();
+      });
   }
 
   async function retrySync() {

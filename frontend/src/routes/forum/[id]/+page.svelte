@@ -152,13 +152,15 @@
     notFound = false;
     repliesError = '';
     deleteError = '';
-    if (!sameThread) thread = null;
-    replyView = { rows: [], limited: false };
-    replyPage = 0;
-    replyCursors = [null];
-    nextReplyCursor = null;
-    totalReplyRows = 0;
-    totalLiveReplies = 0;
+    if (!sameThread) {
+      thread = null;
+      replyView = { rows: [], limited: false };
+      replyPage = 0;
+      replyCursors = [null];
+      nextReplyCursor = null;
+      totalReplyRows = 0;
+      totalLiveReplies = 0;
+    }
     ++repliesToken;
     repliesLoading = false;
     replyTarget = null;

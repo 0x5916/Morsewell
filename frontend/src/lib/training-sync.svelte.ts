@@ -40,8 +40,13 @@ const listeners = new SvelteSet<(state: TrainingSyncSnapshot) => void>();
 let mounts = 0;
 let disposeRuntime: (() => void) | null = null;
 let controller = new AbortController();
-let inFlight: { owner: string; generation: number; promise: Promise<void>; rerun: boolean } | null =
-  null;
+let inFlight: {
+  owner: string;
+  generation: number;
+  promise: Promise<void>;
+  rerun: boolean;
+  rerunForce: boolean;
+} | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let failures = 0;
 let mounted = false;
@@ -154,12 +159,19 @@ export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promis
   const owner = resolvedOwner;
   if (inFlight?.generation === session.generation && inFlight.owner === owner) {
     inFlight.rerun = true;
+    inFlight.rerunForce ||= options.force === true;
     return inFlight.promise;
   }
   const signal = controller.signal;
   const current = () =>
     mounted && !signal.aborted && isAuthSessionCurrent(session) && currentOwner() === owner;
-  const entry = { owner, generation: session.generation, promise: Promise.resolve(), rerun: false };
+  const entry = {
+    owner,
+    generation: session.generation,
+    promise: Promise.resolve(),
+    rerun: false,
+    rerunForce: false
+  };
   diagnostics.rounds++;
   const began = Date.now();
   entry.promise = Promise.resolve().then(async () => {
@@ -253,7 +265,7 @@ export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promis
       syncing: false
     });
     if (entry.rerun && syncSucceeded && !inFlight && current())
-      void syncTrainingNow({ force: options.force, reason: 'rerun' });
+      void syncTrainingNow({ force: options.force || entry.rerunForce, reason: 'rerun' });
   });
   inFlight = entry;
   clearTimeout(timer);

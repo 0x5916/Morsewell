@@ -388,21 +388,27 @@
   }
 
   async function loadAll() {
-    const current = sessionScope.begin();
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
     const resolved = tryGetTrainingOwner();
     if (!resolved.ok) {
+      sessionScope.begin();
       loading = false;
       loadError = m.settings_load_error();
       loadInFlightFor = null;
       return;
     }
     const requestedOwner = resolved.owner;
-    // Coalesce overlapping loads (mount, auth restore and sync publications):
-    // a second load must not hide the sections the first one is about to fill.
+    // A stored session is still restoring; wait for the auth effect instead of
+    // painting guest settings and then resetting the page. Do not register a
+    // coalescing token here or the auth-driven retry would be swallowed.
+    if (!$user && requestedOwner.startsWith('account:')) return;
+    // Coalesce overlapping loads (mount, auth restore and sync publications)
+    // BEFORE starting a new scope: a second load must not invalidate the first
+    // one's request and leave the page stuck in its loading state.
     if (loadInFlightFor === requestedOwner) return;
     loadInFlightFor = requestedOwner;
+    const current = sessionScope.begin();
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
     const ownerChanged = requestedOwner !== loadedOwner;
     loadError = '';
     if (ownerChanged) {

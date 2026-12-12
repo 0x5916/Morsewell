@@ -50,8 +50,7 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
     // retry it. Without this guard an unrecoverable loss would trigger a full
     // download on every wake/sync while remaining incomplete.
     if (!state.repairAttempted || ports.force) {
-      await repo.resetCursor(await repo.getCursor());
-      await repo.markRepairAttempted(state.completedRecordCount ?? 0);
+      await repo.beginRepair(state.completedRecordCount ?? 0);
       current(ports);
     }
   }

@@ -593,7 +593,9 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           // Presence of the repair marker means a full re-download was already
           // attempted for the certified watermark; it is cleared on recovery,
           // server reset or a new completion.
-          repairAttempted: typeof repair?.value === 'number',
+          // Any persisted repair marker bounds automatic retries, including a
+          // corrupt value; a manual refresh can still force one more attempt.
+          repairAttempted: repair !== undefined,
           completedMarkerInvalid: completed !== undefined && at === null,
           firstRead
         };
@@ -629,6 +631,23 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
       await transaction(db, 'readwrite', async (s) => {
         await reqToPromise(s.meta.put({ owner, key: 'sync:repair', value: watermark }));
       });
+    },
+    /**
+     * Atomically invalidate completion/cursor metadata and record the repair
+     * attempt. A crash between these writes must not drop the certified
+     * watermark and let a later drained page re-mark a lossy ledger complete.
+     */
+    async beginRepair(watermark: number): Promise<void> {
+      await transaction(db, 'readwrite', async (s) => {
+        await reqToPromise(s.meta.delete([owner, 'cursor']));
+        await reqToPromise(s.meta.delete([owner, 'sync:completed']));
+        await reqToPromise(s.meta.delete([owner, 'sync:last']));
+        // Keep the certified record watermark: it is what prevents a drained
+        // repair page from re-marking an unrecovered loss as complete.
+        await reqToPromise(s.meta.put({ owner, key: 'sync:repair', value: watermark }));
+        await bumpContentRevision(s);
+      });
+      notify(false, true);
     },
     /** Record that this owner's evidence changes feed has been fully applied. */
     async markSyncCompleted(at = new Date().toISOString()): Promise<void> {

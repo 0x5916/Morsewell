@@ -208,9 +208,10 @@ describe('missing-record recovery', () => {
     expect(state.initialSyncCompletedAt).toBeNull();
     expect(state.hasCursor).toBe(true);
     expect(state.recordCount).toBe(1);
-    // The reset already invalidated the old watermark; the next round resumes
-    // from the retained cursor instead of restarting another full download.
-    expect(await repo.needsFullResync()).toBe(false);
+    // The certified watermark survives the interrupted repair, so the loss is
+    // still detected; the repair marker bounds automatic attempts and the next
+    // round resumes from the retained cursor instead of restarting a full one.
+    expect(await repo.needsFullResync()).toBe(true);
     const resumed: string[] = [];
     await synchronizeLearningEvidence({
       repository: repo,

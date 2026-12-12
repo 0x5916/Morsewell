@@ -145,8 +145,16 @@
     if (resolved || learningData.ownerKey !== 'unclaimed') {
       delete document.documentElement.dataset.homeHint;
       clearTimeout(window.__morsewellHomeHintTimer);
+      // Account projections never use the guest-history hint; leaving a stale
+      // device flag would show the dashboard placeholder to a guest who later
+      // has no history at all.
+      if (learningData.ownerKey !== 'unclaimed') writeHomeHistoryHint(false);
     }
-    if (learningData.ownerKey !== 'unclaimed' || !learningData.snapshot) return;
+    if (learningData.ownerKey !== 'unclaimed') return;
+    if (!learningData.snapshot) {
+      if (learningData.phase === 'failed') writeHomeHistoryHint(false);
+      return;
+    }
     writeHomeHistoryHint(
       Boolean(snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length)
     );

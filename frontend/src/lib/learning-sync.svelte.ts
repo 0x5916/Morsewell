@@ -80,6 +80,7 @@ export function subscribeLearningSync(fn: (s: LearningSyncSnapshot) => void) {
 let mounted = false,
   running: Promise<void> | null = null,
   rerun = false,
+  rerunForce = false,
   abort = new AbortController();
 let retry: ReturnType<typeof setTimeout> | undefined;
 let lastWakeAt = 0;
@@ -124,6 +125,9 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
   countTrigger(reason);
   if (running) {
     rerun = true;
+    // A manual/forced request must not be downgraded to a freshness-skipped
+    // rerun of the active automatic round.
+    rerunForce ||= options.force === true;
     return running;
   }
   clearTimeout(retry);
@@ -231,9 +235,11 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
   } finally {
     running = null;
     const again = rerun;
+    const force = rerunForce || options.force === true;
     rerun = false;
+    rerunForce = false;
     if (again && mounted && !learningSyncState.unavailable)
-      void syncLearningNow({ force: options.force, reason: 'rerun' });
+      void syncLearningNow({ force, reason: 'rerun' });
   }
 }
 /** Explicit, captured-account import; signing in never calls this action. */
