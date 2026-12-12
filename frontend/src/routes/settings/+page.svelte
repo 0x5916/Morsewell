@@ -379,6 +379,7 @@
 
   let loadedOwner: string | null = null;
   let loadInFlightFor: string | null = null;
+  let loadInFlightFence: (() => boolean) | null = null;
 
   function applyLocalSettings() {
     applyCwState(readClientCwSettings());
@@ -403,10 +404,15 @@
     if (!$user && requestedOwner.startsWith('account:')) return;
     // Coalesce overlapping loads (mount, auth restore and sync publications)
     // BEFORE starting a new scope: a second load must not invalidate the first
-    // one's request and leave the page stuck in its loading state.
-    if (loadInFlightFor === requestedOwner) return;
+    // one's request and leave the page stuck in its loading state. The fence
+    // makes the coalescing token safe across auth-generation changes: when an
+    // in-flight load has been fenced off (its requests aborted), a new load for
+    // the same owner must still run instead of being swallowed by the stale
+    // token.
+    if (loadInFlightFor === requestedOwner && loadInFlightFence?.()) return;
     loadInFlightFor = requestedOwner;
     const current = sessionScope.begin();
+    loadInFlightFence = current;
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
     const ownerChanged = requestedOwner !== loadedOwner;
@@ -467,7 +473,10 @@
         loading = false;
         loadedOwner = requestedOwner;
       }
-      if (loadInFlightFor === requestedOwner) loadInFlightFor = null;
+      if (loadInFlightFence === current) {
+        loadInFlightFor = null;
+        loadInFlightFence = null;
+      }
     }
   }
 
