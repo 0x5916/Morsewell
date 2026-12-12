@@ -1069,7 +1069,7 @@
             ? () => beginCheck(true)
             : undefined}
           finalStatus={checkResultStatus}
-          loadFailed={learningData.phase === 'failed'}
+          loadFailed={learningData.phase === 'failed' || Boolean(learningData.error)}
           onRetry={() => retryLearningData()}
           result={learningData.snapshot?.checks.find((c) => c.id === controller?.state.sessionId) ??
             null}

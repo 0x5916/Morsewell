@@ -378,6 +378,7 @@
   }
 
   let loadedOwner: string | null = null;
+  let loadInFlightFor: string | null = null;
 
   function applyLocalSettings() {
     applyCwState(readClientCwSettings());
@@ -394,9 +395,14 @@
     if (!resolved.ok) {
       loading = false;
       loadError = m.settings_load_error();
+      loadInFlightFor = null;
       return;
     }
     const requestedOwner = resolved.owner;
+    // Coalesce overlapping loads (mount, auth restore and sync publications):
+    // a second load must not hide the sections the first one is about to fill.
+    if (loadInFlightFor === requestedOwner) return;
+    loadInFlightFor = requestedOwner;
     const ownerChanged = requestedOwner !== loadedOwner;
     loadError = '';
     if (ownerChanged) {
@@ -425,6 +431,7 @@
       applyLocalSettings();
       loading = false;
       loadedOwner = requestedOwner;
+      loadInFlightFor = null;
       return;
     }
 
@@ -454,6 +461,7 @@
         loading = false;
         loadedOwner = requestedOwner;
       }
+      if (loadInFlightFor === requestedOwner) loadInFlightFor = null;
     }
   }
 

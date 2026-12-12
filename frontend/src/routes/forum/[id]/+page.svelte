@@ -143,12 +143,16 @@
   async function loadThread(id: string): Promise<void> {
     const token = ++loadToken;
     const current = scope.capture();
+    // Identity-driven reruns and refreshes keep the already-rendered thread
+    // visible instead of blanking it into a skeleton; only a different thread
+    // clears the retained content.
+    const sameThread = loadedThreadId === id && thread !== null;
     loading = true;
     loadFailed = '';
     notFound = false;
     repliesError = '';
     deleteError = '';
-    thread = null;
+    if (!sameThread) thread = null;
     replyView = { rows: [], limited: false };
     replyPage = 0;
     replyCursors = [null];
@@ -364,7 +368,7 @@
     </a>
   </nav>
 
-  {#if loading}
+  {#if loading && !thread}
     <div class="skeleton-rows">
       <div class="skeleton-row">
         <span class="skeleton skeleton-title"></span>
@@ -379,12 +383,18 @@
       <p class="body-text state-note">{m.forum_thread_not_found_body()}</p>
       <a class="btn-primary" href={href('/forum')}>{m.forum_back_to_threads()}</a>
     </section>
-  {:else if loadFailed}
+  {:else if loadFailed && !thread}
     <div class="state-error">
       <ErrorAlert message={loadFailed} />
       <button type="button" class="btn-ghost" onclick={retryLoad}>{m.forum_retry()}</button>
     </div>
   {:else if thread}
+    {#if loadFailed}
+      <p class="notice" role="status">
+        {loadFailed}
+        <button type="button" class="link" onclick={retryLoad}>{m.forum_retry()}</button>
+      </p>
+    {/if}
     <article class="thread-main">
       <header class="thread-head">
         <p class="thread-cat">
