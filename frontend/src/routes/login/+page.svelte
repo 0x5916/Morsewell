@@ -18,11 +18,13 @@
   let err = $state('');
   let loading = $state(false);
   let authRevision = $state(0);
+  let redirecting = $state(false);
 
   // A signed-in visitor has nothing to do here; send them home instead of
   // showing a login form for an account they're already in.
   $effect(() => {
     if ($user) {
+      redirecting = true;
       void goto(localizedHref('/'), { replace: true });
     }
   });
@@ -52,44 +54,49 @@
   }
 </script>
 
-<AuthCard title={m.login_title()} subtitle={m.login_subtitle()} {loading} {authRevision}>
-  <form onsubmit={handleLogin} class="auth-form">
-    <label class="field">
-      <span class="label-text">{m.login_username_label()}</span>
-      <input
-        type="text"
-        bind:value={username}
-        class="input"
-        placeholder={m.login_username_placeholder()}
-        autocomplete="username"
-        required
-      />
-    </label>
+{#if redirecting}
+  <h1 class="sr-only">{m.login_title()}</h1>
+  <p class="page-narrow" role="status">{m.common_loading()}</p>
+{:else}
+  <AuthCard title={m.login_title()} subtitle={m.login_subtitle()} {loading} {authRevision}>
+    <form onsubmit={handleLogin} class="auth-form">
+      <label class="field">
+        <span class="label-text">{m.login_username_label()}</span>
+        <input
+          type="text"
+          bind:value={username}
+          class="input"
+          placeholder={m.login_username_placeholder()}
+          autocomplete="username"
+          required
+        />
+      </label>
 
-    <div class="field">
-      <label for="login-password" class="label-text">{m.login_password_label()}</label>
-      <PasswordInput
-        id="login-password"
-        bind:value={password}
-        placeholder={m.login_password_placeholder()}
-        autocomplete="current-password"
-        required
-        showLabel={m.login_password_show()}
-        hideLabel={m.login_password_hide()}
-      />
-    </div>
+      <div class="field">
+        <label for="login-password" class="label-text">{m.login_password_label()}</label>
+        <PasswordInput
+          id="login-password"
+          bind:value={password}
+          placeholder={m.login_password_placeholder()}
+          autocomplete="current-password"
+          required
+          showLabel={m.login_password_show()}
+          hideLabel={m.login_password_hide()}
+        />
+      </div>
 
-    {#if err}
-      <ErrorAlert message={err} />
-    {/if}
+      {#if err}
+        <ErrorAlert message={err} />
+      {/if}
 
-    <button type="submit" class="btn-primary" disabled={loading}>
-      {loading ? m.login_submitting() : m.login_submit()}
-    </button>
-  </form>
+      <button type="submit" class="btn-primary" disabled={loading}>
+        {loading ? m.login_submitting() : m.login_submit()}
+      </button>
+    </form>
 
-  {#snippet footer()}
-    {m.login_no_account()}
-    <a href={localizedHref('/register')} class="link">{m.login_register_link()}</a>
-  {/snippet}
-</AuthCard>
+    {#snippet footer()}
+      {m.login_no_account()}
+      <a href={localizedHref('/register')} class="link">{m.login_register_link()}</a>
+    {/snippet}
+  </AuthCard>
+{/if}

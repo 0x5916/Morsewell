@@ -23,6 +23,7 @@
   import { createEvidenceSessionRepositories } from '#lib/data/evidence-session.ts';
   import {
     activeLearningProfile,
+    isAuthoritativeLearningSnapshot,
     learningRecommendationHref,
     returnScreeningTargets
   } from '#lib/data/learning-snapshot.ts';
@@ -36,8 +37,14 @@
   } from '#lib/training/v2/lesson-access.ts';
   import { createSessionId } from '#lib/training/v2/ids.ts';
   import MixedCheckPanel from '#lib/components/learning/MixedCheckPanel.svelte';
-  import { createLearningView, loadOwnerLearningSnapshot } from '#lib/learning-view.svelte.ts';
-  import { learningSyncState } from '#lib/learning-sync.svelte.ts';
+  import {
+    learningData,
+    learningSnapshotForOwner,
+    retryLearningData
+  } from '#lib/learning-data-state.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
+  import { learningSyncState, syncLearningNow } from '#lib/learning-sync.svelte.ts';
+  import { isHistoryReady } from '#lib/learning-history-status.ts';
   import { openTrainingDb } from '#lib/data/training-db.ts';
   import { createAttemptRepository } from '#lib/data/attempt-repository.ts';
   import { createSessionRepository } from '#lib/data/session-repository.ts';
@@ -64,7 +71,6 @@
   import { readSessionIntent } from './intent';
   import { waitForHistoryRestore, type HistoryRestore } from '#lib/history-restore.ts';
 
-  const learning = createLearningView();
   let mixedPlan = $state.raw<MixedCheckSession | null>(null);
   const intent = $derived(
     readSessionIntent(browser ? page.url.searchParams : new URLSearchParams())
@@ -88,7 +94,8 @@
     Boolean(controller && (controller.persistenceStatus !== 'saved' || saveWouldInvalidateCheck))
   );
   const checkResultStatus = $derived.by(() => {
-    const entry = learning.snapshot?.history.find(
+    if (!isHistoryReady(learningData.historyStatus)) return null;
+    const entry = learningData.snapshot?.history.find(
       (item) => item.id === controller?.state.sessionId
     );
     if (entry?.evidenceStatus === 'rejected') return 'rejected';
@@ -117,6 +124,11 @@
   let reviewPlan = $state.raw<ReviewPlan | null>(null);
   let reviewStarted = $state(false);
   let reviewUnavailable = $state(false);
+  let historyBlocked = $state<'initializing' | 'unavailable' | 'incomplete' | null>(null);
+  // Revision at which a blocked entry last attempted validation. The recovery
+  // effect only retries after the shared projection actually advances, so a
+  // persistently failing refresh cannot livelock startSession.
+  let lastBlockedRevision = -1;
   let reviewRound = $state(0);
   const reviewValue = $derived(intent.review);
   const previousPrompt = $derived(controller?.state.prompts[controller.currentPromptIndex - 1]);
@@ -168,7 +180,14 @@
 
   async function startSession(beginReview = false, continueSaved = true) {
     entryHidden = document.hidden;
-    let entryAudio = consumeCheckStart(page.url.pathname + page.url.search);
+    const entryHref = page.url.pathname + page.url.search;
+    let entryAudio = consumeCheckStart(entryHref);
+    const releaseEntryAudio = () => {
+      if (!entryAudio) return;
+      // Re-arm the gesture-activated engine so a bounded retry keeps audio.
+      armCheckStart(entryHref, entryAudio);
+      entryAudio = undefined;
+    };
     const {
       reviewTargets: requestedReviewTargets,
       reviewRequest,
@@ -180,10 +199,19 @@
     readCheckInterruption = undefined;
     reviewPlan = null;
     reviewUnavailable = invalid;
+    historyBlocked = null;
     beginReview ||= requestedCheck !== null && Boolean(entryAudio);
     reviewStarted = beginReview;
     answerDraft = '';
-    const owner = getTrainingOwner();
+    const resolvedOwner = tryGetTrainingOwner();
+    if (!resolvedOwner.ok) {
+      releaseEntryAudio();
+      historyBlocked = 'unavailable';
+      lastBlockedRevision = learningData.revision;
+      initializing = false;
+      return;
+    }
+    const owner = resolvedOwner.owner;
     sessionOwner = owner;
     const generation = ++initialization;
     const current = () =>
@@ -314,8 +342,30 @@
           });
         }
       } else if (reviewRequest || checkTargets) {
-        const snapshot = await loadOwnerLearningSnapshot(owner);
+        const snapshot = await learningSnapshotForOwner(owner);
         if (!current()) {
+          database.close();
+          return;
+        }
+        if (!snapshot) {
+          releaseEntryAudio();
+          historyBlocked = 'unavailable';
+          lastBlockedRevision = learningData.revision;
+          database.close();
+          return;
+        }
+        // Never validate a review/check against an unresolved learning-history
+        // projection. The type guard is the API-level guarantee: everything
+        // below only runs on an authoritative snapshot.
+        if (!isAuthoritativeLearningSnapshot(snapshot)) {
+          releaseEntryAudio();
+          historyBlocked =
+            snapshot.historyStatus === 'initializing'
+              ? 'initializing'
+              : snapshot.historyStatus === 'unavailable'
+                ? 'unavailable'
+                : 'incomplete';
+          lastBlockedRevision = learningData.revision;
           database.close();
           return;
         }
@@ -516,7 +566,6 @@
   }
 
   onMount(() => {
-    const stopLearning = learning.start();
     void startSession();
     onVisibility = () => {
       if (document.hidden) entryHidden = true;
@@ -542,9 +591,24 @@
       );
     });
     return () => {
-      stopLearning();
       stopTraining();
     };
+  });
+
+  // Re-validate as soon as the shared learning-history projection becomes usable,
+  // and keep the recovery panel accurate if initialization settles as unavailable.
+  $effect(() => {
+    if (!historyBlocked) return;
+    const status = learningData.historyStatus;
+    const revision = learningData.revision;
+    // Only retry after the projection advanced; otherwise keep the recovery
+    // panel (with its explicit retry action) instead of looping startSession.
+    if (isHistoryReady(status) && revision !== lastBlockedRevision) {
+      historyBlocked = null;
+      void startSession();
+    } else if (status === 'unavailable' || status === 'incomplete') {
+      historyBlocked = status;
+    }
   });
 
   afterNavigate(() => {
@@ -803,7 +867,33 @@
   >
 </svelte:head>
 
-{#if reviewUnavailable}
+{#if historyBlocked}
+  <div class="loading-stage">
+    <div class="recovery-panel">
+      {#if historyBlocked === 'initializing'}
+        <p role="status">{m.learning_history_loading()}</p>
+      {:else}
+        <h1>{m.learning_history_unavailable_title()}</h1>
+        <p>
+          {historyBlocked === 'incomplete'
+            ? m.learning_coverage_partial()
+            : m.learning_history_unavailable()}
+        </p>
+        <button
+          type="button"
+          class="btn-primary"
+          onclick={() => {
+            void syncLearningNow({ force: true, reason: 'manual' });
+            void startSession();
+          }}>{m.learning_history_retry()}</button
+        >
+        <a class="btn-ghost" href={localizedHref('/settings#learning-evidence')}
+          >{m.learning_overview_heading()}</a
+        >
+      {/if}
+    </div>
+  </div>
+{:else if reviewUnavailable}
   <div class="loading-stage">
     <div class="recovery-panel">
       <h1>{checkValue !== null ? m.mixed_title() : m.review_unavailable_title()}</h1>
@@ -989,19 +1079,19 @@
     {:else if controller.phase === 'complete' && controller.summary}
       {#if mixedPlan}<MixedCheckPanel
           plan={mixedPlan}
-          snapshot={learning.snapshot}
+          snapshot={learningData.snapshot}
           unlockedLesson={guidedUnlockedStep}
-          onRepeatCheck={learning.snapshot &&
+          onRepeatCheck={learningData.authoritativeSnapshot &&
           learningRecommendationHref(
-            learning.snapshot.recommendation.primary,
-            learning.snapshot.knownCharacters
+            learningData.authoritativeSnapshot.recommendation.primary,
+            learningData.authoritativeSnapshot.knownCharacters
           ) === `/morse/learn/session?check=${checkValue}`
             ? () => beginCheck(true)
             : undefined}
           finalStatus={checkResultStatus}
-          loadFailed={learning.failed}
-          onRetry={() => void learning.refresh()}
-          result={learning.snapshot?.checks.find((c) => c.id === controller?.state.sessionId) ??
+          loadFailed={learningData.phase === 'failed' || Boolean(learningData.error)}
+          onRetry={() => retryLearningData()}
+          result={learningData.snapshot?.checks.find((c) => c.id === controller?.state.sessionId) ??
             null}
           busy={leaving || controller.persistenceStatus === 'saving'}
           {storageStatus}

@@ -2,6 +2,7 @@
 import { payloadKey } from './owned-training';
 import { reqToPromise } from './training-db';
 import { notifyTrainingDataChange } from './training-data-events';
+import type { HistoryStateMeta } from '../learning-history-status';
 
 export const LEARNING_EVIDENCE_DB_NAME = 'opencw_learning_evidence_v1';
 export type EvidenceKind =
@@ -50,6 +51,9 @@ const kinds: EvidenceKind[] = [
   'milestone',
   'milestone-correction'
 ];
+
+/** First history-state read for an owner (pre-marker ledger migration). */
+const HISTORY_SEEN_KEY = 'sync:seen';
 let processId: string | null = null;
 let previousProcessId: string | null | undefined;
 const PROCESS_KEY = 'opencw:learning-evidence-process';
@@ -105,6 +109,9 @@ export const captureProcessId = () => {
   return processId;
 };
 const serverOnly = (kind: EvidenceKind) => kind === 'milestone' || kind === 'milestone-correction';
+/** Persisted timestamps are validated before they can establish completeness. */
+const timestampValue = (value: unknown): string | null =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 
 export function isEvidenceRecord(value: unknown): value is EvidenceRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -308,12 +315,74 @@ async function blockDependentRejections(
 export function createLearningEvidenceRepository(db: IDBDatabase, owner: string) {
   if (!owner.trim()) throw new Error('Evidence requires an owner');
   const rows = <T>(store: IDBObjectStore) => reqToPromise<T[]>(store.index('owner').getAll(owner));
-  const notify = (local = false) => notifyTrainingDataChange(owner, local, 'learning-evidence');
+  const notify = (local = false, content = true) =>
+    notifyTrainingDataChange(owner, local, 'learning-evidence', content);
+  /** Persisted monotonic revision of projected evidence content (records + completeness). */
+  async function bumpContentRevision(s: Record<string, IDBObjectStore>): Promise<void> {
+    const existing = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'content:revision']));
+    const next =
+      (typeof existing?.value === 'number' && Number.isSafeInteger(existing.value)
+        ? existing.value
+        : 0) + 1;
+    await reqToPromise(s.meta.put({ owner, key: 'content:revision', value: next }));
+  }
+  /**
+   * A protocol write proves this ledger is not a pre-marker legacy ledger, so
+   * the one-time legacy adoption must never run after a partially applied
+   * download (which would mark genuinely missing evidence as usable history).
+   */
+  async function recordProtocolRead(s: Record<string, IDBObjectStore>) {
+    const seen = await reqToPromise<Meta | undefined>(s.meta.get([owner, HISTORY_SEEN_KEY]));
+    if (!seen)
+      await reqToPromise(
+        s.meta.put({ owner, key: HISTORY_SEEN_KEY, value: new Date().toISOString() })
+      );
+  }
+  /**
+   * Persist completion metadata atomically with the data that established it.
+   * `serverAuthoritativeReset` is set only when the server mandates a full
+   * re-download: that feed then defines the ledger, so the watermark is replaced
+   * instead of preserved. A loss-repair re-download preserves it.
+   */
+  async function recordCompletion(
+    s: Record<string, IDBObjectStore>,
+    at: string,
+    serverAuthoritativeReset = false
+  ): Promise<boolean> {
+    const completed = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:completed']));
+    const markerChanged = !completed || timestampValue(completed.value) === null;
+    // A successful drained round repairs an unreadable marker instead of leaving
+    // the ledger permanently stuck in a corrupt-marker recovery state.
+    if (markerChanged) await reqToPromise(s.meta.put({ owner, key: 'sync:completed', value: at }));
+    await reqToPromise(s.meta.put({ owner, key: 'sync:last', value: at }));
+    // Append-only ledger watermark: a later read that finds fewer records knows
+    // local evidence was deleted and cannot trust the marker.
+    const count = await reqToPromise<number>(s.records.index('owner').count(owner));
+    const previous = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+    const repair = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:repair']));
+    const previousWatermark =
+      typeof previous?.value === 'number' && Number.isSafeInteger(previous.value)
+        ? previous.value
+        : null;
+    const repairWatermark =
+      typeof repair?.value === 'number' && Number.isSafeInteger(repair.value) ? repair.value : null;
+    // A repair re-download must not lower the watermark: if the remote no
+    // longer holds records the marker certified, the ledger stays genuinely
+    // incomplete instead of silently accepting the loss. Only a
+    // server-mandated reset makes the remote feed authoritative.
+    const watermark = serverAuthoritativeReset
+      ? count
+      : Math.max(previousWatermark ?? repairWatermark ?? 0, count);
+    await reqToPromise(s.meta.put({ owner, key: 'sync:records', value: watermark }));
+    if (count >= watermark) await reqToPromise(s.meta.delete([owner, 'sync:repair']));
+    return markerChanged || watermark !== previousWatermark;
+  }
   return {
     async append(records: readonly EvidenceRecord[]) {
       await transaction(db, 'readwrite', async (s) => {
         const meta = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'order']));
         let order = Number(meta?.value ?? 0);
+        let changed = false;
         for (const source of records) {
           if (!isEvidenceRecord(source) || serverOnly(source.kind))
             throw new Error('Invalid client evidence');
@@ -333,10 +402,12 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           };
           await reqToPromise(s.records.add(row));
           if (owner.startsWith('account:')) await reqToPromise(s.outbox.add(row));
+          changed = true;
         }
         await reqToPromise(s.meta.put({ owner, key: 'order', value: order }));
+        if (changed) await bumpContentRevision(s);
       });
-      notify(true);
+      notify(true, true);
     },
     async checkpoints(): Promise<unknown[]> {
       return transaction(db, 'readonly', async (s) =>
@@ -435,7 +506,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         current();
         return imported;
       });
-      notify(true);
+      notify(true, true);
       return count;
     },
     async orphanCandidates() {
@@ -463,6 +534,171 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         (await rows<Row>(s.records)).sort((a, b) => a.order - b.order).map((r) => r.record)
       );
     },
+    /**
+     * Persisted history-state facts. Completeness is read from metadata, never
+     * from live synchronization activity. The first read for an owner reports
+     * `firstRead` so a pre-marker local ledger can be adopted as usable once.
+     */
+    async getHistoryState(
+      options: { claimLegacyAdoption?: boolean } = {}
+    ): Promise<HistoryStateMeta> {
+      return transaction(db, 'readwrite', async (s) => {
+        const seen = await reqToPromise<Meta | undefined>(s.meta.get([owner, HISTORY_SEEN_KEY]));
+        const firstRead = !seen;
+        let adoptedLegacy = false;
+        const completed = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'sync:completed'])
+        );
+        const last = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:last']));
+        const adopted = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:adopted']));
+        const cursor = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
+        const records = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+        const repair = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:repair']));
+        const currentRecordCount = await reqToPromise<number>(
+          s.records.index('owner').count(owner)
+        );
+        // The projection loader owns the one-time migration decision. It is
+        // claimed atomically here so an unrelated history-state read can never
+        // consume the migration and leave a legacy ledger misclassified.
+        if (options.claimLegacyAdoption && !seen) {
+          const recordCount = await reqToPromise<number>(s.records.index('owner').count(owner));
+          adoptedLegacy = Boolean(cursor?.value) || recordCount > 0;
+          if (adoptedLegacy) {
+            await reqToPromise(
+              s.meta.put({ owner, key: 'sync:adopted', value: new Date().toISOString() })
+            );
+            // Adoption changes completeness and therefore projected content.
+            await bumpContentRevision(s);
+          }
+          await reqToPromise(
+            s.meta.put({ owner, key: HISTORY_SEEN_KEY, value: new Date().toISOString() })
+          );
+        }
+        // Marker values are validated, not trusted: a corrupt or partial write
+        // must never be read as confirmed completeness.
+        const at = timestampValue(completed?.value);
+        const completedRecordCount =
+          typeof records?.value === 'number' &&
+          Number.isSafeInteger(records.value) &&
+          records.value >= 0
+            ? records.value
+            : null;
+        return {
+          initialSyncCompletedAt: at,
+          lastSyncedAt: timestampValue(last?.value),
+          hasCursor: typeof cursor?.value === 'string' && cursor.value.length > 0,
+          adoptedLegacy: adoptedLegacy || timestampValue(adopted?.value) !== null,
+          completedRecordCount,
+          recordCount: currentRecordCount,
+          // Presence of the repair marker means a full re-download was already
+          // attempted for the certified watermark; it is cleared on recovery,
+          // server reset or a new completion.
+          // Any persisted repair marker bounds automatic retries, including a
+          // corrupt value; a manual refresh can still force one more attempt.
+          repairAttempted: repair !== undefined,
+          completedMarkerInvalid: completed !== undefined && at === null,
+          firstRead
+        };
+      });
+    },
+    /**
+     * True when local records were deleted after a completion marker certified
+     * them. An incremental changes feed cannot return them (the cursor already
+     * passed them), so the sync protocol must request a full re-download.
+     */
+    async needsFullResync(): Promise<boolean> {
+      return transaction(db, 'readwrite', async (s) => {
+        const completed = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'sync:completed'])
+        );
+        const watermark = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+        const count = await reqToPromise<number>(s.records.index('owner').count(owner));
+        // Record loss is detected from the watermark independently of marker
+        // validity: a corrupt marker combined with loss must still recover.
+        if (
+          typeof watermark?.value === 'number' &&
+          Number.isSafeInteger(watermark.value) &&
+          watermark.value >= 0 &&
+          count < watermark.value
+        )
+          return true;
+        // A corrupt marker can only be repaired by an authoritative re-download.
+        return completed !== undefined && timestampValue(completed.value) === null;
+      });
+    },
+    /** Record that a full re-download was attempted for the current watermark. */
+    async markRepairAttempted(watermark: number): Promise<void> {
+      await transaction(db, 'readwrite', async (s) => {
+        await reqToPromise(s.meta.put({ owner, key: 'sync:repair', value: watermark }));
+      });
+    },
+    /**
+     * Atomically invalidate completion/cursor metadata and record the repair
+     * attempt. A crash between these writes must not drop the certified
+     * watermark and let a later drained page re-mark a lossy ledger complete.
+     */
+    async beginRepair(watermark: number): Promise<void> {
+      await transaction(db, 'readwrite', async (s) => {
+        await reqToPromise(s.meta.delete([owner, 'cursor']));
+        await reqToPromise(s.meta.delete([owner, 'sync:completed']));
+        await reqToPromise(s.meta.delete([owner, 'sync:last']));
+        // Keep the certified record watermark: it is what prevents a drained
+        // repair page from re-marking an unrecovered loss as complete.
+        await reqToPromise(s.meta.put({ owner, key: 'sync:repair', value: watermark }));
+        await bumpContentRevision(s);
+      });
+      notify(false, true);
+    },
+    /** Record that this owner's evidence changes feed has been fully applied. */
+    async markSyncCompleted(at = new Date().toISOString()): Promise<void> {
+      const changed = await transaction(db, 'readwrite', async (s) => {
+        await recordProtocolRead(s);
+        const changed = await recordCompletion(s, at);
+        if (changed) await bumpContentRevision(s);
+        return changed;
+      });
+      if (changed) notify(false, true);
+    },
+    /**
+     * Lightweight persisted-input fingerprint for wake/authoritative-use checks:
+     * content revision plus completeness facts and current record count.
+     */
+    async getInputFingerprint(): Promise<{
+      revision: number;
+      recordCount: number;
+      completedRecordCount: number | null;
+      initialSyncCompletedAt: string | null;
+    }> {
+      return transaction(db, 'readonly', async (s) => {
+        const revision = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'content:revision'])
+        );
+        const completed = await reqToPromise<Meta | undefined>(
+          s.meta.get([owner, 'sync:completed'])
+        );
+        const records = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:records']));
+        const recordCount = await reqToPromise<number>(s.records.index('owner').count(owner));
+        return {
+          revision:
+            typeof revision?.value === 'number' && Number.isSafeInteger(revision.value)
+              ? revision.value
+              : 0,
+          recordCount,
+          completedRecordCount:
+            typeof records?.value === 'number' && Number.isSafeInteger(records.value)
+              ? records.value
+              : null,
+          initialSyncCompletedAt: timestampValue(completed?.value)
+        };
+      });
+    },
+    /** Persisted revision of projected evidence content (records + completeness). */
+    async getContentRevision(): Promise<number> {
+      return transaction(db, 'readonly', async (s) => {
+        const meta = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'content:revision']));
+        return typeof meta?.value === 'number' && Number.isSafeInteger(meta.value) ? meta.value : 0;
+      });
+    },
     async pending(): Promise<EvidenceRecord[]> {
       return transaction(db, 'readwrite', async (s) => {
         await blockDependentRejections(s, owner);
@@ -486,27 +722,42 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
       await transaction(db, 'readwrite', async (s) => {
         for (const id of ids) await reqToPromise(s.outbox.delete([owner, id]));
       });
-      notify();
+      // Outbox bookkeeping only: projected content cannot change.
+      notify(false, false);
     },
     async reject(id: string, error: string, permanent: boolean) {
-      await transaction(db, 'readwrite', async (s) => {
+      const changed = await transaction(db, 'readwrite', async (s) => {
         const row = await reqToPromise<Pending | undefined>(s.outbox.get([owner, id]));
         // A permanent rejection is terminal. A later retryable or concurrent
         // response must never downgrade it and restart an endless upload loop.
-        if (!row || row.permanent) return;
+        if (!row || row.permanent) return false;
         await reqToPromise(s.outbox.put({ ...row, error, permanent }));
-        if (permanent) await blockDependentRejections(s, owner);
+        if (permanent) {
+          await blockDependentRejections(s, owner);
+          await bumpContentRevision(s);
+          return true;
+        }
+        return false;
       });
+      // Retryable failures are freshness only; permanent rejections remove
+      // claims from the projection and therefore change content.
+      if (changed) notify(false, true);
     },
     async applyPage(
       changes: readonly EvidenceChange[],
       cursor: string,
-      expectedCursor?: string | null
+      expectedCursor?: string | null,
+      /** True when this page drains the changes feed (has_more === false). */
+      drained = false,
+      /** True only when the server mandated the full re-download. */
+      serverAuthoritativeReset = false
     ) {
-      await transaction(db, 'readwrite', async (s) => {
+      const content = await transaction(db, 'readwrite', async (s) => {
         const previous = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
         if (expectedCursor !== undefined && (previous?.value ?? null) !== expectedCursor)
           throw new Error('Evidence checkpoint changed');
+        await recordProtocolRead(s);
+        let changed = false;
         for (const change of changes) {
           if (
             !isEvidenceRecord(change.record) ||
@@ -519,19 +770,31 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
           );
           if (existing && evidenceKey(existing.record) !== evidenceKey(change.record))
             throw new Error('Downloaded evidence conflict');
+          if (existing) continue; // duplicate remote record: no content change
           await reqToPromise(
             s.records.put({
               owner,
               id: change.record.id,
               record: change.record,
-              order: existing?.order ?? Number(change.revision),
-              ...(existing?.processId ? { processId: existing.processId } : {})
+              order: Number(change.revision)
             })
           );
+          changed = true;
         }
         await reqToPromise(s.meta.put({ owner, key: 'cursor', value: cursor }));
+        // A drained feed means the device now has every remote evidence change.
+        // Commit completeness with the same transaction so a later upload
+        // failure or browser termination cannot leave a false incomplete state.
+        if (drained)
+          changed =
+            (await recordCompletion(s, new Date().toISOString(), serverAuthoritativeReset)) ||
+            changed;
+        if (changed) await bumpContentRevision(s);
+        return changed;
       });
-      notify();
+      // Only a record/completeness change can alter the projection.
+      notify(false, content);
+      return content;
     },
     async getCursor(): Promise<string | null> {
       return transaction(
@@ -547,8 +810,16 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         const previous = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'cursor']));
         if (expectedCursor !== undefined && (previous?.value ?? null) !== expectedCursor)
           throw new Error('Evidence checkpoint changed');
+        // The server requires a full re-download, so the previous completion
+        // marker no longer describes the ledger being rebuilt.
         await reqToPromise(s.meta.delete([owner, 'cursor']));
+        await reqToPromise(s.meta.delete([owner, 'sync:completed']));
+        await reqToPromise(s.meta.delete([owner, 'sync:last']));
+        await reqToPromise(s.meta.delete([owner, 'sync:records']));
+        await reqToPromise(s.meta.delete([owner, 'sync:repair']));
+        await bumpContentRevision(s);
       });
+      notify(false, true);
     },
     async clientId(): Promise<string> {
       return transaction(db, 'readwrite', async (s) => {
@@ -566,11 +837,13 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         const retryable = outbox.filter((r) => !r.permanent);
         const rejected = outbox.filter((r) => r.permanent && !r.blockedBy);
         const blocked = outbox.filter((r) => r.permanent && r.blockedBy);
+        const last = await reqToPromise<Meta | undefined>(s.meta.get([owner, 'sync:last']));
         return {
           pending: retryable.length,
           rejected: rejected.length,
           blocked: blocked.length,
-          error: retryable.find((r) => r.error)?.error ?? null
+          error: retryable.find((r) => r.error)?.error ?? null,
+          lastSyncedAt: typeof last?.value === 'string' ? last.value : null
         };
       });
     }

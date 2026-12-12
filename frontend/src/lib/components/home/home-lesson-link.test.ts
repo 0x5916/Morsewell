@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as m from '#lib/paraglide/messages.js';
 import type { Recommendation } from '#lib/training/learning-policy/recommendation.ts';
+import type { HistoryStatus } from '#lib/learning-history-status.ts';
 import { homeLessonLink } from './home-lesson-link';
 
 function dashboard(
@@ -31,12 +32,18 @@ function dashboard(
 function snapshot(
   recommendation: Recommendation,
   knownCharacters = ['K', 'M', 'T'],
-  coverage: 'complete' | 'local-only' | 'partial' = 'complete'
+  coverage: 'complete' | 'local-only' | 'partial' = 'complete',
+  historyStatus: HistoryStatus = coverage === 'partial'
+    ? 'incomplete'
+    : coverage === 'local-only'
+      ? 'local-only'
+      : 'ready'
 ) {
   return {
     knownCharacters,
     characters: [],
     coverage,
+    historyStatus,
     profile: { charWpm: 20 },
     recommendation: { primary: recommendation }
   };
@@ -141,7 +148,7 @@ describe('homeLessonLink', () => {
     expect(
       homeLessonLink({
         dashboard: dashboard({ returning: true }),
-        snapshot: null,
+        snapshot: snapshot({ reason: 'calibrate', targets: [], lesson: null }, [], 'complete'),
         recentReview: false
       }).path
     ).toBe('/morse/learn/session?step=1');
@@ -178,7 +185,7 @@ describe('homeLessonLink', () => {
     expect(
       homeLessonLink({
         dashboard: dashboard({ returning: true }),
-        snapshot: null,
+        snapshot: snapshot({ reason: 'calibrate', targets: [], lesson: null }, [], 'complete'),
         recentReview: true
       }).path
     ).toBe('/morse/learn/session?step=1');
@@ -188,7 +195,7 @@ describe('homeLessonLink', () => {
     expect(
       homeLessonLink({
         dashboard: dashboard({ courseComplete: true, currentStep: 39 }),
-        snapshot: null,
+        snapshot: snapshot({ reason: 'calibrate', targets: [], lesson: null }, [], 'complete'),
         recentReview: false
       })
     ).toMatchObject({ hint: m.learn_complete_title(), path: '/morse/learn' });
@@ -198,7 +205,7 @@ describe('homeLessonLink', () => {
     expect(
       homeLessonLink({
         dashboard: dashboard({ currentStep: 4, reviewChars: ['T'] }),
-        snapshot: null,
+        snapshot: snapshot({ reason: 'calibrate', targets: [], lesson: null }, [], 'complete'),
         recentReview: false
       })
     ).toMatchObject({
@@ -206,5 +213,63 @@ describe('homeLessonLink', () => {
       hint: m.learn_review_title({ characters: 'T' }),
       path: '/morse/learn/session?step=4'
     });
+  });
+  it('does not invent a dashboard recommendation while learning history is initializing', () => {
+    const link = homeLessonLink({
+      dashboard: dashboard({ unlockedStep: 2 }),
+      snapshot: snapshot(
+        { reason: 'new-lesson', targets: ['M'], lesson: 2 },
+        ['K', 'M'],
+        'complete',
+        'initializing'
+      ),
+      recentReview: false
+    });
+    expect(link).toEqual({
+      title: m.learning_history_loading(),
+      hint: '',
+      path: '/morse/learn'
+    });
+  });
+
+  it('offers history recovery without claiming an empty or incomplete history', () => {
+    const link = homeLessonLink({
+      dashboard: dashboard({ unlockedStep: 2 }),
+      snapshot: snapshot(
+        { reason: 'new-lesson', targets: ['M'], lesson: 2 },
+        ['K', 'M'],
+        'complete',
+        'unavailable'
+      ),
+      recentReview: false
+    });
+    expect(link).toEqual({
+      title: m.learning_history_unavailable_title(),
+      hint: m.learning_history_unavailable(),
+      path: '/settings#learning-evidence'
+    });
+  });
+
+  it('uses the loading state when the learning projection has not resolved yet', () => {
+    const link = homeLessonLink({
+      dashboard: dashboard({ unlockedStep: 2 }),
+      snapshot: null,
+      recentReview: false
+    });
+    expect(link.title).toBe(m.learning_history_loading());
+    expect(link.path).toBe('/morse/learn');
+  });
+});
+
+describe('history initialization failures', () => {
+  it('shows recovery instead of a generic lesson action when dashboard data is absent', () => {
+    const link = homeLessonLink({
+      dashboard: null,
+      snapshot: null,
+      recentReview: false,
+      historyFailed: true
+    });
+    expect(link.path).toBe('/settings#learning-evidence');
+    expect(link.title).not.toBe(m.nav_learn());
   });
 });

@@ -101,14 +101,14 @@ describe('learning evidence sync lifecycle', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(auth.request).toHaveBeenCalledOnce();
   });
-  it('marks offline coverage incomplete independently of the previous checkpoint', async () => {
+  it('reports offline freshness without touching content completeness', async () => {
     dispose = runtime.initializeLearningSync();
     await vi.waitFor(() => expect(runtime.learningSyncState.synced).toBe(true));
-    expect(runtime.learningEvidenceCoverage('account:a')).toBe('complete');
+    expect(runtime.learningSyncFreshness('account:a').freshness).toBe('current');
     vi.stubGlobal('navigator', { onLine: false });
     window.dispatchEvent(new Event('offline'));
-    expect(runtime.learningEvidenceCoverage('account:a')).toBe('partial');
-    expect(runtime.learningEvidenceCoverage('account:b')).toBe('partial');
+    expect(runtime.learningSyncFreshness('account:a').freshness).toBe('offline');
+    expect(runtime.learningSyncFreshness('account:b').ownerMatched).toBe(false);
   });
   it('stops automatic retries when the endpoint is unavailable', async () => {
     auth.request.mockImplementation(async () =>
@@ -166,7 +166,7 @@ describe('learning evidence sync lifecycle', () => {
       error: null,
       synced: true
     });
-    expect(runtime.learningEvidenceCoverage('account:a')).toBe('complete');
+    expect(runtime.learningSyncFreshness('account:a').freshness).toBe('current');
   });
 
   it('clears old-owner state and fences a late response', async () => {

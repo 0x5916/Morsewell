@@ -1,3 +1,43 @@
+<script module lang="ts">
+  import { SvelteMap } from 'svelte/reactivity';
+  import type { ProgressSummary as RetainedSummary } from '#lib/training/v2/progress-summary.ts';
+  import type { HistorySessionRecord as RetainedHistory } from '#lib/training/v2/types.ts';
+  import type { SessionCheckpoint as RetainedCheckpoint } from '#lib/data/session-checkpoints.ts';
+  import type { LearningPilotHistory as RetainedPilotHistory } from '#lib/data/learning-pilot.ts';
+
+  export interface RetainedProgress {
+    owner: string;
+    summary: RetainedSummary;
+    history: RetainedHistory[];
+    knownCharacters: string[];
+    guidedUnlockedStep: number;
+    savedSession: RetainedCheckpoint | null;
+    reviewHistory: RetainedPilotHistory[];
+  }
+
+  /**
+   * Last successful account-scoped Progress data, retained across internal
+   * navigation so a return visit renders real values instead of a skeleton.
+   * It is display data only; every action still reads the authoritative
+   * learning snapshot and owner fencing.
+   */
+  const retainedProgress = new SvelteMap<string, RetainedProgress>();
+
+  export function retainedProgressFor(owner: string): RetainedProgress | null {
+    return retainedProgress.get(owner) ?? null;
+  }
+
+  export function retainProgress(data: RetainedProgress): void {
+    retainedProgress.delete(data.owner);
+    retainedProgress.set(data.owner, data);
+    while (retainedProgress.size > 3) {
+      const oldest = retainedProgress.keys().next().value;
+      if (oldest === undefined) break;
+      retainedProgress.delete(oldest);
+    }
+  }
+</script>
+
 <script lang="ts">
   import { browser } from '$app/env';
   import { page } from '$app/state';
@@ -8,9 +48,11 @@
   );
 
   import LearningHistory from '#lib/components/learning/LearningHistory.svelte';
-  import { createLearningView } from '#lib/learning-view.svelte.ts';
+  import { learningData, retryLearningData } from '#lib/learning-data-state.svelte.ts';
+  import { syncLearningNow } from '#lib/learning-sync.svelte.ts';
+  import { isHistoryReady } from '#lib/learning-history-status.ts';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
-  const learning = createLearningView();
+  import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
   import { onMount } from 'svelte';
   import { CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
@@ -20,6 +62,7 @@
     trainingSyncState,
     subscribeTrainingSync
   } from '#lib/training-sync.svelte.ts';
+  import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import { SITE_NAME } from '#lib/seo.ts';
   import { formatDateTime, formatPercent } from '#lib/format.ts';
@@ -56,33 +99,41 @@
   ] as const;
 
   let showHistory = $state(false);
-  let loading = $state(true);
+  const initialOwner = (() => {
+    const resolved = tryGetTrainingOwner();
+    return resolved.ok ? resolved.owner : null;
+  })();
+  const retained = initialOwner ? retainedProgressFor(initialOwner) : null;
+  let loading = $state(!retained);
   let loadError = $state(false);
-  let summary = $state.raw<ProgressSummary | null>(null);
-  let history = $state.raw<HistorySessionRecord[]>([]);
-  let knownCharacters = $state.raw<string[]>([]);
-  let savedSession = $state.raw<SessionCheckpoint | null>(null);
+  let summary = $state.raw<ProgressSummary | null>(retained?.summary ?? null);
+  let history = $state.raw<HistorySessionRecord[]>(retained?.history ?? []);
+  let knownCharacters = $state.raw<string[]>(retained?.knownCharacters ?? []);
+  let savedSession = $state.raw<SessionCheckpoint | null>(retained?.savedSession ?? null);
   const resumeAction = $derived(savedSession ? savedSessionAction(savedSession) : null);
+  const historyStatus = $derived(learningData.historyStatus);
+  const evidenceReady = $derived(isHistoryReady(historyStatus));
+  const authoritative = $derived(learningData.authoritativeSnapshot);
   const optionalCheck = $derived(
-    learning.snapshot && isOptionalCheck(learning.snapshot.recommendation.primary)
+    authoritative && isOptionalCheck(authoritative.recommendation.primary)
   );
-  let guidedUnlockedStep = $state(1);
-  let reviewHistory = $state.raw<LearningPilotHistory[]>([]);
+  let guidedUnlockedStep = $state(retained?.guidedUnlockedStep ?? 1);
+  let reviewHistory = $state.raw<LearningPilotHistory[]>(retained?.reviewHistory ?? []);
   let reviewHistoryError = $state(false);
   const hasActivity = $derived(
     savedSession ||
       summary?.hasRecentActivity ||
       history.length > 0 ||
       reviewHistory.length > 0 ||
-      learning.snapshot?.knownCharacters.length ||
-      learning.snapshot?.history.length ||
-      learning.snapshot?.hasProspectiveEvidence
+      learningData.snapshot?.knownCharacters.length ||
+      learningData.snapshot?.history.length ||
+      learningData.snapshot?.hasProspectiveEvidence
   );
   const pilotCharacters = $derived(
     recordedCharacters(reviewHistory.flatMap((review) => review.attempts))
   );
   const characterRecords = $derived(
-    learning.snapshot?.characters.filter(
+    authoritative?.characters.filter(
       (c) => c.hasGuidedRecord || pilotCharacters.includes(c.character)
     ) ?? []
   );
@@ -93,11 +144,17 @@
   );
   let mounted = false;
   let loadVersion = 0;
-  let loadedOwner: string | null = null;
+  let loadedOwner: string | null = initialOwner && retained ? initialOwner : null;
   let activeDb: IDBDatabase | null = null;
 
   async function loadProgress() {
-    const owner = getTrainingOwner();
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      loadError = true;
+      loading = false;
+      return;
+    }
+    const owner = resolved.owner;
     const version = ++loadVersion;
     const current = () => mounted && version === loadVersion && owner === getTrainingOwner();
     // Background history updates replace the result only after they finish.
@@ -148,6 +205,16 @@
       } catch {
         if (current()) reviewHistoryError = true;
       }
+      if (current())
+        retainProgress({
+          owner,
+          summary,
+          history,
+          knownCharacters,
+          guidedUnlockedStep,
+          savedSession,
+          reviewHistory
+        });
     } catch (error) {
       if (current()) {
         console.error('Failed to load progress data:', error);
@@ -161,7 +228,6 @@
   }
 
   onMount(() => {
-    const stopLearning = learning.start();
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync((state) => {
@@ -172,7 +238,6 @@
     });
     return () => {
       unsubscribe();
-      stopLearning();
       mounted = false;
       loadVersion++;
       if (activeDb) closeTrainingDb(activeDb);
@@ -200,6 +265,7 @@
       {/each}
     </nav>
 
+    <LearningRefreshNotice />
     <TrainingSyncStatus
       owner={trainingSyncState.owner}
       pending={trainingSyncState.pending}
@@ -208,7 +274,7 @@
       error={trainingSyncState.error}
     />
 
-    {#if loadError || learning.failed || (reviewHistoryError && !hasActivity)}
+    {#if (loadError && !summary) || learningData.phase === 'failed'}
       <div class="progress-section">
         <p role="alert">{m.progress_load_error()}</p>
         <button
@@ -216,23 +282,45 @@
           class="btn-primary"
           onclick={() => {
             void loadProgress();
-            void learning.refresh();
+            retryLearningData();
           }}>{m.progress_retry()}</button
         >
       </div>
-    {:else if loading || !learning.snapshot}
+    {:else if loading || !learningData.snapshot}
       <div class="loading-card" role="status">
         <span class="sr-only">{m.common_loading()}</span>
         <div class="skeleton loading-card" aria-hidden="true"></div>
       </div>
     {:else if summary}
-      {#if learning.snapshot.coverage === 'partial'}
-        <p role="status" class="progress-subtitle">{m.learning_coverage_partial()}</p>
+      {#if loadError}
+        <p class="notice" role="status">
+          {m.progress_load_error()}
+          <button type="button" class="link" onclick={() => void loadProgress()}
+            >{m.progress_retry()}</button
+          >
+        </p>
       {/if}
-      {#if !hasActivity && learning.snapshot.coverage === 'partial'}
+      {#if historyStatus === 'incomplete'}
+        <p role="status" class="progress-subtitle">{m.learning_coverage_partial()}</p>
+      {:else if historyStatus === 'initializing'}
+        <p role="status" class="progress-subtitle">{m.learning_history_loading()}</p>
+      {:else if historyStatus === 'unavailable'}
+        <p role="alert" class="progress-subtitle">{m.learning_history_unavailable()}</p>
+        <button
+          type="button"
+          class="btn-ghost"
+          onclick={() => {
+            void syncLearningNow({ force: true, reason: 'manual' });
+            retryLearningData();
+          }}>{m.learning_history_retry()}</button
+        >
+      {/if}
+      {#if !hasActivity && historyStatus === 'incomplete'}
         <a class="link" href={localizedHref('/settings#learning-evidence')}
           >{m.learning_next_history()}</a
         >
+      {:else if !hasActivity && !evidenceReady}
+        <!-- Initialization/unavailability status is shown above; do not claim an empty history. -->
       {:else if !hasActivity}
         <section class="progress-section progress-empty" aria-labelledby="empty-heading">
           <h2 id="empty-heading" class="section-title">{m.progress_empty_title()}</h2>
@@ -269,7 +357,7 @@
             >
           </div>
         {/if}
-        {#if view === 'overview' && !learning.snapshot?.checks.length && (summary.confusionPairs.length > 0 || summary.slowChars.length > 0)}
+        {#if view === 'overview' && !learningData.snapshot?.checks.length && (summary.confusionPairs.length > 0 || summary.slowChars.length > 0)}
           <section class="progress-section" aria-label={m.progress_attention()}>
             <ConfusionList
               confusionPairs={summary.confusionPairs}
@@ -280,9 +368,9 @@
           </section>
         {/if}
 
-        {#if characterRecords.length && (view === 'characters' || (view === 'overview' && learning.snapshot.knownCharacters.length >= 2))}
+        {#if characterRecords.length && (view === 'characters' || (view === 'overview' && learningData.snapshot.knownCharacters.length >= 2))}
           <LearningOverview
-            snapshot={learning.snapshot}
+            snapshot={learningData.snapshot}
             {characterRecords}
             unlockedLesson={guidedUnlockedStep}
             secondary={Boolean(resumeAction || optionalCheck)}
@@ -290,7 +378,7 @@
             progressView={view}
           />
         {/if}
-        {#if view !== 'history' && characterRecords.length === 0}
+        {#if view !== 'history' && characterRecords.length === 0 && evidenceReady}
           <section
             class="progress-section progress-empty"
             aria-labelledby="character-empty-heading"
@@ -310,9 +398,9 @@
           </section>
         {/if}
         {#if view === 'overview' && characterRecords.length}
-          {#if !learning.snapshot.hasMixedCheckHistory}
+          {#if !learningData.snapshot.hasMixedCheckHistory}
             <section class="check-summary" aria-label={m.progress_tab_characters()}>
-              {#if learning.snapshot.coverage !== 'partial'}<p>{m.progress_no_checks_yet()}</p>{/if}
+              {#if isHistoryReady(historyStatus)}<p>{m.progress_no_checks_yet()}</p>{/if}
               <a
                 class="link standalone-target"
                 href={localizedHref('/morse/progress?view=characters')}
@@ -451,11 +539,11 @@
         {/if}
       {/if}
     {/if}
-    {#if view === 'history' && learning.snapshot?.history.length}<details
+    {#if view === 'history' && learningData.snapshot?.history.length}<details
         class="progress-section ui-disclosure"
       >
         <summary>{m.history_learning()}</summary>
-        <LearningHistory entries={learning.snapshot.history} />
+        <LearningHistory entries={learningData.snapshot.history} />
       </details>{/if}
 
     {#if view === 'history' && (reviewHistory.length || (reviewHistoryError && hasActivity))}

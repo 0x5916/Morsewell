@@ -62,8 +62,12 @@ async function navigateToLocalizedPathIfNeeded(replace = false): Promise<void> {
 /** The preference the visitor stored on this device, if any. */
 function readStoredPreference(): LocalePreference {
   if (typeof localStorage !== 'undefined') {
-    const stored = localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY);
-    if (stored) return normalizeLocalePreference(stored);
+    try {
+      const stored = localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY);
+      if (stored) return normalizeLocalePreference(stored);
+    } catch {
+      // Storage unavailable: fall back to the URL/browser preference.
+    }
   }
 
   return 'auto';
@@ -105,8 +109,19 @@ export async function initializeBrowserLanguage(): Promise<void> {
     applyDocumentLocale(lang.value);
     return;
   }
-  applyPreference(langPreference.value);
-  await navigateToLocalizedPathIfNeeded(true);
+  // Canonicalize a bare URL with a full document navigation. Mutating
+  // `lang.value` first would destroy and recreate the whole route subtree
+  // (all mounts/loaders, scroll and focus) before the router replaces the URL.
+  const preference = langPreference.value;
+  const target =
+    preference === 'auto' ? detectLocaleFromAcceptedLanguages(browserLanguages()) : preference;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const next = localizeAppHref(current, target);
+  if (next !== current) {
+    window.location.replace(next);
+    return;
+  }
+  applyPreference(preference);
 }
 
 export function setLangPreference(
@@ -115,7 +130,11 @@ export function setLangPreference(
 ) {
   langPreference.value = preference;
   if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, preference);
+    try {
+      localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, preference);
+    } catch {
+      // The in-memory preference still applies for this document.
+    }
   }
   // Passive account reconciliation saves the preference without replacing the
   // language explicitly selected by the current URL.

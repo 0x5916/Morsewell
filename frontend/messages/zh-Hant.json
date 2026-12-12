@@ -624,6 +624,10 @@
   "learning_next_recover": "完成儲存本次練習",
   "learning_coverage_local": "學習證據已儲存在此裝置",
   "learning_coverage_partial": "此裝置上的學習紀錄尚不完整。同步完成前，新成就保持暫定狀態。",
+  "learning_history_loading": "正在載入你的學習歷史…",
+  "learning_history_unavailable_title": "學習歷史尚未載入",
+  "learning_history_unavailable": "無法載入你的帳戶歷史。你儲存的練習仍然保留。",
+  "learning_history_retry": "重新載入學習歷史",
   "learning_proficiency": "熟練度",
   "learning_retention": "長期保持",
   "learning_awarded": "已記錄",
@@ -918,5 +922,13 @@
   "test_notice_primary": "前往 {domain}",
   "test_notice_continue": "繼續測試",
   "test_notice_indicator": "測試網站",
-  "test_notice_indicator_label": "你正在造訪 Morsewell 測試網站"
+  "test_notice_indicator_label": "你正在造訪 Morsewell 測試網站",
+  "local_data_unavailable_title": "無法開啟本機資料",
+  "local_data_unavailable_body": "此瀏覽器儲存的訓練世代無效。你的學習記錄未被變更。",
+  "local_data_retry": "重試",
+  "local_data_reset": "重設本機訓練資料",
+  "local_data_reset_confirm": "確認重設",
+  "learning_refresh_failed": "正在顯示已儲存的學習資料。背景重新整理失敗。",
+  "practice_owner_switched": "練習已針對目前登入的帳戶重新開始。",
+  "common_cancel": "取消"
 }

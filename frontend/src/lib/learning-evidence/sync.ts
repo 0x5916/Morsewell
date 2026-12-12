@@ -17,6 +17,8 @@ export interface EvidenceSyncPorts {
   repository: LearningEvidenceRepository;
   isCurrent(): boolean;
   request(path: string, init?: RequestInit): Promise<Response>;
+  /** Manual refresh may retry an already-attempted loss repair once more. */
+  force?: boolean;
 }
 const current = (p: EvidenceSyncPorts) => {
   if (!p.isCurrent()) throw new DOMException('Evidence owner changed', 'AbortError');
@@ -39,6 +41,25 @@ function object(value: unknown): value is Record<string, unknown> {
 export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Promise<void> {
   const repo = ports.repository;
   current(ports);
+  // Deleted local records cannot be recovered from an incremental feed: the
+  // retained cursor already passed them. Ask for a full re-download instead.
+  const needsRepair = await repo.needsFullResync();
+  let skipDownload = false;
+  if (needsRepair) {
+    const state = await repo.getHistoryState();
+    current(ports);
+    // Automatic rounds attempt one repair per watermark; a manual refresh may
+    // retry it. Once an automatic attempt has run, later automatic rounds must
+    // not start another cursor-less download (a failed/unrecoverable repair
+    // would otherwise re-download the whole ledger on every wake while the
+    // ledger stays incomplete).
+    if (!state.repairAttempted || ports.force) {
+      await repo.beginRepair(state.completedRecordCount ?? 0);
+      current(ports);
+    } else {
+      skipDownload = true;
+    }
+  }
   const clientId = await repo.clientId();
   current(ports);
   const attempted = new Set<string>();
@@ -98,7 +119,11 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
     current(ports);
     await repo.acknowledge(accepted);
   }
+  if (skipDownload) return;
   let reset = false;
+  // Only a server-mandated reset makes a cursor-less feed authoritative for the
+  // ledger's completeness watermark.
+  let serverAuthoritativeReset = false;
   for (;;) {
     current(ports);
     const cursor = await repo.getCursor();
@@ -119,6 +144,7 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
       ) {
         await repo.resetCursor(cursor);
         reset = true;
+        serverAuthoritativeReset = true;
         continue;
       }
       throw error;
@@ -150,7 +176,14 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
     if (body.has_more && (!changes.length || body.next_cursor === cursor))
       throw new EvidenceSyncError('STALLED_EVIDENCE_CURSOR');
     current(ports);
-    await repo.applyPage(changes, body.next_cursor, cursor);
+    // Commit the completion marker in the same transaction as the final page.
+    await repo.applyPage(
+      changes,
+      body.next_cursor,
+      cursor,
+      !body.has_more,
+      serverAuthoritativeReset
+    );
     if (!body.has_more) break;
   }
   if (deferred) {

@@ -37,17 +37,23 @@ function expireCookie(name: string): void {
 export function migrateLegacyPreferences(): void {
   if (!browser || typeof localStorage === 'undefined' || typeof document === 'undefined') return;
 
-  const legacyLocale = readCookie(LEGACY_LOCALE_COOKIE);
-  if (!localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY) && legacyLocale) {
-    const preference = normalizeLocalePreference(legacyLocale);
-    if (preference !== 'auto') {
-      localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, preference);
+  try {
+    const legacyLocale = readCookie(LEGACY_LOCALE_COOKIE);
+    if (!localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY) && legacyLocale) {
+      const preference = normalizeLocalePreference(legacyLocale);
+      if (preference !== 'auto') {
+        localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, preference);
+      }
     }
-  }
 
-  const legacyLesson = readCookie(LEGACY_LESSON_COOKIE);
-  if (!localStorage.getItem(CW_STORAGE_KEYS.lesson) && legacyLesson) {
-    localStorage.setItem(CW_STORAGE_KEYS.lesson, legacyLesson);
+    const legacyLesson = readCookie(LEGACY_LESSON_COOKIE);
+    if (!localStorage.getItem(CW_STORAGE_KEYS.lesson) && legacyLesson) {
+      localStorage.setItem(CW_STORAGE_KEYS.lesson, legacyLesson);
+    }
+  } catch {
+    // Storage unavailable: keep the URL/browser locale for this document and
+    // leave the legacy cookies in place for a later visit.
+    return;
   }
 
   expireCookie(LEGACY_LOCALE_COOKIE);

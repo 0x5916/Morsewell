@@ -7,7 +7,14 @@
 import type { AttemptEvent } from '../training/v2/types';
 import { reqToPromise, withTransaction } from './training-db';
 import { OWNED_STORES } from './training-schema';
-import { enqueueFrozen, ownedRecords, payloadKey, stripOwner, type Owned } from './owned-training';
+import {
+  bumpTrainingContentRevision,
+  enqueueFrozen,
+  ownedRecords,
+  payloadKey,
+  stripOwner,
+  type Owned
+} from './owned-training';
 import { notifyTrainingDataChange } from './training-data-events';
 import type { TrainingSessionRecord } from '../training/v2/types';
 
@@ -29,9 +36,10 @@ export function createAttemptRepository(
   const save = async (attempts: AttemptEvent[]) => {
     await withTransaction(
       db,
-      [OWNED_STORES.attempts, OWNED_STORES.sessions, OWNED_STORES.outbox],
+      [OWNED_STORES.attempts, OWNED_STORES.sessions, OWNED_STORES.outbox, OWNED_STORES.meta],
       'readwrite',
       async (stores) => {
+        let changed = false;
         for (const attempt of attempts) {
           const store = stores[OWNED_STORES.attempts];
           const existing = await reqToPromise<Owned<AttemptEvent> | undefined>(
@@ -55,6 +63,7 @@ export function createAttemptRepository(
             throw new Error(`Cannot add evidence to finalized session ${session.id}`);
           }
           await reqToPromise(store.put({ ...attempt, ownerKey }));
+          changed = true;
           if (!existing && session)
             await reqToPromise(
               sessionStore.put({
@@ -67,6 +76,7 @@ export function createAttemptRepository(
             );
           await enqueueFrozen(stores, ownerKey, 'attempt', attempt);
         }
+        if (changed) await bumpTrainingContentRevision(stores, ownerKey);
       }
     );
     notifyTrainingDataChange(ownerKey, true);

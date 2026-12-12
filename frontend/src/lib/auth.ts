@@ -36,6 +36,12 @@ export class AuthStorageError extends Error {
 }
 
 let storageBlocked = false;
+let authResolved = false;
+
+/** True once initAuth() has resolved the stored session for this document. */
+export function isAuthResolved(): boolean {
+  return authResolved;
+}
 let generation = 0;
 let credentialAttempt = 0;
 let credentialController = new AbortController();
@@ -75,9 +81,29 @@ export function assertAuthSessionCurrent(session: AuthSession): void {
   if (!isAuthSessionCurrent(session)) throw new SessionChangedError();
 }
 
+/**
+ * True when a failed credential cleanup could not be confirmed, so the current
+ * owner is unresolved rather than a genuine guest.
+ */
+export function isAuthStorageBlocked(): boolean {
+  return storageBlocked;
+}
+
 /** Rehydrate user from stored tokens on app start */
 export function initAuth() {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    initAuthUnsafe();
+  } catch {
+    // A browser that blocks storage reads entirely must still render the public
+    // shell; auth resolves as unavailable instead of crashing the layout.
+    storageBlocked = true;
+    user.set(null);
+    authResolved = true;
+  }
+}
+
+function initAuthUnsafe() {
   if (storageBlocked) {
     try {
       // After failed cleanup, recover only from empty storage or a successful local login.
@@ -93,6 +119,7 @@ export function initAuth() {
   const token = readAuth(AUTH_STORAGE_KEYS.accessToken);
   const username = readAuth(AUTH_STORAGE_KEYS.username);
   user.set(token && username ? { username } : null);
+  authResolved = true;
 }
 
 export async function register(username: string, email: string, password: string): Promise<void> {

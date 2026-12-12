@@ -125,24 +125,20 @@ describe('migration banner state', () => {
       )
     ).toMatchObject({
       kind: 'sync-pending',
-      critical: true,
+      critical: false,
       canRetry: true
     });
   });
 
-  it('does not offer a duplicate retry while synchronization is running', () => {
-    expect(
-      resolveMigrationBanner(
-        input({
-          signedIn: true,
-          owner: 'account:a',
-          training: { ...base.training, pending: 2, syncing: true }
-        })
-      )
-    ).toMatchObject({
-      kind: 'sync-pending',
-      canRetry: false
-    });
+  it('does not announce a pending backlog while a round is still running', () => {
+    const state = resolveMigrationBanner(
+      input({
+        signedIn: true,
+        owner: 'account:a',
+        training: { ...base.training, pending: 2, syncing: true }
+      })
+    );
+    expect(state?.kind).not.toBe('sync-pending');
   });
 
   it('surfaces failed or permanently rejected synchronization', () => {
@@ -224,7 +220,7 @@ describe('migration banner dismissal', () => {
       input({
         signedIn: true,
         owner: 'account:a',
-        training: { ...base.training, pending: 1 }
+        training: { ...base.training, pending: 1, error: 'TRAINING_SYNC_FAILED' }
       })
     )!;
     const storage = memoryStorage();
