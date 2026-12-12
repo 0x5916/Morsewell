@@ -181,12 +181,15 @@
   function dismiss() {
     if (!bannerState) return;
     const wasCritical = bannerState.critical;
+    const active = document.activeElement;
+    const focusInsideBanner =
+      active instanceof HTMLElement && Boolean(active.closest('.migration-banner'));
     dismissMigrationBanner(bannerState, storage);
     locallyDismissed = bannerState.signature;
     dismissalNonce++;
-    // The fixed critical rail is removed from the DOM on dismissal; return
-    // keyboard focus to the page content instead of dropping it to <body>.
-    if (wasCritical)
+    // The banner is removed from the DOM on dismissal; return keyboard focus
+    // to the page content instead of dropping it to <body>.
+    if (wasCritical || focusInsideBanner)
       requestAnimationFrame(() => {
         const main = document.querySelector('main#main-content');
         if (main instanceof HTMLElement) main.focus();
