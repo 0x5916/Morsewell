@@ -88,7 +88,7 @@ Morsewell should feel **clear, approachable, focused, and trustworthy**.
 - **Trust:** Honest progress reporting and no exaggerated claims.
 - **Openness:** Free, independent, Apache-2.0 open source, without advertising or third-party analytics.
 
-Forest Jade is the primary action color across three palettes. Neutral (Jade & Graphite) and System appearance are the defaults. Warm (Jade & Linen) and Cool (Jade & Slate) offer alternate surface tones in both light and dark modes. Gold is a sparse decorative accent. The exact semantic colors and shared visual tokens live in [app.css](frontend/src/app.css). Preserve the original paddle artwork and favicon geometry and colors; the navigation wordmark is text-only. Use the existing components and visual conventions in the frontend source as the baseline.
+Deep Jade is the primary action color on a neutral Graphite canvas. System appearance and the neutral temperature are the defaults; the continuous color-temperature control mixes Graphite toward Slate (cool) or Linen (warm) in OKLab, in both light and dark modes. Selected states use a neutral Graphite selection surface that follows the active temperature, marked with Jade accents, rather than accent-filled controls. Gold is a sparse decorative accent. The exact semantic colors and shared visual tokens live in [app.css](frontend/src/app.css). Preserve the original paddle artwork and favicon geometry and colors; the navigation wordmark is text-only. Use the existing components and visual conventions in the frontend source as the baseline.
 
 ## Evidence on Hand
 

@@ -566,6 +566,7 @@
     grid-column: 1;
     grid-row: 1 / 7;
     background: var(--bg-surface);
+    box-shadow: inset 0 0 0 1px var(--border-card);
     border-radius: var(--radius-lg);
     z-index: -1;
   }

@@ -237,9 +237,9 @@
   }
 
   .char-chip.is-active {
-    background-color: var(--bg-surface);
+    background-color: var(--selection-bg);
     border-color: var(--learning-current);
-    color: var(--learning-current);
+    color: var(--text-primary);
     box-shadow: inset 0 0 0 1px var(--learning-current);
   }
 

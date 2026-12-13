@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { renderedColor } from './rendered-color';
 
 const LOCALES = ['en', 'de', 'ja', 'zh-Hans', 'zh-Hant'] as const;
 
@@ -105,14 +106,16 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(account.locator('svg').first()).toBeVisible();
       await expect(navbar.getByRole('link', { name: 'Morsewell', exact: true })).toBeVisible();
       await expect(navbar.locator('img')).toHaveCount(0);
-      await expect(page.locator('body')).toHaveCSS(
-        'background-color',
-        theme === 'dark' ? 'rgb(25, 27, 28)' : 'rgb(244, 244, 241)'
-      );
-      await expect(page.locator('body')).toHaveCSS(
-        'color',
-        theme === 'dark' ? 'rgb(235, 239, 235)' : 'rgb(37, 44, 40)'
-      );
+      const body = page.locator('body');
+      const dark = theme === 'dark';
+      await expect.poll(() => renderedColor(body)).toEqual(dark ? [18, 18, 18] : [245, 245, 245]);
+      await expect
+        .poll(() => renderedColor(body, 'color'))
+        .toEqual(dark ? [242, 242, 242] : [23, 23, 23]);
+      expect(await renderedColor(body, '--brand')).toEqual([11, 153, 109]);
+      await expect
+        .poll(() => renderedColor(body, '--accent'))
+        .toEqual(dark ? [73, 220, 160] : [5, 107, 75]);
       const brand = await navbar.locator('.navbar-brand').boundingBox();
       const learn = await navbar.getByRole('link', { name: 'Learn', exact: true }).boundingBox();
       const forum = await navbar.getByRole('link', { name: 'Forum', exact: true }).boundingBox();
@@ -149,9 +152,9 @@ test('guest account menu and system theme remain available on mobile', async ({ 
   await page.goto('/en');
   const account = page.locator('.navbar-account .navbar-user-btn');
   await expect(account).toBeVisible();
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(25, 27, 28)');
+  await expect.poll(() => renderedColor(page.locator('body'))).toEqual([18, 18, 18]);
   await page.emulateMedia({ colorScheme: 'light' });
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 244, 241)');
+  await expect.poll(() => renderedColor(page.locator('body'))).toEqual([245, 245, 245]);
   await account.focus();
   await page.keyboard.press('Space');
   await expect(page.getByRole('menuitem', { name: 'Login', exact: true })).toHaveAttribute(

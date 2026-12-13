@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @import './lib/styles/layout.css';
 
-/* Share the dark-mode condition between the three palette tables. */
+/* Explicit appearance takes precedence over the system scheme. */
 @custom-variant dark-mode {
   &[data-theme='dark'] {
     @slot;
@@ -17,25 +17,86 @@
   color-scheme: light;
   background-color: var(--bg-base);
 
-  /* Forest Jade / Graphite is the default. */
-  --bg-base: #f4f4f1;
-  --bg-surface: #fffffe;
-  --bg-inset: #e8e9e5;
-  --border: #c9ccc6;
-  --border-card: #d2d5ce;
-  --border-subtle: #daddd6;
-  --border-control: #767b73;
-  --border-control-hover: #596258;
-  --text-primary: #252c28;
-  --text-secondary: #48514c;
-  --text-muted: #5d665f;
-  --text-label: #515b54;
-  --accent: #27694e;
-  --accent-cta-h: #1f573f;
-  --accent-pressed: #174630;
+  /* Deep Jade. The intermediate 450 keeps pressed dark actions legible. */
+  --jade-50: #edfcf6;
+  --jade-100: #d2f9e8;
+  --jade-200: #aff3d6;
+  --jade-300: #81e9bd;
+  --jade-400: #49dca0;
+  --jade-450: #24b881;
+  --jade-500: #0b996d;
+  --jade-600: #07835d;
+  --jade-700: #056b4b;
+  --jade-800: #04563d;
+  --jade-900: #044231;
+  --jade-950: #062b20;
+
+  --brand: var(--jade-500);
+  --accent: var(--jade-700);
+  --accent-cta-h: var(--jade-800);
+  --accent-pressed: var(--jade-900);
   --on-accent: #ffffff;
-  --focus-color: #236b50;
-  --selection-bg: #e2eee5;
+  --focus-color: var(--jade-600);
+  --temperature-thumb: #ffffff;
+  --temperature-thumb-border: var(--text-secondary);
+  --temperature-track: linear-gradient(to right, #b3c7dc, #d6d6d6, #dfc19c);
+
+  --graphite-bg-base: #f5f5f5;
+  --graphite-bg-surface: #ffffff;
+  --graphite-input-bg: #fafafa;
+  --graphite-border: #e5e5e5;
+  --graphite-selection-bg: #e8e8e8;
+  --graphite-text-primary: #171717;
+  --graphite-text-secondary: #666666;
+
+  /* Mix Graphite toward Slate or Linen. Selected surfaces follow the same temperature. */
+  --temperature-amount: 0%;
+  --bg-base: color-mix(
+    in oklab,
+    var(--graphite-bg-base),
+    var(--target-bg-base) var(--temperature-amount)
+  );
+  --input-bg: color-mix(
+    in oklab,
+    var(--graphite-input-bg),
+    var(--target-input-bg) var(--temperature-amount)
+  );
+  --border: color-mix(
+    in oklab,
+    var(--graphite-border),
+    var(--target-border) var(--temperature-amount)
+  );
+  --selection-bg: color-mix(
+    in oklab,
+    var(--graphite-selection-bg),
+    var(--target-selection-bg) var(--temperature-amount)
+  );
+  --text-primary: color-mix(
+    in oklab,
+    var(--graphite-text-primary),
+    var(--target-text-primary) var(--temperature-amount)
+  );
+  --text-secondary: color-mix(
+    in oklab,
+    var(--graphite-text-secondary),
+    var(--target-text-secondary) var(--temperature-amount)
+  );
+  --bg-surface: color-mix(
+    in oklab,
+    var(--graphite-bg-surface),
+    var(--target-bg-surface) var(--temperature-amount)
+  );
+  --bg-inset: color-mix(in oklab, var(--bg-surface), var(--border) 70%);
+  --border-subtle: var(--border);
+  --border-card: color-mix(in oklab, var(--border), var(--text-secondary) 14%);
+  --border-control: color-mix(in oklab, var(--text-secondary), var(--bg-base) 12%);
+  --border-control-hover: var(--text-label);
+  --text-muted: var(--text-secondary);
+  --text-label: color-mix(in oklab, var(--text-secondary), var(--text-primary) 28%);
+  --control-disabled-bg: var(--border);
+  --control-disabled-fg: var(--text-label);
+  --heat-0: var(--bg-inset);
+
   --status-good: #1f6262;
   --status-ok: #76551c;
   --status-bad: #943e39;
@@ -47,20 +108,16 @@
   --result-good-bg: #e4efe8;
   --result-bad-bg: #f5e6e2;
   --on-danger: #ffffff;
-  --heat-0: #eaece7;
   --heat-1: #6a8777;
   --heat-2: #4d7060;
   --heat-3: #305940;
   --heat-4: #1c432f;
-  --control-disabled-bg: #e0e2dc;
-  --control-disabled-fg: #5e645b;
 
-  /* Roles which deliberately share a color across every Forest Jade palette. */
+  /* Shared semantic roles. */
   --brand-gold: #eac384;
   --accent-cta: var(--accent);
   --danger: var(--status-bad);
   --link: var(--accent);
-  --input-bg: var(--bg-surface);
   --input-placeholder: var(--text-muted);
   --progress-track: var(--bg-inset);
   --progress-fill: var(--accent);
@@ -163,24 +220,21 @@
     color-scheme: dark;
     --shadow-menu: 0 2px 10px rgba(0, 0, 0, 0.45);
     --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.5);
-    --bg-base: #191b1c;
-    --bg-surface: #252829;
-    --bg-inset: #313536;
-    --border: #414645;
-    --border-card: #484d4b;
-    --border-subtle: #373c3b;
-    --border-control: #89938e;
-    --border-control-hover: #a6b0ab;
-    --text-primary: #ebefeb;
-    --text-secondary: #cad1cc;
-    --text-muted: #acb5af;
-    --text-label: #bac4bd;
-    --accent: #85d1a4;
-    --accent-cta-h: #a2dfbb;
-    --accent-pressed: #70bd92;
-    --on-accent: #192e22;
-    --focus-color: #94dfb1;
-    --selection-bg: #2a3e33;
+    --graphite-bg-base: #121212;
+    --graphite-bg-surface: #1e1e1e;
+    --graphite-input-bg: #252525;
+    --graphite-border: #333333;
+    --graphite-selection-bg: #2b2b2b;
+    --graphite-text-primary: #f2f2f2;
+    --graphite-text-secondary: #a3a3a3;
+    --accent: var(--jade-400);
+    --accent-cta-h: var(--jade-300);
+    --accent-pressed: var(--jade-450);
+    --on-accent: var(--jade-950);
+    --focus-color: var(--jade-400);
+    --temperature-thumb: #d4d4d4;
+    --temperature-thumb-border: var(--bg-base);
+    --temperature-track: linear-gradient(to right, #647c97, #828282, #a58969);
     --status-good: #8acbc3;
     --status-ok: #e2c484;
     --status-bad: #eba298;
@@ -192,169 +246,48 @@
     --result-good-bg: #263b30;
     --result-bad-bg: #402f2d;
     --on-danger: #35201d;
-    --heat-0: #2f3432;
     --heat-1: #6b8979;
     --heat-2: #88a992;
     --heat-3: #a7c9ab;
     --heat-4: #cbe6cb;
-    --control-disabled-bg: #343937;
-    --control-disabled-fg: #aab3ad;
+  }
+}
+
+:root:not([data-palette='warm']) {
+  --target-bg-base: #f4f6f9;
+  --target-bg-surface: #ffffff;
+  --target-input-bg: #f8fafc;
+  --target-border: #dde3eb;
+  --target-selection-bg: #e1e6ed;
+  --target-text-primary: #182230;
+  --target-text-secondary: #596779;
+  @variant dark-mode {
+    --target-bg-base: #10151c;
+    --target-bg-surface: #19212b;
+    --target-input-bg: #222c38;
+    --target-border: #344050;
+    --target-selection-bg: #2a3442;
+    --target-text-primary: #eef2f7;
+    --target-text-secondary: #a3afbf;
   }
 }
 
 :root[data-palette='warm'] {
-  --bg-base: #f5f0e6;
-  --bg-surface: #fffdf7;
-  --bg-inset: #ebe4d6;
-  --border: #cfc8b9;
-  --border-card: #d8d1c2;
-  --border-subtle: #e1dace;
-  --border-control: #7d786a;
-  --border-control-hover: #625d51;
-  --text-primary: #2c2d26;
-  --text-secondary: #4e5045;
-  --text-muted: #636455;
-  --text-label: #515548;
-  --accent: #306548;
-  --accent-cta-h: #24553b;
-  --accent-pressed: #1c4531;
-  --on-accent: #ffffff;
-  --focus-color: #286848;
-  --selection-bg: #e4edd9;
-  --status-good: #245f5a;
-  --status-ok: #775414;
-  --status-bad: #943f36;
-  --status-extra: #695179;
-  --status-good-tint: #e3f1e8;
-  --status-ok-tint: #f6ecd2;
-  --status-bad-tint: #f7e5dc;
-  --status-extra-tint: #efe7f0;
-  --result-good-bg: #e4efe4;
-  --result-bad-bg: #f7e5dd;
-  --on-danger: #ffffff;
-  --heat-0: #efe9dc;
-  --heat-1: #708567;
-  --heat-2: #4c7154;
-  --heat-3: #315b41;
-  --heat-4: #1f422e;
-  --control-disabled-bg: #e3ded1;
-  --control-disabled-fg: #625f53;
-
+  --target-bg-base: #f7f6f3;
+  --target-bg-surface: #ffffff;
+  --target-input-bg: #fbfaf8;
+  --target-border: #e7e4dd;
+  --target-selection-bg: #eae7e1;
+  --target-text-primary: #1c1a18;
+  --target-text-secondary: #6d6860;
   @variant dark-mode {
-    --bg-base: #1d1d19;
-    --bg-surface: #292923;
-    --bg-inset: #35342c;
-    --border: #46453b;
-    --border-card: #4d4c40;
-    --border-subtle: #3c3c33;
-    --border-control: #8c8c7a;
-    --border-control-hover: #b0ad98;
-    --text-primary: #f2f0e5;
-    --text-secondary: #d3d1c2;
-    --text-muted: #b4b3a2;
-    --text-label: #c5c5b3;
-    --accent: #93ce9d;
-    --accent-cta-h: #a8deaf;
-    --accent-pressed: #7eb98a;
-    --on-accent: #1b2d20;
-    --focus-color: #a1dda8;
-    --selection-bg: #303f2f;
-    --status-good: #8dc9bb;
-    --status-ok: #e0c37f;
-    --status-bad: #eda397;
-    --status-extra: #c8b1d2;
-    --status-good-tint: #293d34;
-    --status-ok-tint: #3e3726;
-    --status-bad-tint: #452f2b;
-    --status-extra-tint: #39303f;
-    --result-good-bg: #283a2e;
-    --result-bad-bg: #422e29;
-    --on-danger: #361f18;
-    --heat-0: #302f28;
-    --heat-1: #728665;
-    --heat-2: #90a97b;
-    --heat-3: #abc58f;
-    --heat-4: #cbe5aa;
-    --control-disabled-bg: #36372e;
-    --control-disabled-fg: #a3a494;
-  }
-}
-
-:root[data-palette='cool'] {
-  --bg-base: #edf2f5;
-  --bg-surface: #fbfdff;
-  --bg-inset: #dfe7ec;
-  --border: #c2ccd3;
-  --border-card: #cdd6dc;
-  --border-subtle: #d8e0e6;
-  --border-control: #707e89;
-  --border-control-hover: #536674;
-  --text-primary: #202d34;
-  --text-secondary: #40525f;
-  --text-muted: #546572;
-  --text-label: #475b68;
-  --accent: #15674d;
-  --accent-cta-h: #0d553f;
-  --accent-pressed: #094431;
-  --on-accent: #ffffff;
-  --focus-color: #12694e;
-  --selection-bg: #d9ebe4;
-  --status-good: #126368;
-  --status-ok: #745318;
-  --status-bad: #913d43;
-  --status-extra: #415c7d;
-  --status-good-tint: #def0ef;
-  --status-ok-tint: #f4ebd9;
-  --status-bad-tint: #f7e4e6;
-  --status-extra-tint: #e5eaf4;
-  --result-good-bg: #ddeeea;
-  --result-bad-bg: #f4e4e8;
-  --on-danger: #ffffff;
-  --heat-0: #e6ecf0;
-  --heat-1: #65877d;
-  --heat-2: #467064;
-  --heat-3: #275a4a;
-  --heat-4: #104534;
-  --control-disabled-bg: #dce4e9;
-  --control-disabled-fg: #586671;
-
-  @variant dark-mode {
-    --bg-base: #141c22;
-    --bg-surface: #202b32;
-    --bg-inset: #2b373f;
-    --border: #3b4952;
-    --border-card: #45545e;
-    --border-subtle: #313f47;
-    --border-control: #82949f;
-    --border-control-hover: #adc1ca;
-    --text-primary: #eaf1f5;
-    --text-secondary: #c5d2d9;
-    --text-muted: #a8bac4;
-    --text-label: #bbcad3;
-    --accent: #7bd4a6;
-    --accent-cta-h: #9de4bb;
-    --accent-pressed: #61be90;
-    --on-accent: #142e24;
-    --focus-color: #86dfb2;
-    --selection-bg: #233e35;
-    --status-good: #86ccd0;
-    --status-ok: #e2c584;
-    --status-bad: #f0a0a6;
-    --status-extra: #aac3e5;
-    --status-good-tint: #263d42;
-    --status-ok-tint: #403928;
-    --status-bad-tint: #432e34;
-    --status-extra-tint: #2d394c;
-    --result-good-bg: #243d38;
-    --result-bad-bg: #422f35;
-    --on-danger: #341f26;
-    --heat-0: #29343d;
-    --heat-1: #628a7c;
-    --heat-2: #79ac97;
-    --heat-3: #a2ccb5;
-    --heat-4: #c5ebd4;
-    --control-disabled-bg: #303e47;
-    --control-disabled-fg: #a5b5be;
+    --target-bg-base: #12110f;
+    --target-bg-surface: #1a1917;
+    --target-input-bg: #201f1d;
+    --target-border: #33312d;
+    --target-selection-bg: #2b2925;
+    --target-text-primary: #f2f0eb;
+    --target-text-secondary: #a8a29a;
   }
 }
 
@@ -814,8 +747,7 @@ button.training-start {
 }
 
 /* Segmented picker: one current option among a few (heatmap years, trainer
-   modes). Quiet option chrome — the selected item steps the accent edge and
-   ink, never a filled control. A label may wrap a visually hidden radio; the
+   modes). A label may wrap a visually hidden radio; the
    checked and focused states pair with `input:checked + .segmented-item` and
    `input:focus-visible + .segmented-item`. */
 .segmented {
@@ -853,8 +785,9 @@ button.training-start {
 .segmented-item[aria-pressed='true'],
 .segmented-item[aria-current='true'],
 .segmented input:checked + .segmented-item {
+  background-color: var(--selection-bg);
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -862,7 +795,7 @@ button.training-start {
 .segmented input:focus-visible + .segmented-item,
 .segmented[data-arrow-focus] input:focus + .segmented-item {
   outline: 2px solid var(--focus-color);
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 
 .input,
@@ -1058,6 +991,11 @@ summary:focus-visible,
     border: 1px solid #ccc !important;
     box-shadow: none !important;
   }
+}
+
+/* Keep the canvas and controls in step with the thumb during live previews. */
+:root:has(#temperature:is(:active, :focus-visible)) * {
+  transition-duration: 0s !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

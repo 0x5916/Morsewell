@@ -86,8 +86,14 @@
   hyphens: auto;
   border-bottom: 2px solid transparent;
 }
+.section-nav a:hover {
+  background: var(--bg-inset);
+  color: var(--text-primary);
+}
 .section-nav a[aria-current] {
-  color: var(--accent);
+  background: var(--selection-bg);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-primary);
   border-color: var(--accent);
   font-weight: 600;
 }
@@ -211,7 +217,7 @@
 }
 
 .navbar-link.active {
-  color: var(--accent);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -394,6 +400,10 @@
 }
 
 .bottom-nav-item.active {
+  color: var(--text-primary);
+}
+
+.bottom-nav-item.active .bottom-nav-icon {
   color: var(--accent);
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TemperatureSlider from '#lib/components/settings/TemperatureSlider.svelte';
   import {
     learningSyncState,
     syncLearningNow,
@@ -75,7 +76,7 @@
   import SettingsAccountData from '#lib/components/settings/SettingsAccountData.svelte';
   import { clearDeletedAccountData, resetAccountProgress } from '#lib/account-data.ts';
   import { downloadAccountData } from '#lib/data/account-export.ts';
-  import { themePreference, setPalette, setTheme } from '#lib/theme.svelte.ts';
+  import { themePreference, setTheme } from '#lib/theme.svelte.ts';
   import { Volume2 } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -702,17 +703,7 @@
   <section class="panel panel--ledger" id="preferences" aria-labelledby="preferences-title">
     {@render sectionHeading(detail, m.settings_appearance_title(), 'preferences-title')}
     <div class="settings-form">
-      <SegmentedControl
-        name="palette"
-        label={m.settings_palette_label()}
-        options={[
-          { value: 'neutral', label: m.palette_neutral() },
-          { value: 'warm', label: m.palette_warm() },
-          { value: 'cool', label: m.palette_cool() }
-        ]}
-        value={themePreference.palette}
-        onchange={setPalette}
-      />
+      <TemperatureSlider />
       <SegmentedControl
         name="theme"
         label={m.settings_theme_label()}

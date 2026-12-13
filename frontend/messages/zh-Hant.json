@@ -263,7 +263,7 @@
   "settings_new_password_label": "新密碼",
   "settings_confirm_new_password_label": "確認新密碼",
   "settings_password_min_length": "密碼必須最少包含 8 個字元。",
-  "settings_palette_label": "配色方案",
+  "settings_temperature_label": "色溫",
   "palette_neutral": "中性",
   "palette_warm": "暖色",
   "palette_cool": "冷色",

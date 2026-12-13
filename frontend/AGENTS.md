@@ -26,7 +26,8 @@ The root [AGENTS.md](../AGENTS.md) also applies. This file retains frontend impl
 
 ## Visual system
 
-- Use the approved Forest Jade palette with light neutral surfaces and neutral charcoal dark surfaces in both themes for `--accent`/`--accent-cta`, semantic `--status-good`/`--status-ok`/`--status-bad`/`--status-extra`, flat surfaces, 2–6px `--radius-*`, and the 4px `--space-*` rhythm.
+- Use the approved Deep Jade palette (`--jade-50` … `--jade-950`) on light neutral Graphite surfaces and neutral charcoal Graphite surfaces in dark mode for `--accent`/`--accent-cta`, semantic `--status-good`/`--status-ok`/`--status-bad`/`--status-extra`, flat surfaces, 2–6px `--radius-*`, and the 4px `--space-*` rhythm.
+- The continuous `-100` … `100` color-temperature control (5° steps) mixes Graphite toward Slate (cool) or Linen (warm) with OKLab `color-mix`. Selected states keep a neutral, temperature-tinted selection surface with Jade accent marks instead of an accent fill.
 - All color literals belong in `src/app.css`. Never hard-code hex colors or arbitrary utility colors in Svelte components; read `var(--token)`.
 - Cards must stay flat without hover/lift unless the whole element is an interactive link or button.
 - Use the installed Lucide icons (`@lucide/svelte`), never emoji UI icons.
@@ -54,3 +55,5 @@ npm run build
 `verify` includes Vitest; use a separate `test` run for focused iteration or when an earlier gate blocks the full run, without repeating already-passed tests unnecessarily.
 
 Capture exit codes, test counts, and `git status --short` before declaring completion. Document blocked gates accurately; browser interaction is required to verify complete session behavior.
+
+`npm run icons` regenerates the social card as well as the app icons. Byte-identical output requires the approved Avenir Next/Trebuchet MS font stack described in [README.md](README.md); do not replace the approved card when a host rasterizes it differently.

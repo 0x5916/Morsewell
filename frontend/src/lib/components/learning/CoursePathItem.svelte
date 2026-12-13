@@ -109,7 +109,7 @@
   }
 
   .is-current {
-    color: var(--learning-current);
+    color: var(--text-primary);
   }
 
   .is-locked {
@@ -132,6 +132,7 @@
   }
 
   .status-current {
+    background-color: var(--selection-bg);
     color: var(--learning-current);
   }
 
@@ -183,7 +184,7 @@
   }
 
   .status-text-current {
-    color: var(--learning-current);
+    color: var(--text-primary);
     font-weight: 600;
   }
 

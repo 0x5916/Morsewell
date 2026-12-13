@@ -7,7 +7,7 @@
 // Approved usage:
 //   - full-detail artwork cropped to its visible bounds, scaled to 75% of the
 //     tile width, and centered on warm paper: 192/512 app icons and Apple touch;
-//   - full-detail artwork on warm paper: the 1200x630 social card;
+//   - full-detail artwork on neutral graphite paper: the 1200x630 social card;
 //   - small-size colour artwork with a 0.75px warm-paper rim on a transparent
 //     background: favicon PNGs and ICO.
 //
@@ -42,11 +42,9 @@ function token(name, source = lightPalette) {
   if (!value) throw new Error(`Missing brand token: ${name}`);
   return value;
 }
-const SOCIAL_PAPER = token('bg-base');
-const INK = token('text-primary');
-const MUTED = token('text-secondary');
-const FOREST = token('accent');
-const GOLD = token('brand-gold');
+const SOCIAL_PAPER = token('graphite-bg-base');
+const INK = token('graphite-text-primary');
+const ACCENT = token('jade-700');
 const PAPER_RGB = { r: 0xf3, g: 0xf2, b: 0xed };
 
 // The small artwork's supplied viewBox is its optical crop. The favicon rim is
@@ -224,14 +222,14 @@ async function renderFavicon(size) {
     .toBuffer();
 }
 
+// Optical left alignment accounts for the different side bearings of the three lines.
 function socialCardText() {
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect x="560" y="180" width="56" height="4" rx="2" fill="${GOLD}"/>
-  <text x="560" y="286" font-family="'Avenir Next', Avenir, 'Trebuchet MS', sans-serif" font-size="76" font-weight="700" letter-spacing="-2" fill="${INK}">Morsewell</text>
-  <text x="560" y="354" font-family="'Avenir Next', Avenir, 'Trebuchet MS', sans-serif" font-size="32" font-weight="500" fill="${INK}">Learn the code. Communicate well.</text>
-  <text x="560" y="414" font-family="'Avenir Next', Avenir, 'Trebuchet MS', sans-serif" font-size="24" fill="${MUTED}">Guided Koch lessons, free practice,</text>
-  <text x="560" y="448" font-family="'Avenir Next', Avenir, 'Trebuchet MS', sans-serif" font-size="24" fill="${MUTED}">and clear progress.</text>
-  <text x="560" y="526" font-family="'Avenir Next', Avenir, 'Trebuchet MS', sans-serif" font-size="20" font-weight="600" letter-spacing="1.5" fill="${FOREST}">FREE · NO ACCOUNT NEEDED TO START</text>
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
+  <g font-family="'Avenir Next', Avenir, 'Trebuchet MS', sans-serif" fill="${INK}">
+    <text x="540" y="285" font-size="94" font-weight="700" letter-spacing="-3">Morsewell</text>
+    <text x="544" y="352" font-size="37" font-weight="600" letter-spacing="-.6">Learn the code. Communicate well.</text>
+    <text x="545" y="418" font-size="33" font-weight="600" fill="${ACCENT}">Morse code lessons and practice</text>
+  </g>
 </svg>`);
 }
 
@@ -277,16 +275,21 @@ async function generate() {
     .png()
     .toBuffer();
   const socialIcon = await sharp(materialSource).resize(420, 420).png().toBuffer();
-  const social = await sharp(socialBase)
+  // Rasterize the type at 4×, then downsample once to smooth small strokes.
+  const textLayer = await sharp(socialCardText(), { density: 72 * 4 })
+    .resize(1200, 630, { kernel: sharp.kernel.lanczos3 })
+    .png()
+    .toBuffer();
+  const social = sharp(socialBase)
     .composite([
       { input: socialIcon, left: 80, top: 105 },
-      { input: socialCardText(), left: 0, top: 0 }
+      { input: textLayer, left: 0, top: 0 }
     ])
-    .flatten({ background: PAPER })
+    .flatten({ background: SOCIAL_PAPER })
     .removeAlpha()
-    .png()
-    .toFile(path.join(outDir, 'og-image.png'));
-  console.log(`wrote static/og-image.png (${social.width}x${social.height})`);
+    .png();
+  const { width, height } = await social.toFile(path.join(outDir, 'og-image.png'));
+  console.log(`wrote static/og-image.png (${width}x${height})`);
 
   const manifest = {
     name: 'Morsewell',
@@ -298,7 +301,7 @@ async function generate() {
     scope: '/',
     display: 'standalone',
     background_color: SOCIAL_PAPER.toUpperCase(),
-    theme_color: token('bg-base', darkPalette).toUpperCase(),
+    theme_color: token('graphite-bg-base', darkPalette).toUpperCase(),
     categories: ['education'],
     icons: [
       { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

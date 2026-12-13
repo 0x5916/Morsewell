@@ -111,7 +111,7 @@ it('downloads every cloud page and only this account’s additional local record
     preferences: {
       sound: { target_daily_minutes: 10 },
       email: { support: true },
-      device: { theme: 'dark', palette: 'warm' }
+      device: { theme: 'dark', palette: 100 }
     },
     learning_progress: {
       attempts: [{ id: 'synced' }],
