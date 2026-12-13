@@ -263,7 +263,7 @@
   "settings_new_password_label": "New Password",
   "settings_confirm_new_password_label": "Confirm New Password",
   "settings_password_min_length": "Password must be at least 8 characters.",
-  "settings_palette_label": "Color palette",
+  "settings_temperature_label": "Color temperature",
   "palette_neutral": "Neutral",
   "palette_warm": "Warm",
   "palette_cool": "Cool",

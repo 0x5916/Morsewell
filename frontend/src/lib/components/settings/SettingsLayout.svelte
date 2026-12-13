@@ -370,7 +370,7 @@
     .section-links a[aria-current] {
       background: var(--selection-bg);
       box-shadow: inset 3px 0 var(--accent);
-      color: var(--accent);
+      color: var(--text-primary);
       font-weight: 600;
     }
   }

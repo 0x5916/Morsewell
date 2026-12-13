@@ -169,6 +169,8 @@
     text-underline-offset: 0.2em;
   }
   .language-options button[aria-pressed='true'] {
+    color: var(--text-primary);
+    text-decoration-color: var(--accent);
     font-weight: 600;
   }
   .language-options button:focus-visible,

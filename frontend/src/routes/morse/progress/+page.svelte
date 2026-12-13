@@ -717,6 +717,7 @@
   .progress-empty {
     padding: min(var(--space-6), 24px);
     background: var(--bg-surface);
+    box-shadow: inset 0 0 0 1px var(--border-card);
     border-radius: var(--radius-lg);
     align-items: flex-start;
     gap: var(--space-4);

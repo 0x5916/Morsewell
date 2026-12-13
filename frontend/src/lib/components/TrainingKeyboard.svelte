@@ -215,9 +215,9 @@
     outline-offset: -2px;
   }
   .key:active:enabled .cap {
-    background: var(--accent-pressed);
-    color: var(--on-accent);
-    border-color: var(--accent-pressed);
+    background: var(--selection-bg);
+    color: var(--text-primary);
+    border-color: var(--accent);
   }
   .key:disabled {
     cursor: default;

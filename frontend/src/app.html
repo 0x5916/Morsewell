@@ -17,8 +17,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#F4F4F1" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#191B1C" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F5F5F5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)" />
     <script>
       // Non-authoritative session hint: a stored session may exist, so guest
       // chrome must not be painted before hydration. This never grants access,
@@ -55,8 +55,11 @@
         if (theme === 'light' || theme === 'dark') {
           document.documentElement.dataset.theme = theme;
         }
-        if (palette === 'warm' || palette === 'cool') {
-          document.documentElement.dataset.palette = palette;
+        const temperature = palette === 'cool' ? -100 : palette === 'warm' ? 100 : Number(palette);
+        if (Math.abs(temperature) <= 100 && temperature % 5 === 0) {
+          const root = document.documentElement;
+          root.dataset.palette = temperature > 0 ? 'warm' : temperature < 0 ? 'cool' : 'neutral';
+          root.style.setProperty('--temperature-amount', Math.abs(temperature) + '%');
         }
       } catch {
         // Use the system appearance when the browser blocks storage.
@@ -67,15 +70,25 @@
   <body data-sveltekit-preload-data="hover">
     <div style="display: contents">%sveltekit.body%</div>
     <script>
-      // Align prerendered Settings radios with the first paint, before hydration.
+      // Align prerendered Settings controls with the first paint, before hydration.
       {
         const root = document.documentElement;
-        const saved = {
-          theme: root.dataset.theme || 'auto',
-          palette: root.dataset.palette || 'neutral'
-        };
-        for (const radio of document.querySelectorAll('#preferences input[type=radio]')) {
-          if (Object.hasOwn(saved, radio.name)) radio.checked = radio.value === saved[radio.name];
+        for (const radio of document.querySelectorAll('#preferences input[name=theme]')) {
+          radio.checked = radio.value === (root.dataset.theme || 'auto');
+        }
+        const slider = document.querySelector('#preferences input[name=temperature]');
+        if (slider) {
+          const amount = parseFloat(root.style.getPropertyValue('--temperature-amount')) || 0;
+          slider.value = root.dataset.palette === 'warm' ? amount : -amount;
+          for (const preset of document.querySelectorAll('#preferences .presets button')) {
+            // Reuse the prerendered translation for intermediate values as well as presets.
+            if (Math.sign(Number(preset.value)) === Math.sign(slider.valueAsNumber)) {
+              const label = preset.textContent.trim();
+              slider.setAttribute('aria-valuetext', amount ? `${label} ${amount}%` : label);
+            }
+            if (preset.value === slider.value) preset.setAttribute('aria-current', 'true');
+            else preset.removeAttribute('aria-current');
+          }
         }
 
         // Use the resolved canvas for the browser chrome, including live System changes.
@@ -89,7 +102,7 @@
         window.addEventListener('load', syncChrome, { once: true });
         new MutationObserver(syncChrome).observe(root, {
           attributes: true,
-          attributeFilter: ['data-theme', 'data-palette']
+          attributeFilter: ['data-theme', 'data-palette', 'style']
         });
         matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncChrome);
       }

@@ -1,11 +1,10 @@
 import { UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
 
 export type Theme = 'auto' | 'light' | 'dark';
-export type Palette = 'neutral' | 'warm' | 'cool';
 
-export const themePreference = $state<{ value: Theme; palette: Palette }>({
+export const themePreference = $state<{ value: Theme; temperature: number }>({
   value: 'auto',
-  palette: 'neutral'
+  temperature: 0
 });
 
 function readPreference(key: string): string | null {
@@ -30,9 +29,13 @@ export function readStoredTheme(): Theme {
   return value === 'light' || value === 'dark' ? value : 'auto';
 }
 
-export function readStoredPalette(): Palette {
+// Keep the pre-paint reader in app.html in sync with this legacy mapping.
+export function readStoredTemperature(): number {
   const value = readPreference(UI_STORAGE_KEYS.palette);
-  return value === 'warm' || value === 'cool' ? value : 'neutral';
+  if (value === 'cool') return -100;
+  if (value === 'warm') return 100;
+  const temperature = Number(value);
+  return Math.abs(temperature) <= 100 && temperature % 5 === 0 ? temperature : 0;
 }
 
 function applyTheme(theme: Theme): void {
@@ -41,16 +44,18 @@ function applyTheme(theme: Theme): void {
   else document.documentElement.dataset.theme = theme;
 }
 
-function applyPalette(palette: Palette): void {
-  themePreference.palette = palette;
-  if (palette === 'neutral') delete document.documentElement.dataset.palette;
-  else document.documentElement.dataset.palette = palette;
+export function previewTemperature(temperature: number): void {
+  if (typeof document === 'undefined') return;
+  themePreference.temperature = temperature;
+  const root = document.documentElement;
+  root.dataset.palette = temperature > 0 ? 'warm' : temperature < 0 ? 'cool' : 'neutral';
+  root.style.setProperty('--temperature-amount', Math.abs(temperature) + '%');
 }
 
 export function restoreAppearance(): void {
   if (typeof document === 'undefined') return;
   applyTheme(readStoredTheme());
-  applyPalette(readStoredPalette());
+  previewTemperature(readStoredTemperature());
 }
 
 export function setTheme(theme: Theme): void {
@@ -59,8 +64,8 @@ export function setTheme(theme: Theme): void {
   applyTheme(theme);
 }
 
-export function setPalette(palette: Palette): void {
+export function setTemperature(temperature: number): void {
   if (typeof window === 'undefined') return;
-  storePreference(UI_STORAGE_KEYS.palette, palette);
-  applyPalette(palette);
+  previewTemperature(temperature);
+  storePreference(UI_STORAGE_KEYS.palette, String(temperature));
 }

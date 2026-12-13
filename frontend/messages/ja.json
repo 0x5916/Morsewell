@@ -263,7 +263,7 @@
   "settings_new_password_label": "新しいパスワード",
   "settings_confirm_new_password_label": "新しいパスワード（確認用）",
   "settings_password_min_length": "パスワードは8文字以上である必要があります。",
-  "settings_palette_label": "カラーパレット",
+  "settings_temperature_label": "色温度",
   "palette_neutral": "ニュートラル",
   "palette_warm": "暖色",
   "palette_cool": "寒色",

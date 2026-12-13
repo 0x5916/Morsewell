@@ -58,7 +58,7 @@
     gap: var(--space-1);
     padding: var(--space-1);
     background: var(--input-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-card);
     border-radius: var(--radius-sm);
   }
   label {
@@ -83,14 +83,12 @@
     border: 0;
     overflow-wrap: anywhere;
   }
-  input:hover + .segmented-item {
+  input:not(:checked):hover + .segmented-item {
     background: var(--bg-inset);
-  }
-  input:checked + .segmented-item {
-    background: var(--selection-bg);
   }
   .segmented-item :global(svg) {
     flex: none;
+    color: var(--accent);
   }
   input:not(:checked) + .segmented-item :global(svg) {
     display: none;
