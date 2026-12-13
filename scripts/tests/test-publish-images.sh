@@ -90,7 +90,9 @@ run_case() (
     wrong) GITHUB_SHA=0000000000000000000000000000000000000000 ;;
   esac
   result=0
-  PATH="$search_path" "$BASH" -c 'declare -F curl docker >/dev/null || exit 42; source scripts/publish-images.sh' || result=$?
+  # Keep simulated workflow commands out of the real Actions annotations.
+  PATH="$search_path" "$BASH" -c 'declare -F curl docker >/dev/null || exit 42; source scripts/publish-images.sh' \
+    > "$RUNNER_TEMP/annotations" || result=$?
   if [[ $scenario == first || $scenario == first_public ]]; then
     [[ $(cat "$RUNNER_TEMP/missing") == $'pgadmin\nbackend\nfrontend' ]] || exit 1
   fi
@@ -102,6 +104,7 @@ run_case() (
   esac
   if (( pending >= 0 )); then
     [[ $result == 0 && $(grep -c 'ghcr.io/example/morsewell-.*@sha256:' "$GITHUB_STEP_SUMMARY") == 3 ]]
+    [[ $(grep -c '^::warning::' "$RUNNER_TEMP/annotations") == "$pending" ]]
     [[ $(grep -c 'manual activation required' "$GITHUB_STEP_SUMMARY") == "$pending" ]]
     [[ $(grep -c '(public)' "$GITHUB_STEP_SUMMARY") == "$((3 - pending))" ]]
     if (( pending )); then grep -q 'Do not rerun' "$GITHUB_STEP_SUMMARY"; fi
