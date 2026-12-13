@@ -6,5 +6,6 @@ import { paraglideOptions } from './scripts/paraglide-options.ts';
 import { kitOptions } from './scripts/kit-options.js';
 
 export default defineConfig({
+  define: { 'import.meta.env.SEO_ORIGIN': JSON.stringify(kitOptions.paths?.origin) },
   plugins: [tailwindcss(), sveltekit(kitOptions), paraglideVitePlugin(paraglideOptions)]
 });

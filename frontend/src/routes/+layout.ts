@@ -19,6 +19,7 @@ import {
 export const prerender = true;
 
 export const load: LayoutLoad = ({ url, route }) => {
+  const origin = import.meta.env.PROD ? import.meta.env.SEO_ORIGIN : url.origin;
   const normalizedPath = normalizePathname(url.pathname);
   // The locale is derived from the URL prefix — a static build cannot read
   // request cookies. Bare paths (`/about`, legacy URLs) fall back to the base
@@ -35,12 +36,12 @@ export const load: LayoutLoad = ({ url, route }) => {
   // locale-ambiguous bare path that depends on the visitor's preference.
   // Forum threads have one shared body for every locale prefix, so they
   // canonicalize to English and publish no false translation alternates.
-  const canonicalUrl = buildAbsoluteUrl(url.origin, buildCanonicalPath(basePath, locale, route.id));
+  const canonicalUrl = buildAbsoluteUrl(origin, buildCanonicalPath(basePath, locale, route.id));
   // An unmatched route (`route.id === null`) still renders the root layout, so
   // make sure the 404 it renders can never be indexed.
   const robots = route.id === null ? 'noindex,follow' : metadata.robots;
 
-  const alternates = buildLocalizedAlternates(url.origin, basePath, route.id, locales);
+  const alternates = buildLocalizedAlternates(origin, basePath, route.id, locales);
 
   const xDefaultHref =
     alternates.find((alternate) => alternate.locale === 'en')?.href ?? canonicalUrl;
@@ -52,15 +53,15 @@ export const load: LayoutLoad = ({ url, route }) => {
           '@type': 'Organization',
           name: SITE_NAME,
           slogan: SITE_SLOGAN,
-          url: buildAbsoluteUrl(url.origin, '/'),
-          logo: buildAbsoluteUrl(url.origin, ORGANIZATION_LOGO_PATH),
+          url: buildAbsoluteUrl(origin, '/'),
+          logo: buildAbsoluteUrl(origin, ORGANIZATION_LOGO_PATH),
           sameAs: [GITHUB_URL]
         },
         {
           '@context': 'https://schema.org',
           '@type': 'WebSite',
           name: SITE_NAME,
-          url: buildAbsoluteUrl(url.origin, '/'),
+          url: buildAbsoluteUrl(origin, '/'),
           inLanguage: locale,
           description: metadata.description
         },
@@ -75,7 +76,7 @@ export const load: LayoutLoad = ({ url, route }) => {
                 provider: {
                   '@type': 'Organization',
                   name: SITE_NAME,
-                  url: buildAbsoluteUrl(url.origin, '/')
+                  url: buildAbsoluteUrl(origin, '/')
                 },
                 educationalLevel: 'Beginner to Intermediate',
                 url: canonicalUrl
@@ -98,7 +99,7 @@ export const load: LayoutLoad = ({ url, route }) => {
       alternates,
       xDefaultHref,
       openGraphLocale: getOpenGraphLocale(locale),
-      openGraphImage: buildAbsoluteUrl(url.origin, metadata.ogImagePath ?? DEFAULT_OG_IMAGE_PATH),
+      openGraphImage: buildAbsoluteUrl(origin, metadata.ogImagePath ?? DEFAULT_OG_IMAGE_PATH),
       structuredData
     }
   };

@@ -25,6 +25,7 @@ Set `PUBLIC_API_BASE` in the frontend environment to the backend's `/v1` URL. Gu
 | [Frontend](frontend/README.md)           | Setup, scripts, static build, localization              |
 | [Backend](backend/README.md)             | Local API development and tests                         |
 | [API](backend/API.md)                    | Registered endpoints and request/response contracts     |
+| [Image distribution](docs/adr/0001-image-distribution.md) | Runtime settings and private image publishing |
 | [Deployment](DEPLOYMENT.md)              | Host setup, migrations, backups, exposure, recovery     |
 | [Operational scripts](scripts/README.md) | Commands, flags, safety behavior                        |
 | [Database tuning](db/README.md)          | Resource detection and PostgreSQL overrides             |

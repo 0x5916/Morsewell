@@ -9,7 +9,7 @@
   } from '#lib/learning-sync.svelte.ts';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { PUBLIC_GOOGLE_CLIENT_ID } from '$app/env/public';
+  import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import {
     assertAuthSessionCurrent,

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, type Snippet } from 'svelte';
   import { CircleAlert, CircleCheck } from '@lucide/svelte';
-  import { PUBLIC_GOOGLE_CLIENT_ID } from '$app/env/public';
+  import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
   import { assertAuthSessionCurrent, getAuthSession, type AuthSession } from '#lib/auth.ts';
   import { requestDeletionChallenge, type AccountDeletionProof } from '#lib/api.ts';
   import { renderGoogleButton } from '#lib/google-sign-in.ts';

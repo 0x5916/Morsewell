@@ -109,3 +109,37 @@ for (const path of ['login', 'register']) {
     await expect(password).toHaveValue('local-draft');
   });
 }
+
+test('runtime Google setting overrides prerender defaults without hydration errors', async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (/hydration/i.test(message.text())) errors.push(message.text());
+  });
+  await page.route('https://accounts.google.com/**', (route) =>
+    route.fulfill({ contentType: 'application/javascript', body: googleFixture })
+  );
+  await page.route('**/runtime-config.js', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `globalThis.__morsewell = ${JSON.stringify({
+        PUBLIC_GOOGLE_CLIENT_ID: googleEnabled ? '' : '123-fixture.apps.googleusercontent.com',
+        PUBLIC_API_BASE: '/v1',
+        PUBLIC_TEST_ENVIRONMENT: 'false',
+        PUBLIC_OFFICIAL_URL: 'https://morsewell.com'
+      })}`
+    })
+  );
+  await page.goto('/en/login');
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveCount(
+    googleEnabled ? 0 : 1
+  );
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    'https://morsewell.com/en/login'
+  );
+  expect(errors).toEqual([]);
+});

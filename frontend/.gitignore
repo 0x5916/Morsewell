@@ -26,3 +26,5 @@ vite.config.ts.timestamp-*
 # IDE
 .idea
 .vscode/settings.json
+
+/project.inlang/cache/

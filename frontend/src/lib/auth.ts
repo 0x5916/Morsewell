@@ -1,4 +1,4 @@
-import { PUBLIC_API_BASE } from '$app/env/public';
+import { PUBLIC_API_BASE } from '#lib/public-config.ts';
 import { writable } from 'svelte/store';
 import { extractErrorCodeFromBody } from '#lib/errorCode.ts';
 import { AUTH_STORAGE_KEYS } from '#lib/storageKeys.ts';

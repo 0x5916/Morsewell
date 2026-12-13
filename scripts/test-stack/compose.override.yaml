@@ -26,11 +26,6 @@ services:
       - "127.0.0.1:${TEST_API_PORT}:8080"
 
   frontend:
-    build:
-      args:
-        PUBLIC_API_BASE: ${PUBLIC_API_BASE}
-        PRERENDER_ORIGIN: ${PRERENDER_ORIGIN}
-        PUBLIC_TEST_ENVIRONMENT: ${PUBLIC_TEST_ENVIRONMENT}
     ports: !override
       - "127.0.0.1:${TEST_FRONTEND_PORT}:80"
     volumes:

@@ -9,7 +9,9 @@ with Docker Compose v2, Bash 4+, Git, GNU coreutils/findutils, `flock`, `gzip`,
 recovery. [example.env](../example.env) owns configuration defaults.
 [db/README.md](../db/README.md) owns PostgreSQL operation.
 
-Every script supports `--help`. Deploy, update, rollback, backup, restore and
+The manual image publisher has a separate [publishing and recovery runbook](../docs/image-publishing.md).
+
+Every deployment command supports `--help`. Deploy, update, rollback, backup, restore and
 migrate accept `--dry-run`; commands with prompts accept `--yes`. `recover.sh` is
 read-only except for `--abort`.
 

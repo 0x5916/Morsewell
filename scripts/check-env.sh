@@ -105,11 +105,21 @@ if [[ -n ${cors} && ${cors} != *"://"* ]]; then
   problems+=("CORS_ORIGINS must be a comma-separated list of origins, e.g. https://morsewell.com")
 fi
 api_base="$(value_of PUBLIC_API_BASE)"
-if [[ -n ${api_base} && ${api_base} != http*://* ]]; then
-  problems+=("PUBLIC_API_BASE must be an absolute URL, e.g. https://api.morsewell.com/v1")
+if [[ ${MORSEWELL_EXPECT_ENV:-} == production ]]; then
+  while IFS= read -r problem; do
+    problems+=("$problem")
+  done < <(production_url_errors "$api_base" "$cors")
+fi
+# Run exactly the container's allowlist, without writing any runtime files.
+if ! public_errors=$(PUBLIC_API_BASE="$api_base" \
+    PUBLIC_GOOGLE_CLIENT_ID="$(value_of PUBLIC_GOOGLE_CLIENT_ID)" \
+    PUBLIC_TEST_ENVIRONMENT="$(value_of PUBLIC_TEST_ENVIRONMENT)" \
+    PUBLIC_OFFICIAL_URL="$(value_of PUBLIC_OFFICIAL_URL)" \
+    sh "$ROOT_DIR/frontend/runtime-config.sh" --check 2>&1); then
+  problems+=("$public_errors")
 fi
 if [[ -n ${api_base} && ${api_base} =~ ^https?://(localhost|127\.0\.0\.1) ]]; then
-  warnings+=("PUBLIC_API_BASE is ${api_base}; it is embedded in the frontend build and only resolves on that machine")
+  warnings+=("PUBLIC_API_BASE is ${api_base}; it only resolves on the browser’s machine")
 fi
 pgadmin_email="$(value_of PGADMIN_DEFAULT_EMAIL)"
 if [[ -n ${pgadmin_email} && ${pgadmin_email} != *"@"* ]]; then

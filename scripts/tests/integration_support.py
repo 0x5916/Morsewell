@@ -451,7 +451,6 @@ class Stack:
             ("RESEND_FROM_EMAIL", "Morsewell Integration <no-reply@example.invalid>"),
             ("CORS_ORIGINS", "http://127.0.0.1:%s" % self.ports["web"]),
             ("PUBLIC_API_BASE", "http://127.0.0.1:%s/v1" % self.ports["api"]),
-            ("PRERENDER_ORIGIN", "http://127.0.0.1:%s" % self.ports["web"]),
             ("PGADMIN_DEFAULT_EMAIL", self.secrets["PGADMIN_DEFAULT_EMAIL"]),
             ("PGADMIN_DEFAULT_PASSWORD", self.secrets["PGADMIN_DEFAULT_PASSWORD"]),
             ("CLOUDFLARED_TUNNEL_TOKEN", ""),

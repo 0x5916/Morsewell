@@ -106,7 +106,6 @@ RESEND_API_KEY=morsewell-test-disabled
 RESEND_FROM_EMAIL=Morsewell Test <no-reply@example.invalid>
 CORS_ORIGINS=http://127.0.0.1:$frontend_port,http://localhost:$frontend_port
 PUBLIC_API_BASE=/v1
-PRERENDER_ORIGIN=http://127.0.0.1:$frontend_port
 PUBLIC_TEST_ENVIRONMENT=true
 PUBLIC_OFFICIAL_URL=https://morsewell.com
 PGADMIN_DEFAULT_EMAIL=acceptance@example.invalid
