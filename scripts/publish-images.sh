@@ -22,24 +22,27 @@ case "$OWNER_TYPE" in
   *) fail 'Unknown package owner type' ;;
 esac
 
-# GHCR creates new containers privately. Refuse any existing non-private package.
+# Only the initial lookup may return 404. Never change package permissions here.
 visibility() {
   local status
   status=$(curl -sS -o "$RUNNER_TEMP/package.json" -w '%{http_code}' \
     -H "Authorization: Bearer $GH_TOKEN" \
-    "$GITHUB_API_URL/$scope/$owner/packages/container/morsewell-$1")
-  if [[ $status == 404 && $2 == before ]]; then return 0; fi
+    "$GITHUB_API_URL/$scope/$owner/packages/container/morsewell-$1") || fail "Package lookup failed for $1"
+  if [[ $status == 404 && $2 == before ]]; then echo missing; return 0; fi
   [[ $status == 200 ]] || fail "Package lookup for $1 returned HTTP $status"
-  jq -e '.visibility == "private"' "$RUNNER_TEMP/package.json" >/dev/null ||
-    fail "Cannot confirm private visibility for $1"
+  jq -er '.visibility | select(. == "public" or . == "private")' "$RUNNER_TEMP/package.json" ||
+    fail "Cannot confirm package visibility for $1"
 }
 
 echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 docker buildx create --driver docker-container --use
 services=(pgadmin backend frontend)
-for service in "${services[@]}"; do
+for i in "${!services[@]}"; do
+  service=${services[i]}
   ref="ghcr.io/$owner/morsewell-$service:$GITHUB_SHA"
-  visibility "$service" before
+  before[i]=$(visibility "$service" before)
+  [[ ${before[i]} != private ]] ||
+    fail "Review and activate the existing private $service package manually before publishing another revision"
   if message=$(docker buildx imagetools inspect "$ref" 2>&1); then
     fail "Refusing to overwrite $ref"
   fi
@@ -48,7 +51,9 @@ for service in "${services[@]}"; do
     fail "Cannot establish absence of $ref: $message"
 done
 
-for service in "${services[@]}"; do
+pending=false
+for i in "${!services[@]}"; do
+  service=${services[i]}
   image="ghcr.io/$owner/morsewell-$service"
   ref="$image:$GITHUB_SHA"
   build_image "$service" --push -t "$ref" \
@@ -57,11 +62,20 @@ for service in "${services[@]}"; do
     --label "org.opencontainers.image.title=morsewell-$service"
   digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/$service.json") ||
     fail "Missing or malformed build digest for $ref"
-  visibility "$service" after
   # Hash the registry's top-level index bytes, including the attestation descriptors.
   remote=$(docker buildx imagetools inspect --raw "$ref" | "${hash_command[@]}") ||
     fail "Cannot read back $ref"
   [[ "sha256:${remote%% *}" == "$digest" ]] ||
     fail "Digest mismatch for $ref: built $digest, registry sha256:${remote%% *}"
-  printf '* `%s` → `%s@%s`\n' "$ref" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+  access=$(visibility "$service" after)
+  if [[ $access == private ]]; then
+    [[ ${before[i]} == missing ]] || fail "Unexpected loss of public visibility for $image"
+    access="private — manual activation required"
+    echo "::warning::$image requires manual activation. Keep the verified tag and digest."
+    pending=true
+  fi
+  printf '* `%s` → `%s@%s` (%s)\n' "$ref" "$image" "$digest" "$access" >> "$GITHUB_STEP_SUMMARY"
 done
+if [[ $pending == true ]]; then
+  echo 'Distribution pending. Follow docs/image-publishing.md to activate and verify the existing digests. Do not rerun this SHA.' >> "$GITHUB_STEP_SUMMARY"
+fi
