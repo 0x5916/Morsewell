@@ -108,7 +108,11 @@ jobs:
         run: bash scripts/tests/test-publish-images.sh
 
   buildkit-smoke:
-    name: pgAdmin BuildKit smoke test
+    name: BuildKit smoke test (${{ matrix.service }})
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [pgadmin, backend, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -116,10 +120,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Smoke test pgAdmin BuildKit export without publishing
+      - name: Smoke test BuildKit export without publishing
         run: |
           docker buildx create --driver docker-container --use
-          bash scripts/tests/test-buildkit.sh
+          bash scripts/tests/test-buildkit.sh "${{ matrix.service }}"
 
   deployment-integration:
     name: Disposable deployment integration

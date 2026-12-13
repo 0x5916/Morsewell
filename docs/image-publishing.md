@@ -1,22 +1,24 @@
-# Publishing and recovering private images
+# Publishing public GHCR images
 
-This workflow produces review artifacts only. [Deployment](../DEPLOYMENT.md) continues to build from source. See the [decision record](adr/0001-image-distribution.md) for the distribution model.
+[Deployment](../DEPLOYMENT.md) continues to build from source. See the [decision record](adr/0001-image-distribution.md) for the distribution model.
 
 ## Before dispatch
 
-1. Check the approved full SHA is the tip of `main` and CI passed for it. Confirm package creation is private, existing packages are private, and only the publishing workflow has write access. The tag check and push are separate registry operations.
-2. From the repository root, run `bash scripts/tests/test-publish-images.sh` for stubbed registry checks. With a Linux amd64 capable Buildx builder supporting OCI export, run `bash scripts/tests/test-buildkit.sh` for the pgAdmin Brotli gate, local SBOM and provenance checks. Neither command publishes.
-3. In Actions, select **Publish private images → Run workflow → main**. Confirm the run SHA matches the approved revision. The job uses the repository token with package write access.
+1. Check the approved full SHA is the tip of `main` and CI passed for it. Confirm each package is public or absent. Restrict write access to the workflow because tag checks and pushes are separate operations. Review the build inputs, image contents, SBOM and provenance for public release.
+2. From the repository root, run `bash scripts/tests/test-publish-images.sh` for stubbed checks. With a Linux amd64 Buildx builder supporting OCI export, run `bash scripts/tests/test-buildkit.sh SERVICE` for each of `pgadmin`, `backend` and `frontend`. These local checks verify the project license and notice under `/usr/share/doc/morsewell/`, SBOM and provenance. The pgAdmin build also runs the Brotli tests. Neither script publishes.
+3. In Actions, select **Publish public images → Run workflow → main**. Check the run SHA. Save the run URL and all three verified `image@sha256:…` references from the summary. A successful build can still require activation.
 
-## Verify and recover
+## Activate a new package once
 
-- Require a successful run with three private packages and three digest references in the summary. For each full-SHA tag, the job hashes the registry index and compares it with BuildKit metadata. Save the run URL, commit and all three `image@sha256:…` references together. Review the attestations on those digests before use.
-- If the job failed before any push, confirm all three tags are absent and the approved SHA is still current before retrying. A denied lookup is inconclusive.
-- If any tag exists, a digest differs, visibility is wrong or a push may have completed, stop. Preserve the logs, tags and observed digests. Have the package owner investigate access and unexpected writes. Leave partial sets unused. After correction, publish a newly reviewed revision. Never move or delete a tag to unblock a retry.
+GHCR can create a package privately. A **manual activation required** entry means the workflow has already pushed and verified the digest. **Do not rerun the workflow for that SHA.**
 
-## Check GHCR independently
+- With package read access, inspect each pending digest using `docker buildx imagetools inspect "$image@$EXPECTED"`. Review every version and its metadata before making the package public. This [GitHub visibility change](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) exposes historical versions and cannot be reversed.
+- As package administrator, open the owner’s **Packages** page. For each approved pending package, select **Package settings → Danger Zone → Change visibility → Public** and confirm the package name. Leave tags and manifests untouched. The publisher never changes visibility.
+- If an existing private package blocks preflight, review its history and obtain approval before activation. Stop if any version is unsuitable for public release. Internal packages and ambiguous lookups also block publication.
 
-Use a GitHub CLI session with package read access and Docker authenticated to GHCR. In Bash, set `SHA` to the reviewed 40-character commit and `EXPECTED` to the matching `sha256:…` from the run summary. Repeat for `pgadmin`, `backend` and `frontend`, changing both the service and expected digest. For an organization, replace `users` with `orgs` in the API path.
+## Verify public access without registry credentials
+
+In Bash, set `SHA` to the reviewed 40-character commit and `EXPECTED` to the corresponding `sha256:…` from the summary. Repeat for all three services, changing both `service` and `EXPECTED`. Use a system-installed Buildx plugin and a clean Docker configuration. For an organization replace `users` with `orgs`.
 
 ```bash
 (
@@ -24,8 +26,11 @@ Use a GitHub CLI session with package read access and Docker authenticated to GH
   owner=0x5916
   service=pgadmin
   image="ghcr.io/$owner/morsewell-$service"
-  gh api "users/$owner/packages/container/morsewell-$service" |
-    jq -e '.visibility == "private"'
+  curl -fsS "https://api.github.com/users/$owner/packages/container/morsewell-$service" |
+    jq -e '.visibility == "public"'
+  config=$(mktemp -d)
+  trap 'rm -rf -- "$config"' EXIT
+  export DOCKER_CONFIG="$config"
   if command -v sha256sum >/dev/null; then hash=(sha256sum); else hash=(shasum -a 256); fi
   actual=$(docker buildx imagetools inspect --raw "$image:${SHA:?set SHA}" | "${hash[@]}")
   printf 'Registry index sha256:%s\n' "${actual%% *}"
@@ -35,7 +40,14 @@ Use a GitHub CLI session with package read access and Docker authenticated to GH
     jq -er '.manifests[] | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest')
   docker buildx imagetools inspect --raw "$image@$attestation" |
     jq -er '.layers[].annotations["in-toto.io/predicate-type"]'
+  docker pull --platform linux/amd64 "$image@$EXPECTED"
 )
 ```
 
-Expect a private package, the exact index digest, a Linux amd64 manifest and both SPDX and SLSA provenance predicates. Missing metadata or any failed command requires investigation before use.
+Require public visibility, the original index digest, Linux amd64, SPDX and SLSA provenance predicates and a successful anonymous pull for all three packages. Distribute the verified digest references together.
+
+## Recovery
+
+- Before any push, retry only if all three tags are confirmed absent and the SHA is still current. A denied lookup is inconclusive.
+- For a complete set awaiting activation, change visibility and repeat the read-only checks above using the original digests.
+- For partial pushes, failed verification or unexpected visibility changes, preserve logs, tags and observed digests. Stop distribution and investigate with the owner. After correction, publish a newly reviewed revision. Never delete or move a tag to unblock a retry.
