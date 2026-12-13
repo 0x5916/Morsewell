@@ -27,11 +27,11 @@ cp example.env .env
 npm run dev
 ```
 
-Sound training saves guided attempts and checked practice passages locally, then synchronizes signed-in accounts through V1. Account history, pending uploads, and download checkpoints use separate immutable-account-ID partitions; guest and migrated history remain unclaimed until explicitly imported. Unfinished guided/practice checkpoints stay on the device and account import excludes them. Lessons, Progress, and Profile read the same local partition and remain usable offline. API access is needed for synchronization, accounts, the forum, and server-backed settings; follow the [backend setup](../backend/README.md) to start it. [example.env](example.env) defaults `PUBLIC_API_BASE` to `http://localhost:8080/v1`; `PRERENDER_ORIGIN` controls canonical and sitemap origins. Both are build-time values. `PUBLIC_TEST_ENVIRONMENT=true` (default false) enables the first-visit test-site notice and a noindex response header for test deployments, and `PUBLIC_OFFICIAL_URL` configures the official site linked from it; see the deployment guide for details.
+Sound training saves guided attempts and checked practice passages locally, then synchronizes signed-in accounts through V1. Account history, pending uploads, and download checkpoints use separate immutable-account-ID partitions; guest and migrated history remain unclaimed until explicitly imported. Unfinished guided/practice checkpoints stay on the device and account import excludes them. Lessons, Progress, and Profile read the same local partition and remain usable offline. API access is needed for synchronization, accounts, the forum, and server-backed settings; follow the [backend setup](../backend/README.md) to start it. [example.env](example.env) defaults `PUBLIC_API_BASE` to `http://localhost:8080/v1`; `PRERENDER_ORIGIN` controls canonical and sitemap origins. These are build-time values for local npm builds. Docker fixes the origin to https://morsewell.com and reads the four public settings at startup through [runtime-config.sh](runtime-config.sh). Recreate the container to change them. Use an HTTP(S) origin followed by `/v1` or a proxied `/v1` for the API. The official URL accepts an HTTP(S) origin and a simple path. `PUBLIC_TEST_ENVIRONMENT=true` (default false) enables the first-visit test-site notice and a noindex response header for test deployments, and `PUBLIC_OFFICIAL_URL` configures the official site linked from it; see the deployment guide for details.
 
 For the move from `https://opencw.net`, open **Settings → Sync & storage** on `https://morsewell.com` in the same browser where you trained. **Copy device history** opens the old origin and copies its local training records, unfinished sessions and supported preferences. Existing records are checked for conflicts. Sign in on the new site to resume account sync. The [recovery importer](src/lib/data/domain-recovery.ts) owns the supported records and settings.
 
-For optional Google sign-in, set `PUBLIC_GOOGLE_CLIENT_ID` to the same web client ID as backend `GOOGLE_CLIENT_ID`, then rebuild. Empty values omit the Google button and SDK. The backend must explicitly allow the frontend origin even in development. Login and Register use Google's official button and ask new users for a Morsewell username. Existing password users can open **Settings → Link Google**, choose their Google account, and confirm their current Morsewell password. Their username and training history are available with either sign-in method. See [backend configuration](../backend/README.md#google-sign-in).
+For optional Google sign-in, set `PUBLIC_GOOGLE_CLIENT_ID` to the same web client ID as backend `GOOGLE_CLIENT_ID`, then rebuild locally or recreate the Docker container. Empty values omit the Google button and SDK. The backend must explicitly allow the frontend origin even in development. Login and Register use Google's official button and ask new users for a Morsewell username. Existing password users can open **Settings → Link Google**, choose their Google account, and confirm their current Morsewell password. Their username and training history are available with either sign-in method. See [backend configuration](../backend/README.md#google-sign-in).
 
 ## Checks and builds
 
@@ -75,8 +75,8 @@ The autofixer reports issues and suggestions without editing source. Review both
 [Dockerfile](Dockerfile) runs verification before building. To build and serve the image:
 
 ```sh
-docker build --build-arg PUBLIC_API_BASE=https://api.morsewell.com/v1 --build-arg PRERENDER_ORIGIN=https://morsewell.com -t morsewell-frontend .
-docker run -p 3000:80 morsewell-frontend
+docker build -t morsewell-frontend .
+docker run -e PUBLIC_API_BASE=http://localhost:8080/v1 -p 3000:80 morsewell-frontend
 ```
 
 ## Documentation and source ownership

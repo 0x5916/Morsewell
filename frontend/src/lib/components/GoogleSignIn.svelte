@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
-  import { PUBLIC_GOOGLE_CLIENT_ID } from '$app/env/public';
+  import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
   import {
     createGoogleSignInFlow,
     renderGoogleButton,

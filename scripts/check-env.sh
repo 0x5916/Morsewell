@@ -109,7 +109,7 @@ if [[ -n ${api_base} && ${api_base} != http*://* ]]; then
   problems+=("PUBLIC_API_BASE must be an absolute URL, e.g. https://api.morsewell.com/v1")
 fi
 if [[ -n ${api_base} && ${api_base} =~ ^https?://(localhost|127\.0\.0\.1) ]]; then
-  warnings+=("PUBLIC_API_BASE is ${api_base}; it is embedded in the frontend build and only resolves on that machine")
+  warnings+=("PUBLIC_API_BASE is ${api_base}; it only resolves on the browser’s machine")
 fi
 pgadmin_email="$(value_of PGADMIN_DEFAULT_EMAIL)"
 if [[ -n ${pgadmin_email} && ${pgadmin_email} != *"@"* ]]; then

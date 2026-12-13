@@ -15,6 +15,9 @@ test('offline practice saves, reloads, and resumes from the cached shell', async
     .toBe(true);
   await expect(page.getByRole('button', { name: 'Play passage' })).toBeVisible();
 
+  expect(await page.evaluate(async () => Boolean(await caches.match('/runtime-config.js')))).toBe(
+    false
+  );
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Play passage' })).toBeVisible();

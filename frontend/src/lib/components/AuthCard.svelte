@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
-  import { PUBLIC_GOOGLE_CLIENT_ID } from '$app/env/public';
+  import { onMount, type Snippet } from 'svelte';
+  import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
   import GoogleSignIn from '#lib/components/GoogleSignIn.svelte';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -15,14 +15,18 @@
   }
 
   let { title, subtitle, loading, authRevision, footer, children }: Props = $props();
+  let googleEnabled = $state(false);
+  onMount(() => {
+    googleEnabled = Boolean(PUBLIC_GOOGLE_CLIENT_ID);
+  });
 </script>
 
 <div class="page-narrow auth-layout">
-  <div class="auth-card" class:with-google={PUBLIC_GOOGLE_CLIENT_ID}>
+  <div class="auth-card" class:with-google={googleEnabled}>
     <h1 class="page-title auth-title">{title}</h1>
     <p class="body-text auth-subtitle">{subtitle}</p>
 
-    {#if PUBLIC_GOOGLE_CLIENT_ID}
+    {#if googleEnabled}
       <GoogleSignIn disabled={loading} {authRevision} passwordForm={children} />
     {:else}
       {@render children()}

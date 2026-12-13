@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { PUBLIC_OFFICIAL_URL, PUBLIC_TEST_ENVIRONMENT } from '$app/env/public';
+  import { PUBLIC_OFFICIAL_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
   import ExitSessionDialog from './learning/ExitSessionDialog.svelte';
   import {
     isTestEnvironmentEnabled,
@@ -10,7 +10,7 @@
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
-    /** Explicit opt-in from the build-time deployment configuration. */
+    /** Explicit opt-in from the public deployment configuration. */
     enabled?: boolean;
     /** Official production site; the notice never redirects on its own. */
     officialUrl?: string;

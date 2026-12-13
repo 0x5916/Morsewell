@@ -1,12 +1,3 @@
-/**
- * Build-time configuration for the test-environment notice.
- *
- * The notice is opt-in: only an explicit `true` enables it, so an unset or
- * misspelled deployment value leaves production untouched. Values are inlined
- * at build time by SvelteKit's `$app/env/public`, which is why the deployment
- * supplies them as build arguments rather than runtime file edits.
- */
-
 export const TEST_ENVIRONMENT_NOTICE_STORAGE_KEY = 'test.environment.notice.dismissed.v1';
 
 export type TestEnvironmentNoticeState = 'disabled' | 'dialog' | 'indicator';

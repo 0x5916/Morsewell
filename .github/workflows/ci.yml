@@ -104,6 +104,8 @@ jobs:
           for script in scripts/*.sh scripts/lib/*.sh; do bash -n "$script"; done
       - name: Pure helper and validation checks
         run: python3 scripts/tests/test-scripts.py
+      - name: Verify publishing guards with stubbed clients
+        run: bash scripts/tests/test-publish-images.sh
 
   deployment-integration:
     name: Disposable deployment integration
@@ -143,14 +145,12 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Build production frontend image
-        run: >
-          docker build
-          --build-arg PUBLIC_API_BASE=https://api.morsewell.com/v1
-          --build-arg PRERENDER_ORIGIN=https://morsewell.com
-          -t morsewell-seo-routing frontend
+        run: docker build -t morsewell-seo-routing frontend
+      - name: Check both runtime policies on the same image
+        run: bash scripts/tests/test-frontend-image.sh morsewell-seo-routing
       - name: Start nginx
         run: |
-          docker run -d --name morsewell-seo-routing -p 127.0.0.1:8089:80 morsewell-seo-routing
+          docker run -d -e PUBLIC_API_BASE=https://api.morsewell.com/v1 --name morsewell-seo-routing -p 127.0.0.1:8089:80 morsewell-seo-routing
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8089/en >/dev/null; then
               break
