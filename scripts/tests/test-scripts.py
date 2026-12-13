@@ -241,6 +241,21 @@ def check_public_config(tmp):
               "startup must replace stale indexing rules")
 
 
+def check_production_urls(tmp):
+    env = clean_env({"MORSEWELL_EXPECT_ENV": "production"})
+    path = os.path.join(tmp, "production.env")
+    write(path, valid_env_text(CORS_ORIGINS="https://one.example, https://two.example"))
+    script("check-env.sh", "--env-file", path, env=env)
+    for api in ("/v1", "http://api.example/v1"):
+        write(path, valid_env_text(PUBLIC_API_BASE=api))
+        result = script("check-env.sh", "--env-file", path, env=env, expect=1)
+        contains(result.stderr, "PUBLIC_API_BASE must use https", "production API")
+        script("check-env.sh", "--env-file", path, env=clean_env({"MORSEWELL_EXPECT_ENV": "test"}))
+    write(path, valid_env_text(CORS_ORIGINS="https://one.example, http://two.example"))
+    result = script("check-env.sh", "--env-file", path, env=env, expect=1)
+    contains(result.stderr, "every CORS_ORIGINS entry must use https", "production CORS")
+
+
 def check_check_env_rejections(_tmp):
     cases = [
         ("admin runtime role", {"APP_DB_USER": "morsewell"}, "APP_DB_USER must differ from POSTGRES_USER"),
@@ -656,6 +671,7 @@ CHECKS = [
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),
     ("public_config", check_public_config),
+    ("production_urls", check_production_urls),
     ("command_help", check_help),
     ("migrate_requires_command", check_migrate_requires_command),
     ("check_env_accept", check_check_env_accept),

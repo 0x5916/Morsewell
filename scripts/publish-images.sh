@@ -8,6 +8,13 @@ fail() { echo "$*" >&2; exit 1; }
 sha_pattern='^[0-9a-f]{40}$'
 [[ ${GITHUB_SHA:-} =~ $sha_pattern && $(git rev-parse HEAD) == "$GITHUB_SHA" ]] ||
   fail 'Expected the full checked-out commit SHA'
+if command -v sha256sum >/dev/null; then
+  hash_command=(sha256sum)
+elif command -v shasum >/dev/null; then
+  hash_command=(shasum -a 256)
+else
+  fail 'Install sha256sum or shasum before publishing'
+fi
 owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
 case "$OWNER_TYPE" in
   User) scope=users ;;
@@ -52,7 +59,7 @@ for service in "${services[@]}"; do
     fail "Missing or malformed build digest for $ref"
   visibility "$service" after
   # Hash the registry's top-level index bytes, including the attestation descriptors.
-  remote=$(docker buildx imagetools inspect --raw "$ref" | shasum -a 256) ||
+  remote=$(docker buildx imagetools inspect --raw "$ref" | "${hash_command[@]}") ||
     fail "Cannot read back $ref"
   [[ "sha256:${remote%% *}" == "$digest" ]] ||
     fail "Digest mismatch for $ref: built $digest, registry sha256:${remote%% *}"

@@ -105,6 +105,11 @@ if [[ -n ${cors} && ${cors} != *"://"* ]]; then
   problems+=("CORS_ORIGINS must be a comma-separated list of origins, e.g. https://morsewell.com")
 fi
 api_base="$(value_of PUBLIC_API_BASE)"
+if [[ ${MORSEWELL_EXPECT_ENV:-} == production ]]; then
+  while IFS= read -r problem; do
+    problems+=("$problem")
+  done < <(production_url_errors "$api_base" "$cors")
+fi
 # Run exactly the container's allowlist, without writing any runtime files.
 if ! public_errors=$(PUBLIC_API_BASE="$api_base" \
     PUBLIC_GOOGLE_CLIENT_ID="$(value_of PUBLIC_GOOGLE_CLIENT_ID)" \

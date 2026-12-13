@@ -73,6 +73,23 @@ validate_lock_target() {
   LOCK_FILE="${data_path}.lock"
 }
 
+# Shared by standalone preflight and enrolled deployment validation.
+production_url_errors() {
+  local origin
+  local -a origins
+  if [[ $1 != https://* ]]; then
+    echo "PUBLIC_API_BASE must use https for a production deployment"
+  fi
+  IFS=',' read -r -a origins <<< "${2//$'\n'/,}"
+  for origin in "${origins[@]}"; do
+    origin="${origin#"${origin%%[![:space:]]*}"}"
+    if [[ -n $origin && $origin != https://* ]]; then
+      echo "every CORS_ORIGINS entry must use https for a production deployment"
+      break
+    fi
+  done
+}
+
 # Resolve and validate the enrolled deployment. This is deliberately a small
 # check of the documented deployment files, not a Compose override interpreter.
 validate_deployment() {
@@ -114,18 +131,9 @@ validate_deployment() {
 
   validate_lock_target
   if [[ ${DEPLOYMENT_ENV} == production ]]; then
-    local api_origin cors_list cors_origin
-    api_origin="$(env_get PUBLIC_API_BASE || true)"
-    [[ ${api_origin} == https://* ]] ||
-      die "${ENV_FILE}: PUBLIC_API_BASE must use https for a production deployment"
-    cors_list="$(env_get CORS_ORIGINS || true)"
-    local IFS=','
-    for cors_origin in ${cors_list}; do
-      cors_origin="${cors_origin#"${cors_origin%%[![:space:]]*}"}"
-      [[ -z ${cors_origin} || ${cors_origin} == https://* ]] ||
-        die "${ENV_FILE}: every CORS_ORIGINS entry must use https for a production deployment"
-    done
-    unset IFS
+    local errors
+    errors=$(production_url_errors "$(env_get PUBLIC_API_BASE || true)" "$(env_get CORS_ORIGINS || true)")
+    [[ -z $errors ]] || die "${ENV_FILE}: $errors"
   fi
   validate_running_target
 }
