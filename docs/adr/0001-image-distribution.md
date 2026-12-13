@@ -1,6 +1,6 @@
 # ADR 0001 — Distribute one image per service and revision
 
-Accepted for image production. Deployment remains source-based.
+Accepted for image production. Deployment remains source-based. See the [publishing and recovery runbook](../image-publishing.md).
 
 ## Context
 

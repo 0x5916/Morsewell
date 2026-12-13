@@ -3,28 +3,51 @@ set -eu
 
 # Only interpolate these four fields. Reject quotes, escapes and line breaks
 # before writing JavaScript. Never run envsubst on nginx's own variables.
+invalid=0
 validate() {
     case "$2" in
         *'
 '*) ;;
         *) if printf '%s\n' "$2" | LC_ALL=C grep -Eq "^($3)$"; then return; fi ;;
     esac
-    echo "Invalid $1" >&2
-    exit 1
+    echo "${4:-Invalid $1}" >&2
+    invalid=1
 }
 
 api=${PUBLIC_API_BASE:?PUBLIC_API_BASE is required}
 google=${PUBLIC_GOOGLE_CLIENT_ID:-}
 test_site=${PUBLIC_TEST_ENVIRONMENT:-false}
 official=${PUBLIC_OFFICIAL_URL:-https://morsewell.com}
-origin='https?://[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:[0-9]{1,5})?'
-validate PUBLIC_API_BASE "$api" "($origin)?/v1"
+# Preserve proxy prefixes, bracketed IPv6, and official links with query/fragment.
+label='[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?'
+host="($label(\\.$label)*\\.?|\\[[0-9a-fA-F:.]+:[0-9a-fA-F:.]*\\])"
+origin="https?://$host(:[0-9]{1,5})?"
+path='[a-zA-Z0-9._~%/:@!$&()*+,;=-]'
+validate PUBLIC_API_BASE "$api" "/v1|$origin(/$path*)?" \
+    'PUBLIC_API_BASE must be an absolute URL (HTTP or HTTPS) or /v1'
 validate PUBLIC_TEST_ENVIRONMENT "$test_site" 'true|false'
-validate PUBLIC_OFFICIAL_URL "$official" "$origin(/[a-zA-Z0-9._~/-]*)?"
+validate PUBLIC_OFFICIAL_URL "$official" "$origin(/$path*)?([?#]($path|[?#])*)?"
+for url in "$api" "$official"; do
+    authority=${url#*://}
+    authority=${authority%%[/?#]*}
+    port=${authority##*:}
+    case "$port" in
+        ''|*[!0-9]*) continue ;;
+    esac
+    if [ "$port" != "$authority" ] && [ "${#port}" -le 5 ] && [ "$port" -gt 65535 ]; then
+        echo 'Invalid URL port' >&2
+        invalid=1
+    fi
+done
 if [ -n "$google" ]; then
-    [ "${#google}" -le 255 ] || exit 1
+    if [ "${#google}" -gt 255 ]; then
+        echo 'PUBLIC_GOOGLE_CLIENT_ID exceeds 255 characters' >&2
+        invalid=1
+    fi
     validate PUBLIC_GOOGLE_CLIENT_ID "$google" '[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com'
 fi
+[ "$invalid" = 0 ] || exit 1
+[ "${1:-}" != --check ] || exit 0
 
 root=${1:-/usr/share/nginx/html}
 policy=${2:-/etc/nginx/morsewell/robots}

@@ -213,6 +213,34 @@ def check_check_env_accept(_tmp):
     truth(quiet.stdout == "", "check-env.sh --quiet should print nothing when valid")
 
 
+def check_public_config(tmp):
+    cases = [
+        ("PUBLIC_API_BASE", "/v1", 0),
+        ("PUBLIC_API_BASE", "https://api.example.org:8443/proxy/v1", 0),
+        ("PUBLIC_API_BASE", "http://[::1]:8080/v1", 0),
+        ("PUBLIC_OFFICIAL_URL", "https://example.org/a%20b?lang=en&ref=test#about", 0),
+        ("PUBLIC_GOOGLE_CLIENT_ID", "123-web_id.apps.googleusercontent.com", 0),
+        ("PUBLIC_API_BASE", "https://host:65536/v1", 1),
+        ("PUBLIC_API_BASE", 'https://host/v1";alert(1)', 1),
+        ("PUBLIC_OFFICIAL_URL", "javascript:alert(1)", 1),
+        ("PUBLIC_GOOGLE_CLIENT_ID", "invalid", 1),
+        ("PUBLIC_GOOGLE_CLIENT_ID", "1-" + "x" * 240 + ".apps.googleusercontent.com", 1),
+        ("PUBLIC_TEST_ENVIRONMENT", "yes", 1),
+    ]
+    for key, value, expected in cases:
+        values = {"PUBLIC_API_BASE": "https://example.org/v1", key: value}
+        path = write(os.path.join(tmp, "public.env"), valid_env_text(**values))
+        script("check-env.sh", "--env-file", path, expect=expected)
+        runtime = run(["sh", "frontend/runtime-config.sh", tmp, tmp], env=clean_env(values))
+        truth(runtime.returncode == expected, "runtime disagrees with preflight for " + key)
+    for flag in ("true", "false"):
+        result = run(["sh", "frontend/runtime-config.sh", tmp, tmp],
+                     env=clean_env({"PUBLIC_API_BASE": "/v1", "PUBLIC_TEST_ENVIRONMENT": flag}))
+        rules = Path(tmp, "test-environment.conf").read_text()
+        truth(result.returncode == 0 and ("noindex" in rules) == (flag == "true"),
+              "startup must replace stale indexing rules")
+
+
 def check_check_env_rejections(_tmp):
     cases = [
         ("admin runtime role", {"APP_DB_USER": "morsewell"}, "APP_DB_USER must differ from POSTGRES_USER"),
@@ -627,6 +655,7 @@ echo DATA_DIRECTORY_OK
 CHECKS = [
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),
+    ("public_config", check_public_config),
     ("command_help", check_help),
     ("migrate_requires_command", check_migrate_requires_command),
     ("check_env_accept", check_check_env_accept),
