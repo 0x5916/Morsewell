@@ -530,6 +530,8 @@ activate_release() {
     failure_phase='service replacement failed'
   elif ! verify_services "${timeout}"; then
     failure_phase='release health check failed'
+  elif ! (validate_running_target required); then
+    failure_phase='activated database does not match the enrolled target'
   elif [[ -n $BUNDLE_VERSION ]] && ! bundle_running; then
     failure_phase='running images differ from bundle'
   elif ! schema_status; then

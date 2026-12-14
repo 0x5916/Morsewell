@@ -38,7 +38,7 @@ def package(output, revision, *refs):
     root = output / tag
     root.mkdir()
     files = ["VERSION", "LICENSE.md", "NOTICE", "example.env", "db/roles.sql",
-             "frontend/runtime-config.sh", "scripts/render-pgadmin.py", "docs/bundles.md"]
+             "frontend/runtime-config.sh", "scripts/render-pgadmin.py", "docs/bundles.md", "DEPLOYMENT.md"]
     files += [f"scripts/{s}.sh" for s in ("deploy", "bundle", "backup", "restore", "recover",
               "migrate", "status", "check-env", "lib/common", "lib/backups", "lib/deployment", "lib/records", "lib/bundle")]
     for item in files:

@@ -11,7 +11,8 @@ set -euo pipefail
 umask 077
 mkdir -p /opt/morsewell/releases
 cd /opt/morsewell
-tag=v0.1.0-alpha.1
+read -r -p "Approved release tag (including v): " tag
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
 asset=morsewell-$tag.tar.gz
 base=https://github.com/0x5916/Morsewell/releases/download/$tag
 test ! -e "releases/$tag"
@@ -50,13 +51,13 @@ export MORSEWELL_EXPECT_ENV=test
 "$cli" status
 ```
 
-Install requires an empty project and storage. It pulls missing pins, provisions roles, runs explicit migrations and checks readiness. Status compares the selected version, revision, manifest and local image IDs with the release record and containers. Check tunnel connectivity separately.
+Install requires an empty project and storage. If you leave `JWT_SECRET` blank, confirm generation during the first install or use `install --yes`. Keep the generated secret for subsequent operations. Standalone configuration checks require a populated value. It pulls missing pins, provisions roles, runs explicit migrations and checks readiness. Status compares the selected version, revision, manifest and local image IDs with the release record and containers. Check tunnel connectivity separately.
 
 ## Change versions
 
 Stage the target release as above. Keep the same root, environment, project, lock, PostgreSQL data path and volumes. Reserve a maintenance window and keep an off-host backup.
 
-- For an enrolled source installation with verified migration history and a recorded revision, stage under its existing root and use **update**. Keep the original checkout for recovery. Retire old source-based jobs. For legacy databases, complete the adoption procedure in DEPLOYMENT.md before switching.
+- For an enrolled source installation with verified migration history and a recorded revision, stage under its existing root and use **update**. Keep the original checkout for recovery. Retire old source-based jobs. For legacy databases, follow [Adoption of an existing installation](../DEPLOYMENT.md#adoption-of-an-existing-installation) in a source checkout first. Finish the source update and verify its release record before switching to the bundle.
 - Run `"$cli" update --dry-run` to validate enrollment and configuration. Run `"$cli" update` to fetch pins, create a pinned backup, stop writers, migrate and activate. Follow with `"$cli" status`. The last verified release remains recorded until readiness succeeds.
 - To roll back, point `cli` at the retained older bundle and run `"$cli" rollback`, then `"$cli" status`. This requires an exact schema match. It never reverses migrations or restores data. Use a forward fix or plan explicit data recovery when schemas differ. PostgreSQL major upgrades require a separate data migration.
 

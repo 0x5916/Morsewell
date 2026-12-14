@@ -57,9 +57,18 @@ docker() {
   case "$1 $2" in
     'login ghcr.io') cat >/dev/null ;;
     'buildx create') ;;
+    'pull --platform')
+      [[ $DOCKER_CONFIG == "$RUNNER_TEMP/anonymous" && ! -e $DOCKER_CONFIG/config.json &&
+         $3 == linux/amd64 && $4 == *@sha256:* ]] || exit 42
+      echo "$4" >> "$RUNNER_TEMP/pulls"
+      if [[ $scenario == anonymous_pull_failure && $4 == *-frontend@* ]]; then return 1; fi ;;
     'buildx imagetools')
       if [[ $4 == --raw ]]; then
         case $5 in
+          ghcr.io/*@sha256:*)
+            [[ $DOCKER_CONFIG == "$RUNNER_TEMP/anonymous" ]] || exit 42
+            if [[ $scenario == anonymous_mismatch ]]; then printf wrong; else printf abc; fi
+            return ;;
           postgres@*) if [[ $scenario == base_mismatch ]]; then printf wrong; else printf abc; fi; return ;;
           postgres:*|cloudflare/cloudflared:*|cloudflare/cloudflared@*) printf abc; return ;;
           *:"$tag") if [[ $scenario == version_mismatch ]]; then printf wrong; return; fi ;;
@@ -78,7 +87,7 @@ docker() {
       if [[ $scenario != *denied ]]; then echo "$4: not found"; fi
       return 1 ;;
     'buildx build')
-      case "$scenario" in changed|malformed|version_mismatch|mismatch|unreadable|success|first|first_public|mixed|first_mismatch|still_missing|sha256sum|shasum) ;; *) exit 42 ;; esac
+      case "$scenario" in partial|anonymous_pull_failure|anonymous_mismatch|changed|malformed|version_mismatch|mismatch|unreadable|success|first|first_public|mixed|first_mismatch|still_missing|sha256sum|shasum) ;; *) exit 42 ;; esac
       [[ $* == *"-t ghcr.io/example/morsewell-${!#}:$tag "* ]] || exit 42
       [[ $* == *"--sbom=true --provenance=mode=max"* && $* == *"--push -t ghcr.io/example/morsewell-${!#}:$GITHUB_SHA "* ]] || exit 42
       [[ $* == *"--build-context legal=$RUNNER_TEMP/legal"* && $* == *"org.opencontainers.image.licenses=Apache-2.0"* ]] || exit 42
@@ -88,6 +97,7 @@ docker() {
       if [[ ${!#} == pgadmin ]]; then
         grep -q 'RUN --network=none .*test-brotli-runtime.py' "$RUNNER_TEMP/pgadmin.Dockerfile" || exit 42
       fi
+      if [[ $scenario == partial && ${!#} == backend ]]; then return 1; fi
       # Known SHA-256 of the raw fixture "abc", independent of the selected tool.
       local hash=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
       if [[ $scenario == malformed ]]; then hash=bad; fi
@@ -97,7 +107,8 @@ docker() {
 }
 export -f curl docker gh
 run_case() (
-  local scenario=$1 search_path=$PATH
+  local scenario=$1 search_path=$PATH tag
+  tag="v$(cat VERSION)"
   RUNNER_TEMP=$(mktemp -d)
   export RUNNER_TEMP GITHUB_STEP_SUMMARY="$RUNNER_TEMP/summary"
   trap 'rm -rf -- "$RUNNER_TEMP"' EXIT
@@ -137,13 +148,23 @@ run_case() (
     [[ $(grep -c '^::warning::' "$RUNNER_TEMP/annotations") == "$pending" ]]
     [[ $(grep -c 'manual activation required' "$GITHUB_STEP_SUMMARY") == "$pending" ]]
     [[ $(grep -c '(public)' "$GITHUB_STEP_SUMMARY") == "$((3 - pending))" ]]
-    if (( pending )); then grep -q 'Do not rerun' "$GITHUB_STEP_SUMMARY"; fi
+    if (( pending )); then
+      grep -q 'Do not rerun' "$GITHUB_STEP_SUMMARY"
+    else
+      for service in pgadmin backend frontend db cloudflared; do
+        grep -Fxq "$(sed -n "s/^$service=//p" "$RUNNER_TEMP/$tag/images.lock")" "$RUNNER_TEMP/pulls"
+      done
+    fi
+  elif [[ $scenario == partial || $scenario == anonymous_* ]]; then
+    [[ $result == 1 && ! -e $RUNNER_TEMP/released ]]
+    grep -q 'morsewell-pgadmin@sha256:' "$GITHUB_STEP_SUMMARY"
+    if [[ $scenario == partial ]]; then [[ ! -e $RUNNER_TEMP/frontend.json ]]; fi
   else
     [[ $result == 1 && ! -e $GITHUB_STEP_SUMMARY && ! -e $RUNNER_TEMP/released ]]
   fi
   echo "Passed $scenario"
 )
-for scenario in event branch short wrong no_hash duplicate git_tag api_error base_mismatch tagged version_mismatch exists denied private internal transport outage changed malformed mismatch unreadable still_missing first_exists first_denied first_mismatch first first_public mixed success; do
+for scenario in event branch short wrong no_hash duplicate git_tag api_error base_mismatch tagged version_mismatch exists denied private internal transport outage changed malformed mismatch unreadable still_missing first_exists first_denied first_mismatch first first_public mixed partial anonymous_pull_failure anonymous_mismatch success; do
   run_case "$scenario"
 done
 for tool in sha256sum shasum; do

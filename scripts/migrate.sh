@@ -46,6 +46,11 @@ require_docker
 require_compose_file
 NESTED_OPERATION=${MW_LOCKED:-0}
 
+stop_writers() {
+  info "stopping application writers before schema migration"
+  compose stop backend pgadmin >/dev/null || die "could not stop backend and pgAdmin; migration cancelled"
+}
+
 case ${COMMAND} in
   status)
     validate_deployment
@@ -66,17 +71,13 @@ case ${COMMAND} in
       die "an interrupted operation is recorded; run scripts/recover.sh first"
     fi
     if [[ ${DRY_RUN} == 1 ]]; then
-      dry_pipe "would verify the existing ${COMPOSE_DB_NAME} baseline, stop the legacy backend so it cannot AutoMigrate, stamp the baseline and apply pending migrations"
+      dry_pipe "would verify the existing ${COMPOSE_DB_NAME} baseline, stop backend and pgAdmin, stamp the baseline and apply pending migrations"
       release_lock
       exit 0
     fi
     typed_confirm adopt \
-      "Adoption marks the existing database '${COMPOSE_DB_NAME}' as the verified ${DEPLOYMENT_ENV} baseline and stops the legacy backend. Take a fresh backup first."
-    if [[ "$(container_state backend)" == running* ]]; then
-      info "stopping the legacy backend so it cannot write or AutoMigrate during adoption"
-      compose stop backend >/dev/null 2>&1 ||
-        die "could not stop the legacy backend; stop it manually before adopting"
-    fi
+      "Adoption marks the existing database '${COMPOSE_DB_NAME}' as the verified ${DEPLOYMENT_ENV} baseline and stops backend and pgAdmin. Take a fresh backup first."
+    stop_writers
     if ! backend_migrate migrate adopt --yes; then
       warn "adoption failed; the legacy backend remains stopped to prevent an incompatible or AutoMigrating server from starting"
       warn "preserve the pinned backup and inspect: scripts/migrate.sh status"
@@ -97,10 +98,7 @@ case ${COMMAND} in
       release_lock
       exit 0
     fi
-    if [[ "$(container_state backend)" == running* || "$(container_state pgadmin)" == running* ]]; then
-      info "stopping application writers before schema migration"
-      compose stop backend pgadmin >/dev/null
-    fi
+    stop_writers
     if ! migrate_up; then
       warn "database migration failed; application writers remain stopped"
       warn "fix the migration or restore a compatible backup, then start a compatible release"

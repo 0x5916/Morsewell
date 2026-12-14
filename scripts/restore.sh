@@ -138,7 +138,11 @@ if [[ ${DRY_RUN} == 1 ]]; then
   fi
   exit 0
 fi
-typed_confirm "${RESTORE_DB}" "This will restore recovery point ${RECOVERY_POINT} into ${RESTORE_DB}, then switch the running application from ${LIVE_DB} to it."
+if (( CHECK )); then
+  typed_confirm "$RESTORE_DB" "Rehearse recovery point $RECOVERY_POINT in $RESTORE_DB without switching $LIVE_DB."
+else
+  typed_confirm "$RESTORE_DB" "Restore recovery point $RECOVERY_POINT into $RESTORE_DB, then switch the running application from $LIVE_DB to it."
+fi
 
 OPERATION=restore
 CURRENT_RELEASE="$(release_field revision 2>/dev/null || true)"

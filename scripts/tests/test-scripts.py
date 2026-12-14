@@ -633,7 +633,12 @@ DATA_PATH="$2"
 COMPOSE_DB_NAME=mwtest_app
 _compose_exec() {
   case "$*" in
-    *"ps -q db"*) printf 'fake-db\n' ;;
+    *"ps -q db"*)
+      case ${STUB_DB:-running} in
+        missing) return 0 ;;
+        error) return 1 ;;
+        running) printf 'fake-db\n' ;;
+      esac ;;
     *"SHOW data_directory"*)
       if [[ ${STUB_QUERY_FAIL:-0} == 1 ]]; then
         printf 'connection failed\n' >&2
@@ -651,20 +656,60 @@ docker() {
     *) return 1 ;;
   esac
 }
-validate_running_target
-echo DATA_DIRECTORY_OK
+compose() { :; }
+verify_services() { :; }
+schema_status() { SCHEMA_REQUIRED_VERSION=2; }
+operation_set_phase() { echo "$1"; }
+release_write() { echo DATA_DIRECTORY_OK; }
+activate_release revision 1 inspect
 """
     good = bash_snippet(snippet, ROOT, target)
     contains(good.stdout, "DATA_DIRECTORY_OK", "matching data_directory should be accepted")
+    for state in ("missing", "error"):
+        absent = bash_snippet(snippet, ROOT, target, env=clean_env({"STUB_DB": state}), expect=1)
+        truth("failed" in absent.stdout and "DATA_DIRECTORY_OK" not in absent.stdout,
+              "cannot record an unavailable database")
     mismatch = bash_snippet(snippet, ROOT, target,
                             env=clean_env({"STUB_DATA_DIRECTORY": "/var/lib/postgresql/redirected"}),
                             expect=1)
+    truth("failed" in mismatch.stdout and "DATA_DIRECTORY_OK" not in mismatch.stdout,
+          "activation must fail before recording a mismatched target")
     contains(mismatch.stdout + mismatch.stderr, "data_directory is",
              "a running PostgreSQL data_directory mismatch must be refused")
     failed = bash_snippet(snippet, ROOT, target,
                           env=clean_env({"STUB_QUERY_FAIL": "1"}), expect=1)
     contains(failed.stdout + failed.stderr, "cannot read the PostgreSQL data directory",
              "a failed data_directory query must be reported")
+
+
+def check_restarting_writers(tmp):
+    # Exercise both command paths against a restarting stack without Docker.
+    shutil.copy(Path(ROOT, "scripts/migrate.sh"), tmp)
+    write(os.path.join(tmp, "lib/common.sh"), """
+DRY_RUN=0 COMPOSE_DB_NAME=test DEPLOYMENT_ENV=test
+require_linux() { :; }
+require_docker() { :; }
+require_compose_file() { :; }
+lock_deployment() { :; }
+validate_deployment() { :; }
+require_db_running() { :; }
+require_migration_cli() { :; }
+typed_confirm() { :; }
+info() { :; }
+operation_pending() { return 1; }
+container_state() { echo restarting; }
+compose() { echo "$*" >&2; return "$STOP_STATUS"; }
+die() { exit 1; }
+migrate_up() { echo migrate >&2; }
+backend_migrate() { echo migrate >&2; }
+""")
+    for action in ("adopt", "up"):
+        for status in (0, 1):
+            result = run([BASH, os.path.join(tmp, "migrate.sh"), action],
+                         env=clean_env({"STOP_STATUS": str(status)}))
+            expected = ["stop backend pgadmin"] + ([] if status else ["migrate"])
+            truth(result.returncode == status and result.stderr.splitlines() == expected,
+                  action + ": " + result.stderr)
 
 
 def check_release_bundle(tmp):
@@ -683,6 +728,10 @@ def check_release_bundle(tmp):
     packaged = run(args + refs)
     truth(packaged.returncode == 0, packaged.stderr)
     root = releases / ("v" + Path(ROOT, "VERSION").read_text().strip())
+    guide = (root / "docs/bundles.md").read_text()
+    truth("## Adoption of an existing installation" in (root / "DEPLOYMENT.md").read_text(),
+          "missing legacy instructions")
+    truth(not re.search(r"tag=v\d+\.", guide), "hardcoded release tag")
     compose = (root / "docker-compose.yaml").read_text()
     images = re.findall(r"^    image: (.*)$", compose, re.M)
     truth("build:" not in compose and sorted(images) == sorted(refs + [refs[2]]), "image pins")
@@ -695,6 +744,7 @@ def check_release_bundle(tmp):
 
 
 CHECKS = [
+    ("restarting_writers", check_restarting_writers),
     ("release_bundle", check_release_bundle),
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),

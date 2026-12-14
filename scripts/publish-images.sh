@@ -105,6 +105,18 @@ if [[ $pending == true ]]; then
   echo 'Distribution pending. Follow docs/image-publishing.md to activate and verify the existing digests. Do not rerun this SHA.' >> "$GITHUB_STEP_SUMMARY"
 fi
 
+# Read each published pin without the workflow's registry login.
+if [[ $pending == false ]]; then
+  (
+    export DOCKER_CONFIG="$RUNNER_TEMP/anonymous"
+    mkdir "$DOCKER_CONFIG"
+    for pin in "$pgadmin_pin" "$backend_pin" "$frontend_pin" "$db" "$tunnel"; do
+      [[ $(registry_digest "$pin") == "${pin##*@}" ]] || fail "Anonymous digest check failed for $pin"
+      docker pull --platform linux/amd64 "$pin" || fail "Anonymous pull failed for $pin"
+    done
+  )
+fi
+
 python3 scripts/release-bundle.py "$RUNNER_TEMP" "$GITHUB_SHA" \
   "$frontend_pin" "$backend_pin" "$pgadmin_pin" "$db" "$tunnel"
 asset="$RUNNER_TEMP/morsewell-$tag.tar.gz"

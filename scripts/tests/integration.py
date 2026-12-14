@@ -157,6 +157,8 @@ def test_existing_installation_adoption_upgrade(suite):
     truth(not stack.pending_operation(), "update left a pending operation")
     equal(stack.operation().get("phase"), "complete", "update operation phase")
     truth(os.path.isfile(stack.operation().get("backup", "")), "update pinned pre-update backup missing")
+    equal(stack.validate_backup(stack.operation()["backup"])["revision"], stack.base(),
+          "pre-update backup must identify the deployed release")
     pinned = [name for name in os.listdir(stack.pinned_dir)] if os.path.isdir(stack.pinned_dir) else []
     truth(pinned, "update should keep a pinned pre-update backup")
 
@@ -291,8 +293,8 @@ def test_invalid_config_refusal(suite):
     for key, _value in stack.env_lines():
         if key == "APP_DB_USER":
             lines.append("APP_DB_USER=%s" % stack.secrets["POSTGRES_USER"])
-        elif key == "CLOUDFLARED_TUNNEL_TOKEN":
-            lines.append("CLOUDFLARED_TUNNEL_TOKEN=")
+        elif key in ("CLOUDFLARED_TUNNEL_TOKEN", "JWT_SECRET"):
+            lines.append(key + "=")
         else:
             lines.append("%s=%s" % (key, dict(stack.env_lines())[key]))
     with open(stack.env_path, "w", encoding="utf-8") as handle:
@@ -303,6 +305,8 @@ def test_invalid_config_refusal(suite):
     contains(bad_env.out, "APP_DB_USER must differ from POSTGRES_USER", "check-env should reject the admin runtime role")
     deploy = stack.script("deploy.sh", "--yes", expect=1, timeout=SHORT_TIMEOUT)
     contains(deploy.out, "fix the problems above", "deploy should refuse an invalid .env")
+    with open(stack.env_path, encoding="utf-8") as handle:
+        truth(handle.read().splitlines() == lines, "invalid install must not save a generated JWT")
     assert_no_change_markers(stack, "invalid .env refusal changed state")
 
 
@@ -917,6 +921,8 @@ def test_interrupted_restore_recovery(suite):
         % sql_literal(staging), db="postgres")
     recover = stack.script("recover.sh", timeout=OP_TIMEOUT)
     contains(recover.out, "stopped before cutover", "recover should report the interrupted restore")
+    contains(recover.out, "writers may already be stopped", "writers stop before the pre-cutover backup")
+    contains(recover.out, "FROM pg_stat_database", "staging inspection uses the database statistics view")
     equal(stack.operation().get("phase"), "restoring", "recovery must preserve the operation record")
     truth(stack.db_exists(staging), "recovery must not remove the staging database automatically")
     equal(stack.user_count("mrestore"), 5, "interrupted restore must keep the live data")
@@ -1135,8 +1141,11 @@ def test_bundle_lifecycle(suite, from_source=False):
         if run_cmd(["docker", "image", "inspect", tag]).code:
             expect_ok(run_cmd(["docker", "pull", tag]), "fixture base")
         infra.append(pinned(tag))
-    versions = ("1",) if from_source else ("1", "2")
+    versions = ("1",) if from_source else ("1", "2", "3")
     for n in versions:
+        if n == "3":
+            (root / "backend/internal/databases/migrations/0003_bundle.sql").write_text(
+                "CREATE TABLE it_bundle (id integer PRIMARY KEY);\n")
         digests = [frontend, fixture("backend", n), pgadmin, *infra]
         (root / "VERSION").write_text("0.0." + n + "\n")
         expect_ok(run_cmd(["python3", "scripts/release-bundle.py", stack.dir, n * 40, *digests],
@@ -1161,7 +1170,11 @@ def test_bundle_lifecycle(suite, from_source=False):
         assert_history_count(stack, 2)
         return
 
-    bundle("1", "install")
+    stack.secrets["JWT_SECRET"] = ""
+    stack.write_env()
+    bundle("1", "install", "--yes")
+    truth(re.search(r"^JWT_SECRET=\S+$", Path(stack.env_path).read_text(), re.M),
+          "first install should persist the generated JWT secret")
     bundle("1", "status")
     # Simulate interruption between starting services and recording readiness.
     (root / ".morsewell-release").rename(root / "held-release")
@@ -1196,6 +1209,16 @@ def test_bundle_lifecycle(suite, from_source=False):
     bundle("1", "status")
     equal(stack.user_count("later"), 0, "restored recovery point")
     equal(stack.user_count("bundled"), 2, "original users retained")
+
+    bundle("3", "update")
+    bundle("3", "status")
+    assert_history_count(stack, 3)
+    equal(stack.query_one("SELECT to_regclass('public.it_bundle')"), "it_bundle", "migration applied")
+    equal(stack.validate_backup(stack.operation()["backup"])["revision"], "1" * 40,
+          "backup must identify the pre-migration bundle")
+    contains(bundle("2", "rollback", expect=1), "rollback refused", "older schema")
+    bundle("3", "status")
+    equal(stack.user_count("bundled"), 2, "schema upgrade preserves data")
 
 
 TESTS = [

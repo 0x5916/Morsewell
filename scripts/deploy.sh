@@ -56,18 +56,36 @@ fi
 
 # --- configuration ----------------------------------------------------------
 
-info "validating ${ENV_FILE}"
-"${SCRIPTS_DIR}/check-env.sh" || die "fix the problems above, then re-run scripts/deploy.sh"
-
-if [[ ${DRY_RUN} == 0 && -z "$(env_get JWT_SECRET || true)" ]]; then
-  command -v openssl >/dev/null 2>&1 || die "JWT_SECRET is empty and openssl is not installed; set it in ${ENV_FILE}"
-  if confirm "JWT_SECRET is empty. Generate one with 'openssl rand -base64 32' and save it to ${ENV_FILE}?"; then
-    env_set JWT_SECRET "$(openssl rand -base64 32)"
-    ok "wrote a fresh JWT_SECRET to ${ENV_FILE}"
+# A first deployment must not adopt an existing stack or data directory.
+if (( ! RESUME && ! DRY_RUN )); then
+  [[ ! -e $RELEASE_FILE ]] || die "already enrolled with a recorded release; use update"
+  existing=$(compose ps -aq) || die "cannot inspect enrolled project"
+  [[ -z $existing ]] || die "the enrolled Compose project already has containers; use update"
+  if [[ -d $DATA_PATH ]]; then
+    entry=$(find "$DATA_PATH" -mindepth 1 -maxdepth 1 -print -quit) || die "cannot inspect $DATA_PATH"
+    [[ -z $entry ]] || die "$DATA_PATH is not empty; this is not a first-time deployment"
   fi
 fi
 
+generated_jwt=''
+if (( ! DRY_RUN && ! RESUME )) && [[ -z "$(env_get JWT_SECRET || true)" ]]; then
+  [[ -z ${JWT_SECRET+x} ]] || die "unset the empty JWT_SECRET environment override before installing"
+  command -v openssl >/dev/null 2>&1 || die "JWT_SECRET is empty and openssl is not installed; set it in ${ENV_FILE}"
+  if confirm "JWT_SECRET is empty. Generate one with 'openssl rand -base64 32' and save it to ${ENV_FILE}?"; then
+    generated_jwt=$(openssl rand -base64 32) || die "JWT generation failed"
+    export JWT_SECRET="$generated_jwt"
+  fi
+fi
+
+info "validating ${ENV_FILE}"
+"${SCRIPTS_DIR}/check-env.sh" || die "fix the problems above, then re-run scripts/deploy.sh"
+
 compose_config_validate || die "the effective Compose configuration is invalid; nothing was started"
+if [[ -n $generated_jwt ]]; then
+  env_set JWT_SECRET "$generated_jwt"
+  unset JWT_SECRET generated_jwt
+  ok "wrote a fresh JWT_SECRET to ${ENV_FILE}"
+fi
 ensure_backup_dir
 if [[ ${DRY_RUN} == 0 ]]; then
   mkdir -p -- "$(dirname -- "${DATA_PATH}")" || die "cannot create the database data parent directory"
@@ -78,17 +96,6 @@ if [[ ${DRY_RUN} == 1 ]]; then
   [[ -z $BUNDLE_VERSION ]] || images="pull digest-pinned images"
   dry_pipe "would verify project ${PROJECT} and ${DATA_PATH}, $images, provision roles, migrate, start services and verify readiness"
   exit 0
-fi
-
-# A first deployment must not adopt an existing stack or data directory.
-if (( ! RESUME )); then
-  [[ ! -e $RELEASE_FILE ]] || die "already enrolled with a recorded release; use update"
-  existing=$(compose ps -aq) || die "cannot inspect enrolled project"
-  [[ -z $existing ]] || die "the enrolled Compose project already has containers; use update"
-  if [[ -d $DATA_PATH ]]; then
-    entry=$(find "$DATA_PATH" -mindepth 1 -maxdepth 1 -print -quit) || die "cannot inspect $DATA_PATH"
-    [[ -z $entry ]] || die "$DATA_PATH is not empty; this is not a first-time deployment"
-  fi
 fi
 
 if [[ -n $BUNDLE_VERSION ]]; then
@@ -117,7 +124,7 @@ fi
 mkdir -p -- "${DATA_PATH}" || die "cannot create the database data directory ${DATA_PATH}"
 compose up -d --no-build db || die "the database service did not start; inspect: docker compose logs db"
 wait_service_healthy db "${TIMEOUT}" || die "the database did not become healthy; nothing else was started"
-validate_running_target || die "the database container does not match the enrolled storage; no application service was started"
+validate_running_target required || die "the database container does not match the enrolled storage; no application service was started"
 
 "${SCRIPTS_DIR}/migrate.sh" roles || die "database role provisioning failed; no application service was started"
 "${SCRIPTS_DIR}/migrate.sh" up || die "database migration failed; no application service was started"
