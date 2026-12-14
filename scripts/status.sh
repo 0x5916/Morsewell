@@ -40,7 +40,7 @@ fi
 
 header "Deployment"
 info "environment: ${DEPLOYMENT_ENV} (project ${PROJECT})"
-info "checkout:    ${ROOT_DIR}"
+info "root:        ${ROOT_DIR}"
 info "database:    ${COMPOSE_DB_NAME} on ${DATA_PATH}"
 
 header "Environment"
@@ -87,7 +87,7 @@ fi
 
 header "Schema"
 if schema_status; then
-  ok "database schema version ${SCHEMA_DB_VERSION} matches this checkout"
+  ok "database schema version ${SCHEMA_DB_VERSION} matches the selected release"
 else
   warn "database schema version ${SCHEMA_DB_VERSION:-unknown} does not match required ${SCHEMA_REQUIRED_VERSION:-unknown}"
   [[ -n ${SCHEMA_PENDING:-} ]] && info "pending migrations: ${SCHEMA_PENDING}"
@@ -95,13 +95,23 @@ else
 fi
 
 header "Release"
-head_revision="$(git_in_root rev-parse HEAD 2>/dev/null || true)"
+if [[ -n $BUNDLE_VERSION ]]; then
+  head_revision=$BUNDLE_REVISION
+  recorded_version=$(release_field bundle_version || true)
+  info "bundle v$BUNDLE_VERSION ($BUNDLE_REVISION), recorded version: ${recorded_version:-source}"
+  cat "$CODE_DIR/images.lock"
+  [[ $recorded_version == "$BUNDLE_VERSION" ]] || fail "version"
+  [[ $(release_field bundle_manifest || true) == "$BUNDLE_HASH" ]] || fail "manifest"
+  bundle_running || fail "images"
+else
+  head_revision="$(git_in_root rev-parse HEAD 2>/dev/null || true)"
+fi
 recorded_revision="$(release_field revision 2>/dev/null || true)"
 if [[ -z ${recorded_revision} ]]; then
   warn "no recorded release; deploy or update this installation"
   fail "release"
 elif [[ -n ${head_revision} && ${recorded_revision} != "${head_revision}" ]]; then
-  warn "recorded release ${recorded_revision:0:12} does not match the checked-out revision ${head_revision:0:12}"
+  warn "recorded release ${recorded_revision:0:12} does not match the selected revision ${head_revision:0:12}"
   fail "release"
 else
   ok "recorded release ${recorded_revision:0:12} (${DEPLOYMENT_ENV})"
@@ -121,9 +131,9 @@ if [[ -n ${newest} ]]; then
   info "newest rotating backup: $(basename -- "${newest}") ($(human_size "${newest}"))"
   mtime="$(stat -c %Y -- "${newest}" 2>/dev/null || date +%s)"
   age_days=$(( ( $(date +%s) - mtime ) / 86400 ))
-  (( age_days < 7 )) || warn "the newest rotating backup is ${age_days} day(s) old; schedule 'make backup'"
+  (( age_days < 7 )) || warn "the newest rotating backup is ${age_days} day(s) old; schedule backups"
 else
-  warn "no complete rotating backup found in ${BACKUP_DIR}; run make backup"
+  warn "no complete rotating backup found in ${BACKUP_DIR}; run the backup command"
 fi
 info "pinned backups: ${pinned_count} in ${PINNED_DIR} (never pruned automatically)"
 

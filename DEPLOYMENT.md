@@ -1,5 +1,7 @@
 # Morsewell deployment
 
+For a release installation or a transition from an enrolled checkout, use the [bundle runbook](docs/bundles.md). It uses the same enrollment, database and backup layout. The rest of this guide describes the source workflow.
+
 Deploy the root [Compose stack](docker-compose.yaml) on one trusted Linux host. This guide covers installation, explicit schema management, updates, backups, recovery and adoption of an existing installation. [scripts/README.md](scripts/README.md) owns command options and safety behaviour; [example.env](example.env) owns configuration defaults; [db/README.md](db/README.md) owns PostgreSQL operation.
 
 ## Architecture and trust boundary

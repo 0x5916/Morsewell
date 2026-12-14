@@ -12,7 +12,7 @@
 #   backups.sh     backup listing, manifest and retention helpers
 #
 # The operational model is deliberately small:
-#   * one deployment root (this Git checkout) with one `.env` and one
+#   * one deployment root (checkout or bundle installation) with one `.env` and one
 #     `.morsewell-deployment.json` enrollment;
 #   * one advisory file lock serialising mutating operations;
 #   * one durable operation record (`.morsewell-operation`) and one release
@@ -37,10 +37,16 @@ COMMON_SH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SCRIPTS_DIR="$(cd -- "${COMMON_SH_DIR}/.." && pwd -P)"
 ROOT_DIR="$(cd -- "${SCRIPTS_DIR}/.." && pwd -P)"
 
+CODE_DIR=$ROOT_DIR
+BUNDLE_VERSION='' BUNDLE_REVISION='' BUNDLE_HASH=''
+if [[ -f $CODE_DIR/REVISION ]]; then
+  source "$COMMON_SH_DIR/bundle.sh"
+  bundle_init
+fi
 ENV_FILE="${ENV_FILE:-${ROOT_DIR}/.env}"
 [[ ${ENV_FILE} == /* ]] || ENV_FILE="${PWD}/${ENV_FILE}"
 export ENV_FILE
-EXAMPLE_ENV_FILE="${ROOT_DIR}/example.env"
+EXAMPLE_ENV_FILE="${CODE_DIR}/example.env"
 MANIFEST_FILE="${ROOT_DIR}/.morsewell-deployment.json"
 OPERATION_FILE="${ROOT_DIR}/.morsewell-operation"
 RELEASE_FILE="${ROOT_DIR}/.morsewell-release"
@@ -51,7 +57,7 @@ PINNED_DIR="${BACKUP_DIR}/pinned"
 # Managed operations use exactly one Compose file. Overrides are not
 # interpreted: changing database storage or startup configuration is outside
 # the managed workflow, and a predictable render is easier to verify.
-COMPOSE_BASE_FILE="${ROOT_DIR}/docker-compose.yaml"
+COMPOSE_BASE_FILE="${CODE_DIR}/docker-compose.yaml"
 COMPOSE_FILE_ARGS=(-f "${COMPOSE_BASE_FILE}")
 COMPOSE_FILES=("${COMPOSE_BASE_FILE}")
 
@@ -440,13 +446,19 @@ backend_migrate() {
 MIGRATION_CLI_LABEL='org.morsewell.schema-cli'
 MIGRATION_CLI_VALUE='explicit-migrations-v1'
 
-backend_service_image() { printf '%s-backend' "${PROJECT:-morsewell}"; }
+backend_service_image() {
+  if [[ -n $BUNDLE_VERSION ]]; then bundle_image backend
+  else printf '%s-backend' "${PROJECT:-morsewell}"; fi
+}
 
 require_migration_cli() {
   local image label
   image="$(backend_service_image)"
   [[ -n ${image} ]] || die "cannot determine the backend image for project ${PROJECT:-?}"
   label="$(docker image inspect -f "{{index .Config.Labels \"${MIGRATION_CLI_LABEL}\"}}" "${image}" 2>/dev/null || true)"
+  if [[ -n $BUNDLE_VERSION && $label != "$MIGRATION_CLI_VALUE" ]]; then
+    die "missing or incompatible migration image $image"
+  fi
   [[ ${label} == "${MIGRATION_CLI_VALUE}" ]] ||
     die "the selected backend image (${image}) does not advertise the explicit migration CLI; build the candidate revision first: docker compose --project-name ${PROJECT:-<project>} build backend"
 }
@@ -518,6 +530,8 @@ activate_release() {
     failure_phase='service replacement failed'
   elif ! verify_services "${timeout}"; then
     failure_phase='release health check failed'
+  elif [[ -n $BUNDLE_VERSION ]] && ! bundle_running; then
+    failure_phase='running images differ from bundle'
   elif ! schema_status; then
     failure_phase='the database schema does not match this checkout'
   fi
@@ -526,7 +540,7 @@ activate_release() {
     warn "${failure_phase}; ${hint}"
     return 1
   fi
-  release_write "${revision}" "${SCHEMA_REQUIRED_VERSION}"
+  release_write "${revision}" "${SCHEMA_REQUIRED_VERSION}" || die "could not record verified release"
   operation_set_phase complete
 }
 

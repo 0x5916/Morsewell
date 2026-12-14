@@ -667,7 +667,35 @@ echo DATA_DIRECTORY_OK
              "a failed data_directory query must be reported")
 
 
+def check_release_bundle(tmp):
+    tool = [sys.executable, os.path.join(ROOT, "scripts/release-bundle.py")]
+    for value in ("1.2.3", "0.1.0-alpha.1", "01.0.1", "1.0.0-01", "1.2.3+meta", "1.2.3\nfoo"):
+        Path(tmp, "VERSION").write_text(value + "\n")
+        result = run(tool + ["--version"], cwd=tmp)
+        truth((result.returncode == 0) == (value in ("1.2.3", "0.1.0-alpha.1")), value)
+
+    releases = Path(tmp, "releases")
+    releases.mkdir()
+    refs = ["fixture/" + name + "@sha256:" + str(i) * 64 for i, name in
+            enumerate(("frontend", "backend", "pgadmin", "postgres", "cloudflared"))]
+    args = tool + [str(releases), "f" * 40]
+    truth(run(args + refs[:-1] + ["cloudflared:latest"]).returncode != 0, "mutable image")
+    packaged = run(args + refs)
+    truth(packaged.returncode == 0, packaged.stderr)
+    root = releases / ("v" + Path(ROOT, "VERSION").read_text().strip())
+    compose = (root / "docker-compose.yaml").read_text()
+    images = re.findall(r"^    image: (.*)$", compose, re.M)
+    truth("build:" not in compose and sorted(images) == sorted(refs + [refs[2]]), "image pins")
+    truth(not any((root / item).exists() for item in (".env", ".git", "backend", "frontend/src")),
+          "unexpected server files")
+    command = [str(root / "scripts/bundle.sh"), "status", "--help"]
+    truth(run(command).returncode == 0, "unmodified bundle")
+    (root / "images.lock").write_text("backend=bad\n")
+    truth(run(command).returncode != 0, "altered bundle accepted")
+
+
 CHECKS = [
+    ("release_bundle", check_release_bundle),
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),
     ("public_config", check_public_config),

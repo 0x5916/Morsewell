@@ -14,6 +14,8 @@ Thumbs.db
 
 # Operational state written by scripts/ (database dumps, operation and release records)
 backups/
+/releases/
+/morsewell-v*.tar.gz*
 .morsewell-operation
 .morsewell-operation.lock
 .morsewell-release

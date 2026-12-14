@@ -142,14 +142,23 @@ typed_confirm "${RESTORE_DB}" "This will restore recovery point ${RECOVERY_POINT
 
 OPERATION=restore
 CURRENT_RELEASE="$(release_field revision 2>/dev/null || true)"
-[[ -n ${CURRENT_RELEASE} ]] || CURRENT_RELEASE="$(git_in_root rev-parse HEAD)"
+FROM_RELEASE=${CURRENT_RELEASE:-unknown}
+if [[ -n $BUNDLE_VERSION ]]; then
+  bundle_pull
+  CURRENT_RELEASE=$BUNDLE_REVISION
+else
+  [[ -n ${CURRENT_RELEASE} ]] || CURRENT_RELEASE="$(git_in_root rev-parse HEAD)"
+fi
 pre_cutover_backup=''
 write_restore_record() {
   local phase="$1"
   {
     printf 'version=1\noperation=restore\nphase=%s\n' "${phase}"
     printf 'from_revision=%s\nto_revision=%s\nstarted_at=%s\npid=%s\n' \
-      "${CURRENT_RELEASE}" "${CURRENT_RELEASE}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$"
+      "${FROM_RELEASE}" "${CURRENT_RELEASE}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$"
+    if [[ -n $BUNDLE_VERSION ]]; then
+      printf 'from_version=%s\nto_version=%s\nto_manifest=%s\n' "$(release_field bundle_version || true)" "$BUNDLE_VERSION" "$BUNDLE_HASH"
+    fi
     printf 'live_db=%s\nrestore_db=%s\nprevious_db=%s\nrecovery_point=%s\narchive=%s\n' \
       "${LIVE_DB}" "${RESTORE_DB}" "${PREVIOUS_DB}" "${RECOVERY_POINT}" "${DUMP_FILE}"
     [[ -z ${pre_cutover_backup} ]] || printf 'pre_cutover_backup=%s\n' "${pre_cutover_backup}"

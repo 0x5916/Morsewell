@@ -352,6 +352,7 @@ class Stack:
         self.suite = suite
         self.name = name
         self.tag = suite.tag
+        self.fixture_images = []
         self.project = ("%s-%s" % (suite.tag, re.sub(r"[^a-z0-9_-]+", "-", name.lower())))[:60]
         if not PROJECT_RE.match(self.project):
             raise TestFailure("invalid generated project name %r" % self.project)
@@ -901,6 +902,8 @@ class Stack:
             note("compose down returned %s" % down.code)
         for container in self.project_containers():
             run_cmd(["docker", "rm", "-f", container], timeout=120)
+        for tag in self.fixture_images:
+            run_cmd(["docker", "image", "rm", tag], timeout=60)
         for kind, flag in (("volume", "ls"), ("network", "ls")):
             listing = run_cmd(["docker", kind, "ls", "-q", "--filter",
                                "label=com.docker.compose.project=%s" % self.project], timeout=60)

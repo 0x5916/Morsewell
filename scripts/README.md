@@ -1,5 +1,7 @@
 # Operational scripts
 
+Release installations use the [versioned bundle CLI](../docs/bundles.md) in the selected release directory. It reuses the deployment scripts below and requires no Git or Make.
+
 The root [Makefile](../Makefile) delegates to these Bash scripts; the scripts are
 the source of truth, so `make` is optional. Run them on the Linux deployment host
 with Docker Compose v2, Bash 4+, Git, GNU coreutils/findutils, `flock`, `gzip`,
@@ -64,7 +66,7 @@ mount in Compose is outside the managed workflow. Docker and PostgreSQL report
 build, port, startup and disk errors directly; the scripts do not preflight those
 resources or retry failed operations.
 
-Update and rollback require a clean tracked tree. Restore requires a valid backup manifest, checksum and matching environment/project/database; `--unverified` is required for a historical or cross-environment archive. It asks you to type the staging database name unless `--yes`, never drops the live database, and keeps the previous database. Failed operations leave the operation record and exit nonzero; `migrate.sh up`
+Source update and rollback require a clean tracked tree. Restore requires a valid backup manifest, checksum and matching environment/project/database; `--unverified` is required for a historical or cross-environment archive. It asks you to type the staging database name unless `--yes`, never drops the live database, and keeps the previous database. Failed operations leave the operation record and exit nonzero; `migrate.sh up`
 stops application writers before schema changes and leaves them stopped after a
 failure or standalone success, until a compatible release is started. They do not restore data or rename
 databases back automatically.
@@ -81,4 +83,6 @@ databases back automatically.
 
 Run `bash -n` over the scripts, `python3 scripts/tests/test-scripts.py`, and the
 disposable `python3 scripts/tests/integration.py --verbose` on a dedicated Linux
-Docker host. Never point the integration suite at a live deployment.
+Docker host. The two bundle scenarios require Docker's containerd image store to
+address locally built fixtures by digest without a registry. Use
+`--only '^bundle_'` to select them. Never point the integration suite at a live deployment.

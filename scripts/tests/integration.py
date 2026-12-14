@@ -31,6 +31,7 @@ written inside the repository.
 
 Scenario contract mapping (names are the suite test names):
 
+  bundle_lifecycle, bundle_from_source     digest-pinned install and upgrades
   fresh_deployment                          a. fresh deploy, healthy, release+schema
   existing_installation_adoption_upgrade    b. legacy DB -> roles -> adopt -> update
   wrong_target_refusal                      c. MORSEWELL_EXPECT_ENV / repository
@@ -1106,7 +1107,100 @@ def test_incompatible_schema_and_privilege_refusal(suite):
     equal(recover.code, 0, "recover with no record should succeed")
 
 
+def test_bundle_lifecycle(suite, from_source=False):
+    """Build fixtures locally, then operate solely from extracted bundles."""
+    from pathlib import Path
+    stack = suite.stack("bundle_from_source" if from_source else "bundle_lifecycle")
+    if from_source:
+        stack.deploy()
+        stack.seed_users(2, "existing")
+    root = Path(stack.repo)
+    releases = root / "releases"
+    releases.mkdir()
+
+    def pinned(tag):
+        result = run_cmd(["docker", "image", "inspect", "-f", "{{index .RepoDigests 0}}", tag])
+        return expect_ok(result, "fixture digest requires Docker containerd image store").stdout.strip()
+
+    def fixture(service, version):
+        tag = stack.project + "-" + service + ":fixture" + version
+        expect_ok(run_cmd(["docker", "buildx", "build", "--load", "--label", "fixture=" + version,
+                           "-t", tag, service], cwd=stack.repo, timeout=BUILD_TIMEOUT), "build fixture")
+        stack.fixture_images.append(tag)
+        return pinned(tag)
+
+    frontend, pgadmin = fixture("frontend", "1"), fixture("pgadmin", "1")
+    infra = []
+    for tag in ("postgres:18.7-alpine3.24", "cloudflare/cloudflared:latest"):
+        if run_cmd(["docker", "image", "inspect", tag]).code:
+            expect_ok(run_cmd(["docker", "pull", tag]), "fixture base")
+        infra.append(pinned(tag))
+    versions = ("1",) if from_source else ("1", "2")
+    for n in versions:
+        digests = [frontend, fixture("backend", n), pgadmin, *infra]
+        (root / "VERSION").write_text("0.0." + n + "\n")
+        expect_ok(run_cmd(["python3", "scripts/release-bundle.py", stack.dir, n * 40, *digests],
+                          cwd=stack.repo), "package")
+        archive = "morsewell-v0.0." + n + ".tar.gz"
+        expect_ok(run_cmd(["sha256sum", "-c", archive + ".sha256"], cwd=stack.dir), "checksum")
+        expect_ok(run_cmd(["tar", "-xzf", archive, "-C", str(releases)], cwd=stack.dir), "unpack")
+    # Keep the harness's Compose file for inspection and cleanup only.
+    for name in (".git", "frontend", "backend", "pgadmin", "db"):
+        (root / name).rename(Path(stack.dir) / name)
+
+    def bundle(n, *args, expect=0):
+        cli = releases / ("v0.0." + n) / "scripts/bundle.sh"
+        result = run_cmd([str(cli), *args], cwd=stack.repo, env=stack.env())
+        equal(result.code, expect, result.describe())
+        return result.out
+
+    if from_source:
+        bundle("1", "update")
+        bundle("1", "status")
+        equal(stack.user_count("existing"), 2, "source upgrade preserves data")
+        assert_history_count(stack, 2)
+        return
+
+    bundle("1", "install")
+    bundle("1", "status")
+    # Simulate interruption between starting services and recording readiness.
+    (root / ".morsewell-release").rename(root / "held-release")
+    record = Path(stack.operation_path)
+    record.write_text(record.read_text().replace("phase=complete", "phase=replacing"))
+    bundle("2", "resume", expect=1)
+    bundle("1", "resume")
+    bundle("1", "status")
+    stack.seed_users(2, "bundled")
+    bundle("2", "install", expect=1)
+    bundle("2", "update")
+    equal(stack.release()["revision"], "2" * 40, "updated revision")
+    truth(os.path.exists(stack.operation()["backup"]), "pinned pre-update backup")
+    contains(bundle("1", "status", expect=1), "backend image drift", "changed backend")
+    stack.psql_ok(
+        "INSERT INTO schema_migrations (version, name, checksum, applied_by, execution_ms) "
+        "VALUES (99, 'future', %s, 'integration', 0)" % sql_literal("0" * 64))
+    contains(bundle("1", "rollback", expect=1), "rollback refused", "schema compatibility")
+    stack.psql_ok("DELETE FROM schema_migrations WHERE version = 99")
+    record.write_text(record.read_text().replace("phase=complete", "phase=replacing"))
+    bundle("1", "rollback", expect=1)
+    contains(bundle("2", "recover"), "replacing", "interrupted operation")
+    bundle("2", "recover", "--abort")
+    bundle("1", "rollback")
+    bundle("1", "status")
+    equal(stack.user_count("bundled"), 2, "bundle rollback preserves data")
+    assert_history_count(stack, 2)
+    bundle("1", "backup", "--print-path")
+    contains(bundle("1", "restore", "--check", "--yes"), "restore rehearsal passed", "restore")
+    stack.seed_users(1, "later")
+    bundle("1", "restore", "--yes")
+    bundle("1", "status")
+    equal(stack.user_count("later"), 0, "restored recovery point")
+    equal(stack.user_count("bundled"), 2, "original users retained")
+
+
 TESTS = [
+    ("bundle_lifecycle", test_bundle_lifecycle),
+    ("bundle_from_source", lambda suite: test_bundle_lifecycle(suite, from_source=True)),
     ("fresh_deployment", test_fresh_deployment),
     ("existing_installation_adoption_upgrade", test_existing_installation_adoption_upgrade),
     ("wrong_target_refusal", test_wrong_target_refusal),

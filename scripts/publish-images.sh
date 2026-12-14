@@ -34,21 +34,44 @@ visibility() {
     fail "Cannot confirm package visibility for $1"
 }
 
+version=$(python3 scripts/release-bundle.py --version)
+tag=v$version
+for endpoint in tags releases; do
+  names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/$endpoint?per_page=100" --jq '.[] | .tag_name // .name')
+  if grep -Fxq "$tag" <<< "$names"; then fail "Refusing to replace $tag"; fi
+done
+
+registry_digest() {
+  local hash
+  hash=$(docker buildx imagetools inspect --raw "$1" | "${hash_command[@]}") || fail "Cannot read back $1"
+  printf 'sha256:%s' "${hash%% *}"
+}
+
+# Freeze the infrastructure images from the same Compose definition.
+for name in db cloudflared; do
+  ref=$(sed -n "/^  $name:$/ {n;s/^    image: //p;}" docker-compose.yaml)
+  digest=$(registry_digest "$ref")
+  pin=${ref%:*}@$digest
+  [[ $(registry_digest "$pin") == "$digest" ]] || fail "Digest mismatch for $pin"
+  if [[ $name == db ]]; then db=$pin; else tunnel=$pin; fi
+done
+
 echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 docker buildx create --driver docker-container --use
 services=(pgadmin backend frontend)
 for i in "${!services[@]}"; do
   service=${services[i]}
-  ref="ghcr.io/$owner/morsewell-$service:$GITHUB_SHA"
   before[i]=$(visibility "$service" before)
   [[ ${before[i]} != private ]] ||
     fail "Review and activate the existing private $service package manually before publishing another revision"
-  if message=$(docker buildx imagetools inspect "$ref" 2>&1); then
-    fail "Refusing to overwrite $ref"
-  fi
-  # An authentication failure or registry outage is not an absent tag.
-  [[ $message == *"$ref: not found" || $message == *"MANIFEST_UNKNOWN"* ]] ||
-    fail "Cannot establish absence of $ref: $message"
+  for suffix in "$GITHUB_SHA" "$tag"; do
+    ref="ghcr.io/$owner/morsewell-$service:$suffix"
+    if message=$(docker buildx imagetools inspect "$ref" 2>&1); then
+      fail "Refusing to overwrite $ref"
+    fi
+    [[ $message == *"$ref: not found" || $message == *"MANIFEST_UNKNOWN"* ]] ||
+      fail "Cannot establish absence of $ref: $message"
+  done
 done
 
 pending=false
@@ -56,17 +79,19 @@ for i in "${!services[@]}"; do
   service=${services[i]}
   image="ghcr.io/$owner/morsewell-$service"
   ref="$image:$GITHUB_SHA"
-  build_image "$service" --push -t "$ref" \
+  build_image "$service" --push -t "$ref" -t "$image:$tag" \
+    --label "org.opencontainers.image.version=$version" \
     --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
     --label "org.opencontainers.image.revision=$GITHUB_SHA" \
     --label "org.opencontainers.image.title=morsewell-$service"
   digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/$service.json") ||
     fail "Missing or malformed build digest for $ref"
   # Hash the registry's top-level index bytes, including the attestation descriptors.
-  remote=$(docker buildx imagetools inspect --raw "$ref" | "${hash_command[@]}") ||
-    fail "Cannot read back $ref"
-  [[ "sha256:${remote%% *}" == "$digest" ]] ||
-    fail "Digest mismatch for $ref: built $digest, registry sha256:${remote%% *}"
+  for target in "$ref" "$image:$tag"; do
+    remote=$(registry_digest "$target")
+    [[ $remote == "$digest" ]] || fail "Digest mismatch for $target: built $digest, registry $remote"
+  done
+  printf -v "${service}_pin" '%s' "$image@$digest"
   access=$(visibility "$service" after)
   if [[ $access == private ]]; then
     [[ ${before[i]} == missing ]] || fail "Unexpected loss of public visibility for $image"
@@ -79,3 +104,12 @@ done
 if [[ $pending == true ]]; then
   echo 'Distribution pending. Follow docs/image-publishing.md to activate and verify the existing digests. Do not rerun this SHA.' >> "$GITHUB_STEP_SUMMARY"
 fi
+
+python3 scripts/release-bundle.py "$RUNNER_TEMP" "$GITHUB_SHA" \
+  "$frontend_pin" "$backend_pin" "$pgadmin_pin" "$db" "$tunnel"
+asset="$RUNNER_TEMP/morsewell-$tag.tar.gz"
+printf '\nBundle checksum: `%s`\n' "$(cat "$asset.sha256")" >> "$GITHUB_STEP_SUMMARY"
+set -- --target "$GITHUB_SHA" --title "Morsewell $tag" --notes-file "$GITHUB_STEP_SUMMARY"
+if [[ $version == *-* ]]; then set -- "$@" --prerelease; fi
+if [[ $pending == true ]]; then set -- "$@" --draft; fi
+gh release create "$tag" "$asset" "$asset.sha256" "$@"

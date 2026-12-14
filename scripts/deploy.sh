@@ -10,6 +10,7 @@ set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
 TIMEOUT=240
+RESUME=0
 
 usage() {
   print_help \
@@ -21,6 +22,7 @@ usage() {
 
 while (( $# )); do
   case "$1" in
+    --resume) [[ -n $BUNDLE_VERSION ]] || die "resume requires a bundle"; RESUME=1 ;;
     --timeout)
       shift
       [[ $# && $1 =~ ^[0-9]+$ ]] || die "--timeout needs a number of seconds"
@@ -35,9 +37,22 @@ while (( $# )); do
 done
 TIMEOUT="$(parse_nonnegative_integer "${TIMEOUT}" '--timeout')"
 
-begin_operation deploy
-require_git_checkout
-require_clean_checkout
+if (( RESUME )); then
+  require_linux
+  require_docker
+  require_compose_file
+  lock_deployment resume
+  validate_deployment
+  operation_pending && [[ $(operation_field operation) == deploy &&
+    $(operation_field to_manifest) == "$BUNDLE_HASH" && ! -e $RELEASE_FILE ]] ||
+    die "no interrupted first installation of this bundle"
+else
+  begin_operation deploy
+fi
+if [[ -z $BUNDLE_VERSION ]]; then
+  require_git_checkout
+  require_clean_checkout
+fi
 
 # --- configuration ----------------------------------------------------------
 
@@ -59,31 +74,48 @@ if [[ ${DRY_RUN} == 0 ]]; then
 fi
 
 if [[ ${DRY_RUN} == 1 ]]; then
-  dry_pipe "would verify project ${PROJECT} and ${DATA_PATH}, build images, provision roles, migrate, start services and verify readiness"
+  images="build images"
+  [[ -z $BUNDLE_VERSION ]] || images="pull digest-pinned images"
+  dry_pipe "would verify project ${PROJECT} and ${DATA_PATH}, $images, provision roles, migrate, start services and verify readiness"
   exit 0
 fi
 
 # A first deployment must not adopt an existing stack or data directory.
-existing="$(compose ps -aq 2>/dev/null || true)"
-[[ -z ${existing} ]] ||
-  die "the enrolled Compose project already has containers; use scripts/update.sh to change a running deployment"
-if [[ -d ${DATA_PATH} ]] && [[ -n "$(find "${DATA_PATH}" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
-  die "${DATA_PATH} is not empty; this is not a first-time deployment (use scripts/update.sh or scripts/migrate.sh adopt)"
+if (( ! RESUME )); then
+  [[ ! -e $RELEASE_FILE ]] || die "already enrolled with a recorded release; use update"
+  existing=$(compose ps -aq) || die "cannot inspect enrolled project"
+  [[ -z $existing ]] || die "the enrolled Compose project already has containers; use update"
+  if [[ -d $DATA_PATH ]]; then
+    entry=$(find "$DATA_PATH" -mindepth 1 -maxdepth 1 -print -quit) || die "cannot inspect $DATA_PATH"
+    [[ -z $entry ]] || die "$DATA_PATH is not empty; this is not a first-time deployment"
+  fi
 fi
 
-TARGET_COMMIT="$(git_in_root rev-parse HEAD)"
-PREV_BRANCH="$(git_in_root rev-parse --abbrev-ref HEAD)"
+if [[ -n $BUNDLE_VERSION ]]; then
+  TARGET_COMMIT=$BUNDLE_REVISION
+  PREV_BRANCH=v$BUNDLE_VERSION
+  bundle_pull
+else
+  TARGET_COMMIT="$(git_in_root rev-parse HEAD)"
+  PREV_BRANCH="$(git_in_root rev-parse --abbrev-ref HEAD)"
+fi
 OPERATION_TO="${TARGET_COMMIT}"
-operation_begin deploy "${TARGET_COMMIT}" "${TARGET_COMMIT}"
+if (( RESUME )); then
+  OPERATION=deploy
+else
+  operation_begin deploy "${TARGET_COMMIT}" "${TARGET_COMMIT}"
+fi
 
 # --- build and start --------------------------------------------------------
 
-info "building images from ${TARGET_COMMIT:0:12}"
-compose build || die "image build failed; nothing was started"
-compose pull --ignore-buildable --policy missing >/dev/null 2>&1 || warn "could not pull base images; continuing with local images"
+if [[ -z $BUNDLE_VERSION ]]; then
+  info "building images from ${TARGET_COMMIT:0:12}"
+  compose build || die "image build failed; nothing was started"
+  compose pull --ignore-buildable --policy missing >/dev/null 2>&1 || warn "could not pull base images; continuing with local images"
+fi
 
 mkdir -p -- "${DATA_PATH}" || die "cannot create the database data directory ${DATA_PATH}"
-compose up -d db || die "the database service did not start; inspect: docker compose logs db"
+compose up -d --no-build db || die "the database service did not start; inspect: docker compose logs db"
 wait_service_healthy db "${TIMEOUT}" || die "the database did not become healthy; nothing else was started"
 validate_running_target || die "the database container does not match the enrolled storage; no application service was started"
 

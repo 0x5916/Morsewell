@@ -108,7 +108,11 @@ verify_backup_archive "${work_dir}/data.sql.gz" || die "no backup was published"
 checksum="$(sha256sum -- "${work_dir}/data.sql.gz" | cut -d' ' -f1)"
 [[ ${checksum} =~ ^[0-9a-f]{64}$ ]] || die "cannot checksum the backup; no backup was published"
 size="$(stat -c '%s' -- "${work_dir}/data.sql.gz")"
-revision="$(git_in_root rev-parse HEAD 2>/dev/null || echo unknown)"
+if [[ -n $BUNDLE_VERSION ]]; then
+  revision=$(release_field revision || echo unknown)
+else
+  revision="$(git_in_root rev-parse HEAD 2>/dev/null || echo unknown)"
+fi
 
 # pg_dump opens its consistent snapshot when the dump transaction starts, so the
 # start time is the recovery point; the end time only bounds how long it took.

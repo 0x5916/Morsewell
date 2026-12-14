@@ -115,7 +115,7 @@ if ! public_errors=$(PUBLIC_API_BASE="$api_base" \
     PUBLIC_GOOGLE_CLIENT_ID="$(value_of PUBLIC_GOOGLE_CLIENT_ID)" \
     PUBLIC_TEST_ENVIRONMENT="$(value_of PUBLIC_TEST_ENVIRONMENT)" \
     PUBLIC_OFFICIAL_URL="$(value_of PUBLIC_OFFICIAL_URL)" \
-    sh "$ROOT_DIR/frontend/runtime-config.sh" --check 2>&1); then
+    sh "$CODE_DIR/frontend/runtime-config.sh" --check 2>&1); then
   problems+=("$public_errors")
 fi
 if [[ -n ${api_base} && ${api_base} =~ ^https?://(localhost|127\.0\.0\.1) ]]; then

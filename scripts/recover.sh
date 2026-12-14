@@ -54,6 +54,22 @@ if (( ABORT )); then
   exit 0
 fi
 
+if [[ -n $BUNDLE_VERSION && $OPERATION_NAME == restore ]]; then
+  info "Use the enrolled bundle for all commands below. Run scripts from $CODE_DIR."
+  printf 'Replace docker compose with: docker compose --project-directory %q --project-name %q --env-file %q -f %q\n' \
+    "$ROOT_DIR" "$PROJECT" "$ENV_FILE" "$COMPOSE_BASE_FILE"
+fi
+if [[ -n $BUNDLE_VERSION && $OPERATION_NAME != restore ]]; then
+  info "bundle versions: $(operation_field from_version || true) -> $(operation_field to_version || true)"
+  warn "Inspect bundle.sh status and migrate.sh status. Preserve the pinned backup. Writers may be stopped."
+  if [[ $OPERATION_NAME == deploy && ! -e $RELEASE_FILE ]]; then
+    warn "Inspect the new storage before running bundle.sh resume from the original bundle. Keep the operation record."
+    exit 0
+  fi
+  warn "After inspection use bundle.sh recover --abort. Retry the target bundle update, or use the previous bundle rollback only if schema-compatible."
+  exit 0
+fi
+
 print_inspect() {
   printf '%s\n' \
     "  1. Inspect and record the actual state now (these reads are allowed while the record exists):" \

@@ -144,6 +144,14 @@ jobs:
           test -z "$(docker ps -aq)"
           test -z "$(docker volume ls -q)"
           docker compose version
+      - name: Keep local fixture digests without a registry
+        run: |
+          if ! docker info --format '{{json .DriverStatus}}' | grep -q io.containerd.snapshotter; then
+            config=/etc/docker/daemon.json
+            if sudo test -f "$config"; then sudo cat "$config"; else echo '{}'; fi > "$RUNNER_TEMP/daemon.json"
+            jq '.features["containerd-snapshotter"] = true' "$RUNNER_TEMP/daemon.json" | sudo tee "$config" >/dev/null
+            sudo systemctl restart docker
+          fi
       - name: Run the disposable deployment integration suite
         run: python3 scripts/tests/integration.py --verbose
 

@@ -97,7 +97,7 @@ case ${COMMAND} in
       release_lock
       exit 0
     fi
-    if [[ "$(container_state backend)" == running* ]]; then
+    if [[ "$(container_state backend)" == running* || "$(container_state pgadmin)" == running* ]]; then
       info "stopping application writers before schema migration"
       compose stop backend pgadmin >/dev/null
     fi
@@ -133,7 +133,7 @@ case ${COMMAND} in
       printf '\\set app_password %s\n' "$(psql_literal "${app_password}")"
       [[ -z ${migrator_user} ]] || printf '\\set migrator_user %s\n' "$(psql_literal "${migrator_user}")"
       [[ -z ${migrator_user} ]] || printf '\\set migrator_password %s\n' "$(psql_literal "${migrator_password}")"
-      cat -- "${ROOT_DIR}/db/roles.sql"
+      cat -- "${CODE_DIR}/db/roles.sql"
     } | compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' || \
       die "database role provisioning failed"
     ok "database roles are provisioned"
