@@ -266,9 +266,8 @@ export async function discardCheckpoint(owner: string, selected: SessionCheckpoi
             checkpointMetadata(c),
             audio,
             {
-              session: c.record,
+              sessionId: c.record.id,
               records: await repo.all(),
-              attempts: c.state.attempts,
               first: c.first
                 ? { promptId: c.state.currentPrompt!.id, presentation: c.first }
                 : undefined

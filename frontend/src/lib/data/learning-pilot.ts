@@ -2,7 +2,7 @@
 import type { AttemptRepository } from './attempt-repository';
 import type { SessionRepository } from './session-repository';
 import { reqToPromise, withTransaction, TRAINING_DB_OPEN_TIMEOUT_MS } from './training-db';
-import { payloadKey } from './owned-training';
+import { ownedRecords, payloadKey, stripOwner, type Owned } from './owned-training';
 import { notifyTrainingDataChange } from './training-data-events';
 import { summarizeReview, type ReviewPlan, type ReviewPurpose } from '../training/targeted-review';
 import type { AttemptEvent, TrainingSessionRecord } from '../training/v2/types';
@@ -20,7 +20,6 @@ interface PilotSession {
   completedPromptCount: number;
   eventIds: string[];
 }
-type OwnedAttempt = AttemptEvent & { ownerKey: string };
 export interface LearningPilotHistory {
   id: string;
   purpose: ReviewPurpose;
@@ -105,31 +104,14 @@ function adapterSession(record: PilotSession): TrainingSessionRecord {
     eventIds: [...record.eventIds]
   };
 }
-function withoutOwner(record: OwnedAttempt): AttemptEvent {
-  const { ownerKey: _owner, ...attempt } = record;
-  void _owner;
-  return attempt;
-}
-async function ownerSessions(db: IDBDatabase, ownerKey: string): Promise<PilotSession[]> {
-  return withTransaction(db, 'sessions', 'readonly', (s) =>
-    reqToPromise(s.sessions.index('ownerKey').getAll(ownerKey))
-  );
-}
-async function ownerAttempts(db: IDBDatabase, ownerKey: string): Promise<AttemptEvent[]> {
-  const records = await withTransaction(db, 'attempts', 'readonly', (s) =>
-    reqToPromise<OwnedAttempt[]>(s.attempts.index('ownerKey').getAll(ownerKey))
-  );
-  return records.map(withoutOwner);
-}
-
 /** Existing controller port shapes are adapted here; stored rows retain their real purpose. */
 export function createLearningPilotRepositories(
   db: IDBDatabase,
   ownerKey: string,
   sourcePlan: ReviewPlan
 ): {
-  attemptRepo: AttemptRepository;
-  sessionRepo: SessionRepository;
+  attemptRepo: Pick<AttemptRepository, 'saveAttempt' | 'saveAttempts' | 'countAttempts'>;
+  sessionRepo: Pick<SessionRepository, 'saveSession' | 'getSession' | 'updateSessionProgress'>;
 } {
   if (!ownerKey.trim()) throw new Error('Learning history requires an owner');
   const plan = structuredClone(sourcePlan);
@@ -141,8 +123,11 @@ export function createLearningPilotRepositories(
   )
     throw new Error('Local pilot requires an unscored review plan');
   const settings = plan.prompts[0].spec;
-  const allAttempts = () => ownerAttempts(db, ownerKey);
-  const allSessions = () => ownerSessions(db, ownerKey);
+  const getSession = (id: string) =>
+    withTransaction(db, 'sessions', 'readonly', async (s) => {
+      const record = await reqToPromise<PilotSession | undefined>(s.sessions.get([ownerKey, id]));
+      return record ? adapterSession(record) : null;
+    });
   const changed = () => notifyTrainingDataChange(ownerKey, false, 'learning-pilot');
   const saveAttempts = async (attempts: AttemptEvent[]) => {
     await withTransaction(db, [...stores], 'readwrite', async (s) => {
@@ -173,11 +158,11 @@ export function createLearningPilotRepositories(
           a.freqHz !== prompt.spec.freqHz
         )
           throw new Error('Invalid local review attempt');
-        const previous = await reqToPromise<OwnedAttempt | undefined>(
+        const previous = await reqToPromise<Owned<AttemptEvent> | undefined>(
           s.attempts.get([ownerKey, a.id])
         );
         if (previous) {
-          if (payloadKey(withoutOwner(previous)) !== payloadKey(a))
+          if (payloadKey(stripOwner(previous)) !== payloadKey(a))
             throw new Error('Immutable review attempt conflict');
           continue;
         }
@@ -225,7 +210,7 @@ export function createLearningPilotRepositories(
           previous.lessonContext !== input.step)
       )
         throw new Error('Immutable review plan conflict');
-      const attempts = await reqToPromise<OwnedAttempt[]>(
+      const attempts = await reqToPromise<Owned<AttemptEvent>[]>(
         s.attempts.index('sessionId').getAll([ownerKey, input.id])
       );
       const record: PilotSession = {
@@ -243,8 +228,8 @@ export function createLearningPilotRepositories(
       if (record.status === 'completed' && attempts.length !== plan.prompts.length)
         throw new Error('A completed review requires every planned response');
       if (
-        previous?.status !== 'in-progress' &&
         previous &&
+        previous.status !== 'in-progress' &&
         payloadKey(previous) !== payloadKey(record)
       )
         throw new Error('Immutable terminal review conflict');
@@ -256,49 +241,19 @@ export function createLearningPilotRepositories(
     attemptRepo: {
       saveAttempt: (attempt) => saveAttempts([attempt]),
       saveAttempts,
-      getAttempt: async (id) => (await allAttempts()).find((a) => a.id === id) ?? null,
-      getAttemptsBySession: async (id) => (await allAttempts()).filter((a) => a.sessionId === id),
-      getAttemptsByCharacter: async (character, limit) => {
-        const found = (await allAttempts()).filter((a) => a.targetCharacter === character);
-        return limit === undefined ? found : found.slice(0, Math.max(0, limit));
-      },
-      getAttemptsByTimeRange: async (start, end) =>
-        (await allAttempts())
-          .filter((a) => a.createdAt >= start && a.createdAt <= end)
-          .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-      countAttempts: async () => (await allAttempts()).length
+      countAttempts: () =>
+        withTransaction(db, 'attempts', 'readonly', (s) =>
+          reqToPromise(s.attempts.index('ownerKey').count(ownerKey))
+        )
     },
     sessionRepo: {
       saveSession,
-      getSession: async (id) => {
-        const record = (await allSessions()).find((s) => s.id === id);
-        return record ? adapterSession(record) : null;
-      },
-      getLatestInProgressSession: async () => {
-        const record = (await allSessions())
-          .filter((s) => s.status === 'in-progress')
-          .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
-        return record ? adapterSession(record) : null;
-      },
-      getSessions: async (limit, status) => {
-        const records = (await allSessions())
-          .filter((s) => !status || s.status === status)
-          .sort((a, b) =>
-            (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt)
-          );
-        return (limit === undefined ? records : records.slice(0, limit)).map(adapterSession);
-      },
-      getSessionsByTimeRange: async (start, end) =>
-        (await allSessions())
-          .filter(
-            (s) => (s.completedAt ?? s.startedAt) >= start && (s.completedAt ?? s.startedAt) <= end
-          )
-          .map(adapterSession),
+      getSession,
       updateSessionProgress: async (id, _completed, status, completedAt) => {
-        const previous = (await allSessions()).find((s) => s.id === id);
+        const previous = await getSession(id);
         if (!previous) throw new Error('Unknown review session');
         await saveSession({
-          ...adapterSession(previous),
+          ...previous,
           status: status ?? previous.status,
           ...(completedAt === undefined ? {} : { completedAt })
         });
@@ -321,13 +276,12 @@ export async function getLearningPilotHistory(
   db: IDBDatabase,
   ownerKey: string
 ): Promise<LearningPilotHistory[]> {
-  const [sessions, ownedAttempts] = await withTransaction(db, [...stores], 'readonly', (s) =>
+  const [sessions, attempts] = await withTransaction(db, [...stores], 'readonly', (s) =>
     Promise.all([
       reqToPromise<PilotSession[]>(s.sessions.index('ownerKey').getAll(ownerKey)),
-      reqToPromise<OwnedAttempt[]>(s.attempts.index('ownerKey').getAll(ownerKey))
+      ownedRecords<AttemptEvent>(s.attempts, ownerKey)
     ])
   );
-  const attempts = ownedAttempts.map(withoutOwner);
   return sessions
     .map((s) => {
       const responses = attempts.filter((a) => a.sessionId === s.id);

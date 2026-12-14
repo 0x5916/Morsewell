@@ -80,6 +80,9 @@ describe('local learning pilot storage', () => {
       completedPromptCount: 1,
       counts: { firstListen: 1, answered: 1 }
     });
+    const other = createLearningPilotRepositories(db, 'account:owner-b', plan);
+    expect(await other.attemptRepo.countAttempts()).toBe(0);
+    expect(await other.sessionRepo.getSession('review')).toBeNull();
     expect(await getLearningPilotHistory(db, 'account:owner-b')).toEqual([]);
     expect(await getLearningPilotHistory(db, 'unclaimed')).toEqual([]);
     const stored = await reqToPromise(
