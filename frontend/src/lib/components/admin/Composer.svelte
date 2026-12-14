@@ -116,7 +116,7 @@
       <h3 class="card-title">{m.mail_recipients()}</h3>
       <ul class="row-list" role="list">
         {#each review.recipients as person (person.id)}
-          <li class="recipient">
+          <li class="recipient flex justify-between items-baseline flex-wrap gap-2 py-3">
             <div>
               <strong>{person.username || m.mail_unavailable()}</strong>{#if person.email}<p
                   class="body-text"
@@ -197,14 +197,6 @@
     min-width: 0;
     max-width: var(--max-width-narrow);
     overflow-wrap: anywhere;
-  }
-  .recipient {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    padding-block: var(--space-3);
   }
   .recipient + .recipient {
     border-block-start: 1px solid var(--border);

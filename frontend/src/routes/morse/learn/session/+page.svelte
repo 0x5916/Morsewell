@@ -949,7 +949,7 @@
   </div>
 {:else if mixedPlan && !reviewStarted && !initializing}
   <div class="loading-stage review-setup">
-    <section class="mixed-setup">
+    <section class="mixed-setup grid gap-4 max-w-[32rem]">
       <h1>{m.mixed_targets({ characters: mixedPlan.plan.targets.join(', ') })}</h1>
       <p>{m.mixed_setup({ count: mixedPlan.prompts.length })}</p>
       <p>{m.mixed_support_hint()}</p>
@@ -996,18 +996,9 @@
       {/if}
       {#if reviewPlan || mixedPlan}<TrainingSyncStatus
           expanded={!mixedPlan || ['paused', 'complete'].includes(controller.phase)}
-          owner={learningSyncState.owner}
-          pending={learningSyncState.pending}
-          rejected={learningSyncState.rejected}
-          blocked={learningSyncState.blocked}
-          error={learningSyncState.error}
-          syncing={learningSyncState.syncing}
-          synced={learningSyncState.synced}
+          {...learningSyncState}
         />{:else}<TrainingSyncStatus
-          owner={trainingSyncState.owner}
-          pending={trainingSyncState.pending}
-          error={trainingSyncState.error}
-          syncing={trainingSyncState.syncing}
+          {...trainingSyncState}
           synced={trainingSyncState.synced && ['complete', 'abandoned'].includes(controller.phase)}
         />{/if}
     {/if}
@@ -1048,7 +1039,9 @@
     pauseDetails={mixedPlan ? checkRules : undefined}
   >
     {#if controller.phase !== 'complete'}
-      <div class="session-status" data-saving={m.lesson_saving()}>{@render storageStatus()}</div>
+      <div class="session-status contents" data-saving={m.lesson_saving()}>
+        {@render storageStatus()}
+      </div>
     {/if}
     {#if controller.phase === 'paused' && !resumeAfterExit}
       <div class="paused-banner" class:check-paused={Boolean(mixedPlan)}>
@@ -1197,11 +1190,6 @@
 {/if}
 
 <style>
-  .mixed-setup {
-    display: grid;
-    gap: var(--space-4);
-    max-width: 32rem;
-  }
   .mixed-setup h1 {
     font-size: var(--text-2xl);
     font-weight: 600;
@@ -1256,9 +1244,6 @@
     justify-content: center;
     gap: var(--space-2);
     margin: 0;
-  }
-  .session-status {
-    display: contents;
   }
   /* Reserve the translated saving line above the question through each autosave. */
   .session-status:has(~ :global(.phone-response)) {

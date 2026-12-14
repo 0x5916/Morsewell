@@ -71,7 +71,7 @@
       {prefs.verified ? m.mail_pref_address({ email: prefs.email }) : m.mail_verify_first()}
     </p>
     {#each topics as topic (topic)}
-      <label class="choice"
+      <label class="flex items-center gap-2 min-h-[44px] cursor-pointer"
         ><input
           type="checkbox"
           checked={prefs[topic]}
@@ -97,13 +97,6 @@
 </section>
 
 <style>
-  .choice {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 44px;
-    cursor: pointer;
-  }
   [role='status'] {
     display: flex;
     gap: var(--space-1);

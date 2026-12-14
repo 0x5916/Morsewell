@@ -195,7 +195,7 @@
 </script>
 
 {#snippet row(title: string, description: string, button: Snippet)}
-  <div class="data-row">
+  <div class="data-row grid items-center gap-4">
     <div>
       <svelte:element this={detail ? 'h2' : 'h3'} class="action-title">{title}</svelte:element>
       <p class="description">{description}</p>
@@ -217,7 +217,7 @@
     id={`${id}-heading`}
     class={detail ? 'page-title' : 'card-title'}>{m.settings_account_data_title()}</svelte:element
   >
-  <div class="data-item">
+  <div class="data-item py-3">
     {#snippet download()}
       <button class="btn-ghost" type="button" disabled={!!exportAttempt} onclick={exportData}>
         {exportAttempt
@@ -232,7 +232,7 @@
     )}
     {#if exportError}{@render errorNotice(exportError)}{/if}
   </div>
-  <div class="data-item">
+  <div class="data-item py-3">
     {#snippet reset()}
       <button
         class="btn-ghost danger"
@@ -248,13 +248,13 @@
       reset
     )}
     {#if resetSuccess}
-      <p class="feedback success" role="status">
+      <p class="feedback success text-status-good" role="status">
         <CircleCheck size={16} aria-hidden="true" />
         {m.settings_account_data_reset_success()}
       </p>
     {/if}
   </div>
-  <div class="data-item">
+  <div class="data-item py-3">
     {#snippet remove()}
       <button
         class="btn-ghost danger"
@@ -313,7 +313,7 @@
     {:else}
       <p class="label-text">{m.settings_account_data_google_instruction()}</p>
       {#if googleProof}
-        <p class="feedback success" role="status">
+        <p class="feedback success text-status-good" role="status">
           <CircleCheck size={16} aria-hidden="true" />
           {m.settings_account_data_google_selected()}
         </p>
@@ -335,7 +335,7 @@
       {/if}
     {/if}
     {#if dialogError}{@render errorNotice(dialogError, `${id}-error`)}{/if}
-    <div class="dialog-actions">
+    <div class="dialog-actions flex flex-wrap justify-end gap-2">
       <!-- svelte-ignore a11y_autofocus (initial focus goes to the safest action) -->
       <button class="btn-ghost" type="button" autofocus disabled={submitting} onclick={close}>
         {m.forum_cancel()}
@@ -359,17 +359,11 @@
 </dialog>
 
 <style>
-  .data-item {
-    padding-block: var(--space-3);
-  }
   .data-item + .data-item {
     border-block-start: 1px solid var(--border);
   }
   .data-row {
-    display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(9.375rem, auto);
-    align-items: center;
-    gap: var(--space-4);
   }
   .action-title,
   .description,
@@ -387,9 +381,6 @@
   }
   .danger {
     color: var(--danger);
-  }
-  .success {
-    color: var(--status-good);
   }
   .feedback {
     display: flex;
@@ -442,12 +433,6 @@
   }
   .input[aria-invalid='true'] {
     border-color: var(--danger);
-  }
-  .dialog-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-2);
   }
   .dialog-actions button {
     min-height: var(--answer-target-min);

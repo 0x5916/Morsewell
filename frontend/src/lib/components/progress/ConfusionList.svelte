@@ -26,7 +26,7 @@
 
 <details class="ui-disclosure">
   <summary>{m.progress_practice_details()}</summary>
-  <ul>
+  <ul class="grid gap-2 list-none p-0 m-0">
     {#each confusionPairs as pair (`${pair.expected}-${pair.actual}`)}
       {@const playable = canPractise(pair)}
       {#if pair !== featuredPair || playable}
@@ -62,13 +62,6 @@
 </details>
 
 <style>
-  ul {
-    display: grid;
-    gap: var(--space-2);
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
   li {
     display: flex;
     flex-wrap: wrap;

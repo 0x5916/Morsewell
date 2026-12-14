@@ -373,24 +373,18 @@
 {/snippet}
 
 <div class="lessons-page training-page">
-  <div class="learn-home-container">
-    <header class="learn-header">
+  <div class="learn-home-container flex flex-col items-stretch gap-6 w-full my-0 mx-auto">
+    <header class="flex-col text-left flex items-baseline justify-between flex-wrap gap-2">
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
       {#if !loading && !heroError}
-        <span class="path-meta">
+        <span class="type-sm text-secondary">
           {m.learn_path_unlocked({ count: currentStep, total: LESSONS.length })}
         </span>
       {/if}
     </header>
 
     <LearningRefreshNotice />
-    <TrainingSyncStatus
-      owner={trainingSyncState.owner}
-      pending={trainingSyncState.pending}
-      error={trainingSyncState.error}
-      syncing={trainingSyncState.syncing}
-      synced={trainingSyncState.synced}
-    />
+    <TrainingSyncStatus {...trainingSyncState} />
 
     <CoursePath
       {currentStep}
@@ -408,28 +402,5 @@
 <style>
   .learn-home-container :global(.learning-overview h2) {
     font-size: var(--text-xl);
-  }
-  .learn-home-container {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-6);
-    width: 100%;
-    margin: 0 auto;
-  }
-
-  .learn-header {
-    flex-direction: column;
-    text-align: left;
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .path-meta {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
   }
 </style>

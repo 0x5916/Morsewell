@@ -2,7 +2,7 @@ import { getTrainingOwner, subscribeTrainingEpoch } from './training-owner';
 import { requestTrainingData } from './account-data';
 export { getTrainingOwner } from './training-owner';
 import { getAuthSession, isAuthSessionCurrent, user } from './auth';
-import { SvelteSet } from 'svelte/reactivity';
+import { createSyncState } from './sync-state.svelte';
 import { openTrainingDb } from './data/training-db';
 import {
   createTrainingSyncRepository,
@@ -11,32 +11,18 @@ import {
 } from './data/training-sync-repository';
 import { synchronizeTraining, TrainingSyncError } from './training-sync-engine';
 import { REQUEST_TIMEOUT_MS, RequestTimeoutError } from './request-timeout';
-import { WAKE_TRIGGER_COALESCE_MS, isSyncFresh } from './sync-policy';
+import { listenForWake, isSyncFresh } from './sync-policy';
 
-export interface TrainingSyncSnapshot {
-  owner: string;
-  pending: number;
-  error: string | null;
-  syncing: boolean;
-  synced: boolean;
-  /** Page-facing version: bumps for owner changes and content updates pages read. */
-  version: number;
-  /** Learning-projection version: bumps only for projected training content. */
-  dataVersion: number;
-  lastSyncedAt: string | null;
-}
-class SyncState implements TrainingSyncSnapshot {
-  owner = $state('unclaimed');
-  pending = $state(0);
-  error = $state<string | null>(null);
-  syncing = $state(false);
-  synced = $state(false);
-  version = $state(0);
-  dataVersion = $state(0);
-  lastSyncedAt = $state<string | null>(null);
-}
-export const trainingSyncState = new SyncState();
-const listeners = new SvelteSet<(state: TrainingSyncSnapshot) => void>();
+const {
+  state: trainingSyncState,
+  publish,
+  subscribe: subscribeTrainingSync,
+  diagnostics,
+  snapshotDiagnostics: trainingSyncDiagnostics,
+  countTrigger
+} = createSyncState({});
+export { trainingSyncState, subscribeTrainingSync, trainingSyncDiagnostics };
+export type TrainingSyncSnapshot = typeof trainingSyncState;
 let mounts = 0;
 let disposeRuntime: (() => void) | null = null;
 let controller = new AbortController();
@@ -50,48 +36,6 @@ let inFlight: {
 let timer: ReturnType<typeof setTimeout> | undefined;
 let failures = 0;
 let mounted = false;
-let lastWakeAt = 0;
-const diagnostics = {
-  rounds: 0,
-  networkRounds: 0,
-  skippedFresh: 0,
-  forcedRounds: 0,
-  coalescedTriggers: 0,
-  contentPublications: 0,
-  statusPublications: 0,
-  triggers: {} as Record<string, number>,
-  lastRoundMs: 0,
-  lastSkipReason: null as string | null
-};
-export function trainingSyncDiagnostics() {
-  return { ...diagnostics, triggers: { ...diagnostics.triggers } };
-}
-function countTrigger(reason: string) {
-  diagnostics.triggers[reason] = (diagnostics.triggers[reason] ?? 0) + 1;
-}
-
-const snapshot = (): TrainingSyncSnapshot => ({
-  owner: trainingSyncState.owner,
-  pending: trainingSyncState.pending,
-  error: trainingSyncState.error,
-  syncing: trainingSyncState.syncing,
-  synced: trainingSyncState.synced,
-  version: trainingSyncState.version,
-  dataVersion: trainingSyncState.dataVersion,
-  lastSyncedAt: trainingSyncState.lastSyncedAt
-});
-function publish(patch: Partial<TrainingSyncSnapshot>) {
-  Object.assign(trainingSyncState, patch);
-  const next = snapshot();
-  for (const listener of listeners) listener(next);
-}
-export function subscribeTrainingSync(listener: (state: TrainingSyncSnapshot) => void) {
-  listeners.add(listener);
-  listener(snapshot());
-  return () => {
-    listeners.delete(listener);
-  };
-}
 async function readStatus(owner: string) {
   const db = await openTrainingDb();
   try {
@@ -351,11 +295,7 @@ export function initializeTrainingSync(): () => void {
       if (owner !== getTrainingOwner()) return;
       // Evidence and pilot data are not part of the learning snapshot, and
       // outbox bookkeeping cannot change projected training content.
-      if (scope === 'learning-evidence' || scope === 'settings') {
-        diagnostics.statusPublications++;
-        return;
-      }
-      if (!content) {
+      if (scope === 'learning-evidence' || scope === 'settings' || !content) {
         diagnostics.statusPublications++;
         return;
       }
@@ -382,22 +322,10 @@ export function initializeTrainingSync(): () => void {
           event.data?.content !== false
         );
       };
-    const wake = (reason: string) => {
-      if (document.visibilityState === 'hidden') return;
-      const now = Date.now();
-      if (now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) {
-        diagnostics.coalescedTriggers++;
-        return;
-      }
-      lastWakeAt = now;
-      void syncTrainingNow({ reason });
-    };
-    const online = () => wake('online');
-    const focus = () => wake('wake');
-    const visibility = () => wake('wake');
-    window.addEventListener('online', online);
-    window.addEventListener('focus', focus);
-    document.addEventListener('visibilitychange', visibility);
+    const stopWake = listenForWake(
+      (reason) => void syncTrainingNow({ reason }),
+      () => diagnostics.coalescedTriggers++
+    );
     disposeRuntime = () => {
       mounted = false;
       controller.abort();
@@ -406,9 +334,7 @@ export function initializeTrainingSync(): () => void {
       unsubscribeEpoch();
       unsubscribeData();
       channel?.close();
-      window.removeEventListener('online', online);
-      window.removeEventListener('focus', focus);
-      document.removeEventListener('visibilitychange', visibility);
+      stopWake();
     };
   }
   return () => {

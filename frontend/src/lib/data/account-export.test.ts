@@ -8,7 +8,7 @@ import { getTrainingOwner } from '../training-owner';
 import { emptyCopyAttempt } from '../practice/copy-attempt';
 import { buildReviewPlan } from '../training/targeted-review';
 import { createLearningEvidenceRepository, openLearningEvidenceDb } from './learning-evidence';
-import { createLearningPilotRepositories, openLearningPilotDb } from './learning-pilot';
+import { openLearningPilotDb } from './learning-pilot';
 import { saveCheckpoint } from './session-checkpoints';
 
 vi.mock('../auth', () => ({
@@ -165,16 +165,17 @@ it('exports only the signed-in learner’s offline evidence, copy draft and revi
           session: { status: 'awaiting-check', attempt: 1, recordedAttempt: null }
         }
       });
-      await createLearningPilotRepositories(pilotDb, ownerKey, plan).sessionRepo.saveSession({
-        schemaVersion: 1,
-        id: `review-${marker}`,
-        step: 1,
-        ...settings,
-        startedAt,
-        status: 'in-progress',
-        promptCount: plan.prompts.length,
-        completedPromptCount: 0
-      });
+      await withTransaction(pilotDb, 'sessions', 'readwrite', (s) =>
+        reqToPromise(
+          s.sessions.add({
+            ownerKey,
+            id: `review-${marker}`,
+            plan,
+            startedAt,
+            status: 'in-progress'
+          })
+        )
+      );
     }
   } finally {
     evidenceDb.close();

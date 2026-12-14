@@ -72,7 +72,7 @@
   role="region"
   aria-label={m.practice_familiarization_region()}
 >
-  <div class="char-hero">
+  <div class="flex flex-col items-center gap-2 py-2 px-0">
     <h2 class="display-character">{selectedChar}</h2>
     {#if charMorse}
       <div class="display-morse" aria-label={`${m.trainer_drill_morse()}: ${charMorse}`}>
@@ -81,7 +81,7 @@
     {/if}
   </div>
 
-  <div class="player-container">
+  <div class="flex justify-center">
     <MorsePlayer
       bind:this={player}
       text={Array(5).fill(selectedChar).join('')}
@@ -108,8 +108,12 @@
     />
   </div>
 
-  <div class="char-picker-section" role="group" aria-label={m.trainer_choose_letter()}>
-    <div class="char-chips">
+  <div
+    class="flex flex-col items-center gap-3 w-full"
+    role="group"
+    aria-label={m.trainer_choose_letter()}
+  >
+    <div class="flex flex-wrap justify-center gap-2 max-w-[32rem]">
       {#each availableChars as ch (ch)}
         <button
           type="button"
@@ -127,7 +131,7 @@
 
   <details class="sound-details">
     <summary class="training-disclosure">{m.practice_sound_details()}</summary>
-    <p class="drill-meta">
+    <p class="m-0 font-mono type-xs text-muted">
       {m.trainer_summary_meta_drill({
         count: String(availableChars.length),
         speed: `${charWpm}/${effWpm}`,
@@ -135,7 +139,7 @@
       })}
     </p>
   </details>
-  <div class="drill-actions">
+  <div class="mt-2">
     <button
       type="button"
       class={drillPlayed ? 'btn-primary' : 'btn-ghost'}
@@ -162,21 +166,6 @@
     padding-block: var(--space-2);
   }
 
-  .drill-meta {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-  }
-
-  .char-hero {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) 0;
-  }
-
   .display-character {
     margin: 0;
     font-family: var(--font-mono);
@@ -191,27 +180,6 @@
     font-size: 1.75rem;
     letter-spacing: 0.15em;
     color: var(--learning-current);
-  }
-
-  .player-container {
-    display: flex;
-    justify-content: center;
-  }
-
-  .char-picker-section {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-  }
-
-  .char-chips {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-2);
-    max-width: 32rem;
   }
 
   .char-chip {
@@ -241,9 +209,5 @@
     border-color: var(--learning-current);
     color: var(--text-primary);
     box-shadow: inset 0 0 0 1px var(--learning-current);
-  }
-
-  .drill-actions {
-    margin-top: var(--space-2);
   }
 </style>

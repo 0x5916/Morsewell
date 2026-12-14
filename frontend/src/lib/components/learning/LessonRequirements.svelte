@@ -15,14 +15,16 @@
 
 <details class="unlock-checks">
   <summary class="training-disclosure">{unlockTitle}</summary>
-  <ul class="mastery-checks" role="list">
+  <ul class="grid gap-6 list-none m-0 p-0" role="list">
     {#each remainingMasteries as mastery (mastery.character)}
       <li class="mastery-character">
-        <strong class="check-character">{mastery.character}</strong>
-        <div class="character-checks">
+        <strong class="check-character type-xl text-primary">{mastery.character}</strong>
+        <div class="grid gap-3 min-w-0 type-sm text-secondary">
           {#each masteryRequirements(mastery) as requirement (requirement.id)}
             <div class="mastery-check">
-              <div class="check-values">
+              <div
+                class="check-values flex justify-between flex-wrap gap-y-1 gap-x-3 wrap-anywhere"
+              >
                 <span>{requirement.label}</span><strong>{requirement.value}</strong>
               </div>
               {#if requirement.current !== undefined && requirement.target !== undefined}
@@ -37,7 +39,7 @@
   </ul>
   <details class="calculation ui-disclosure">
     <summary>{m.learn_unlock_calculation()}</summary>
-    <p class="unlock-hint">
+    <p class="mb-4 type-sm text-secondary">
       {m.learn_unlock_checks_hint({
         count: policy.minAttemptsForStability,
         sessions: policy.minSessionsForStability,
@@ -62,45 +64,10 @@
     margin-top: var(--space-3);
   }
 
-  .unlock-hint {
-    margin: 0 0 var(--space-4);
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-  }
-
-  .mastery-checks {
-    display: grid;
-    gap: var(--space-6);
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
   .mastery-character {
     display: grid;
     grid-template-columns: 2rem minmax(0, 1fr);
     gap: var(--space-3);
-  }
-
-  .check-character {
-    font-size: var(--text-xl);
-    color: var(--text-primary);
-  }
-
-  .character-checks {
-    display: grid;
-    gap: var(--space-3);
-    min-width: 0;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-  }
-
-  .check-values {
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-3);
-    overflow-wrap: anywhere;
   }
 
   .check-values strong {

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
+  import { onDestroy, type ComponentProps } from 'svelte';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { openTrainingDb, closeTrainingDb, clearTrainingCache } from '#lib/data/training-db.ts';
   import DeviceRecovery from '#lib/components/migration/DeviceRecovery.svelte';
@@ -11,46 +10,11 @@
 
   let {
     detail = false,
-    owner,
-    pending,
-    error,
-    syncing,
-    synced = false,
-    onSync,
-    onImport,
-    unclaimedCount = 0,
-    importing = false
-  }: {
-    detail?: boolean;
-    owner: string;
-    pending: number;
-    error: string | null;
-    syncing: boolean;
-    synced?: boolean;
-    onSync?: () => void;
-    onImport?: () => void;
-    unclaimedCount?: number;
-    importing?: boolean;
-  } = $props();
+    ...sync
+  }: { detail?: boolean } & ComponentProps<typeof TrainingSyncStatus> = $props();
 
   const sessionScope = createSessionScope();
-  const timers = new SvelteSet<ReturnType<typeof setTimeout>>();
-  let destroyed = false;
-
-  onDestroy(() => {
-    destroyed = true;
-    sessionScope.dispose();
-    for (const timer of timers) clearTimeout(timer);
-  });
-
-  function later(callback: () => void, delay: number): void {
-    const current = sessionScope.capture();
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      if (current()) callback();
-    }, delay);
-    timers.add(timer);
-  }
+  onDestroy(sessionScope.dispose);
 
   let confirmClearOpen = $state(false);
   let clearSuccess = $state(false);
@@ -59,6 +23,7 @@
 
   async function handleClearLocalData() {
     if (clearing) return;
+    const current = sessionScope.capture();
     clearing = true;
     clearSuccess = false;
     clearError = '';
@@ -69,19 +34,19 @@
       } finally {
         closeTrainingDb(db);
       }
-      if (destroyed) return;
+      if (!current()) return;
       confirmClearOpen = false;
       clearSuccess = true;
-      later(() => (clearSuccess = false), 3000);
+      sessionScope.later(() => (clearSuccess = false), 3000);
     } catch (error) {
-      if (!destroyed)
+      if (current())
         clearError =
           error instanceof Error &&
           error.message === 'Pending training uploads must be synchronized before clearing history'
             ? m.history_clear_pending()
             : m.settings_data_error();
     } finally {
-      if (!destroyed) clearing = false;
+      clearing = false;
     }
   }
 </script>
@@ -92,27 +57,16 @@
     id="sync-storage-title"
     class={detail ? 'page-title' : 'card-title'}>{m.settings_sync_storage_title()}</svelte:element
   >
-  <TrainingSyncStatus
-    expanded
-    {owner}
-    {pending}
-    {error}
-    {syncing}
-    {synced}
-    {onSync}
-    {onImport}
-    {unclaimedCount}
-    {importing}
-  />
+  <TrainingSyncStatus {...sync} expanded />
   <p class="field-hint">
-    {owner === 'unclaimed' ? m.review_local_only() : m.review_local_legacy()}
+    {sync.owner === 'unclaimed' ? m.review_local_only() : m.review_local_legacy()}
   </p>
   <DeviceRecovery />
-  <details class="cache-options">
+  <details class="cache-options mt-2">
     <summary>{m.settings_data_title()}</summary>
     <p class="field-hint">{m.settings_data_description()}</p>
 
-    <div class="data-actions-row">
+    <div class="flex items-center gap-4 mt-2">
       <button
         type="button"
         class="btn-ghost text-danger"
@@ -128,7 +82,7 @@
         <span>{m.settings_data_clear()}</span>
       </button>
       {#if clearSuccess}
-        <span class="clear-success-label" role="status">{m.settings_data_cleared()}</span>
+        <span class="type-xs text-status-good" role="status">{m.settings_data_cleared()}</span>
       {/if}
     </div>
 
@@ -140,11 +94,13 @@
         aria-labelledby="confirm-clear-title"
         aria-busy={clearing}
       >
-        <p id="confirm-clear-title" class="confirm-clear-text">{m.settings_data_confirm()}</p>
+        <p id="confirm-clear-title" class="m-0 type-xs text-secondary leading-normal">
+          {m.settings_data_confirm()}
+        </p>
         {#if clearError}
           <ErrorAlert message={clearError} />
         {/if}
-        <div class="confirm-actions">
+        <div class="flex gap-3">
           <button
             type="button"
             class="btn-primary"
@@ -172,10 +128,6 @@
     margin-block-start: var(--space-2);
   }
 
-  .cache-options {
-    margin-top: var(--space-2);
-  }
-
   .cache-options > summary {
     padding: var(--space-3) 0;
     cursor: pointer;
@@ -189,20 +141,8 @@
     border-radius: var(--radius-xs);
   }
 
-  .data-actions-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    margin-top: var(--space-2);
-  }
-
   .text-danger {
     color: var(--danger);
-  }
-
-  .clear-success-label {
-    font-size: var(--text-xs);
-    color: var(--status-good);
   }
 
   .confirm-clear-box {
@@ -213,18 +153,6 @@
     border-radius: var(--radius-sm);
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .confirm-clear-text {
-    margin: 0;
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
-    line-height: var(--leading-normal);
-  }
-
-  .confirm-actions {
-    display: flex;
     gap: var(--space-3);
   }
 </style>

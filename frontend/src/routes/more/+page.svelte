@@ -74,10 +74,13 @@
   {#each groups as group (group.label)}
     <section>
       <h2 class="section-title">{group.label()}</h2>
-      <ul class="more-list">
+      <ul class="m-0 p-0 list-none">
         {#each group.links as link (link.path + (link.hash ?? ''))}
           <li>
-            <a href={`${href(link.path)}${link.hash ?? ''}`} class="more-link">
+            <a
+              href={`${href(link.path)}${link.hash ?? ''}`}
+              class="more-link flex items-center gap-3 min-h-(--answer-target-min) text-primary no-underline py-2 px-0"
+            >
               <link.icon size={20} aria-hidden="true" /><span>{link.label()}</span><ChevronRight
                 size={16}
                 aria-hidden="true"
@@ -88,7 +91,7 @@
       </ul>
     </section>
   {/each}
-  <div class="account-actions">
+  <div class="account-actions flex items-center flex-wrap gap-4">
     {#if $user}
       <button type="button" class="btn-ghost" onclick={() => void handleLogout()}
         ><LogOut size={18} aria-hidden="true" />{m.nav_logout()}</button
@@ -110,20 +113,6 @@
     font-size: var(--text-lg);
     font-weight: 600;
   }
-  .more-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .more-link {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: var(--answer-target-min);
-    color: var(--text-primary);
-    text-decoration: none;
-    padding: var(--space-2) 0;
-  }
   .more-link span {
     flex: 1;
   }
@@ -133,12 +122,6 @@
   .more-link :global(svg) {
     color: var(--text-muted);
     flex-shrink: 0;
-  }
-  .account-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-4);
   }
   .account-actions a,
   .account-actions button {

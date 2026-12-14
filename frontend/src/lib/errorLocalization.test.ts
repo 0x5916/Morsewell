@@ -12,6 +12,13 @@ vi.mock('#lib/paraglide/messages.js', () => ({
 import { localizeApiError } from '#lib/errorLocalization.ts';
 
 describe('localizeApiError', () => {
+  it.each(['constructor', '__proto__', 'toString'])(
+    'uses the fallback for inherited key %s',
+    (code) => {
+      expect(localizeApiError({ code }, () => 'Unknown')).toBe('Unknown');
+    }
+  );
+
   const authErrors = [
     ['BROWSER_STORAGE_FAILED', 'Localized browser storage failure.'],
     ['AUTH_RATE_LIMITED', 'Localized authentication rate limit.'],

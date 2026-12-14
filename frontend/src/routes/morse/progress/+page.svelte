@@ -251,7 +251,7 @@
 
 <div class="progress-page training-page">
   <div class="progress-container">
-    <header class="progress-header">
+    <header class="flex items-center justify-between flex-wrap gap-3 w-full text-start">
       <h1 class="page-title training-title">{m.nav_progress()}</h1>
     </header>
     <nav class="section-nav" aria-label={m.nav_progress()}>
@@ -266,13 +266,7 @@
     </nav>
 
     <LearningRefreshNotice />
-    <TrainingSyncStatus
-      owner={trainingSyncState.owner}
-      pending={trainingSyncState.pending}
-      syncing={trainingSyncState.syncing}
-      synced={trainingSyncState.synced}
-      error={trainingSyncState.error}
-    />
+    <TrainingSyncStatus {...trainingSyncState} />
 
     {#if (loadError && !summary) || learningData.phase === 'failed'}
       <div class="progress-section">
@@ -399,7 +393,7 @@
         {/if}
         {#if view === 'overview' && characterRecords.length}
           {#if !learningData.snapshot.hasMixedCheckHistory}
-            <section class="check-summary" aria-label={m.progress_tab_characters()}>
+            <section class="check-summary grid gap-2" aria-label={m.progress_tab_characters()}>
               {#if isHistoryReady(historyStatus)}<p>{m.progress_no_checks_yet()}</p>{/if}
               <a
                 class="link standalone-target"
@@ -408,7 +402,7 @@
               >
             </section>
           {:else}
-            <section class="check-summary" aria-labelledby="check-summary-title">
+            <section class="check-summary grid gap-2" aria-labelledby="check-summary-title">
               <h2 id="check-summary-title" class="section-title">{m.progress_latest_check()}</h2>
               <div class="recall-summary">
                 {#each [['not-met', m.progress_below_target()], ['met', m.progress_passed()], ['stale', m.progress_no_current_result()]] as [criterion, label] (criterion)}
@@ -432,7 +426,7 @@
         {/if}
         {#if view === 'history'}
           <section class="progress-section" aria-labelledby="recent-sessions-heading">
-            <div class="section-heading">
+            <div class="flex items-center gap-2">
               <h2 id="recent-sessions-heading" class="section-title">
                 {m.progress_history_heading()}
               </h2>
@@ -442,11 +436,11 @@
               />
             </div>
             {#if history.length > 0}
-              <ol class="history-list" role="list">
+              <ol class="m-0 p-0 list-none" role="list">
                 {#each showHistory ? history : history.slice(0, 5) as session (session.id)}
                   {@const introduced = LESSONS[session.step - 1]?.split('').join(', ')}
                   <li class="history-row">
-                    <div class="session-summary">
+                    <div class="session-summary justify-between flex-wrap">
                       <div class="session-copy">
                         <strong class="session-title">
                           {#if session.mode === 'practice'}
@@ -475,7 +469,7 @@
                               : m.progress_history_lesson({ step: session.step })}
                           {/if}
                         </strong>
-                        <time datetime={sessionOccurredAt(session)}
+                        <time class="block mt-1" datetime={sessionOccurredAt(session)}
                           >{formatDateTime(sessionOccurredAt(session))}</time
                         >
                       </div>
@@ -487,14 +481,18 @@
                         {/if}
                       </span>
                     </div>
-                    <dl class="session-metrics">
+                    <dl class="session-metrics grid grid-cols-3 gap-3 m-0 type-sm wrap-anywhere">
                       <div>
                         <dt>{m.profile_cw_char_wpm()}</dt>
-                        <dd>{session.charWpm ?? m.progress_unmeasured()}</dd>
+                        <dd class="mt-1 font-semibold">
+                          {session.charWpm ?? m.progress_unmeasured()}
+                        </dd>
                       </div>
                       <div>
                         <dt>{m.profile_cw_eff_wpm()}</dt>
-                        <dd>{session.effWpm ?? m.progress_unmeasured()}</dd>
+                        <dd class="mt-1 font-semibold">
+                          {session.effWpm ?? m.progress_unmeasured()}
+                        </dd>
                       </div>
                       <div>
                         <dt>
@@ -502,7 +500,7 @@
                             ? m.practice_passage_accuracy()
                             : m.profile_history_accuracy()}
                         </dt>
-                        <dd>
+                        <dd class="mt-1 font-semibold">
                           {session.accuracy == null
                             ? m.progress_unmeasured()
                             : formatPercent(session.accuracy)}
@@ -552,15 +550,15 @@
         <p class="progress-subtitle">{m.review_local_only()}</p>
         {#if reviewHistoryError}<p role="alert">{m.progress_load_error()}</p>
           <button class="btn-ghost" onclick={loadProgress}>{m.progress_retry()}</button>{/if}
-        <ol class="history-list">
+        <ol class="m-0 p-0 list-none">
           {#each reviewHistory as review (review.id)}
             <li class="history-row">
-              <div class="session-summary">
+              <div class="session-summary justify-between flex-wrap">
                 <strong
                   >{review.purpose === 'coaching'
                     ? m.review_title({ characters: review.targets.join(', ') })
                     : m.review_return_title()}</strong
-                ><time datetime={review.completedAt ?? review.startedAt}
+                ><time class="block mt-1" datetime={review.completedAt ?? review.startedAt}
                   >{formatDateTime(review.completedAt ?? review.startedAt)}</time
                 ><span>{m.review_answer_count({ count: review.attempts.length })}</span>
               </div>
@@ -596,10 +594,6 @@
     justify-items: start;
     gap: var(--space-3);
   }
-  .check-summary {
-    display: grid;
-    gap: var(--space-2);
-  }
   .check-summary > a {
     justify-self: start;
   }
@@ -634,11 +628,6 @@
     align-self: flex-start;
     min-height: var(--answer-target-min);
   }
-  .history-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
   .history-row {
     display: grid;
     gap: var(--space-3);
@@ -655,10 +644,6 @@
     align-items: center;
     gap: var(--space-2);
   }
-  .session-summary {
-    justify-content: space-between;
-    flex-wrap: wrap;
-  }
   .session-title :global(svg) {
     flex-shrink: 0;
     color: var(--accent);
@@ -671,10 +656,6 @@
     color: var(--text-secondary);
     font-size: var(--text-xs);
   }
-  time {
-    display: block;
-    margin-top: var(--space-1);
-  }
   .session-status {
     color: var(--status-good);
     font-size: var(--text-xs);
@@ -682,18 +663,6 @@
   }
   .session-status.abandoned {
     color: var(--status-ok);
-  }
-  .session-metrics {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-    margin: 0;
-    font-size: var(--text-sm);
-    overflow-wrap: anywhere;
-  }
-  dd {
-    margin: var(--space-1) 0 0;
-    font-weight: 600;
   }
   .accuracy-bar {
     display: block;
@@ -743,16 +712,6 @@
     hyphens: auto;
   }
 
-  .progress-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    width: 100%;
-    text-align: start;
-  }
-
   .progress-subtitle {
     margin: 0;
     font-size: var(--text-sm);
@@ -778,12 +737,6 @@
 
   details.progress-section {
     display: block;
-  }
-
-  .section-heading {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
   }
 
   .loading-card {

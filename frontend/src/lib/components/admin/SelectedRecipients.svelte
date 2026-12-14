@@ -8,14 +8,14 @@
 </script>
 
 <div class="selection">
-  <div class="selection-head">
+  <div class="selection-head flex items-center flex-wrap gap-2">
     <p class="body-text" role="status">
       {m.mail_selected({ count: mail.draft.recipients.length, limit: recipientLimit })}
     </p>
     {@render children?.()}
   </div>
   {#if mail.draft.recipients.length}
-    <ul role="list">
+    <ul class="flex items-center flex-wrap gap-2" role="list">
       {#each mail.draft.recipients as person (person.id)}
         <li>
           <button
@@ -33,13 +33,6 @@
 </div>
 
 <style>
-  .selection-head,
-  ul {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
   .selection-head {
     justify-content: space-between;
   }

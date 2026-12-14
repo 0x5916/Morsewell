@@ -44,7 +44,7 @@
   <p class="sr-only" aria-live="polite">
     {confirming ? m.local_data_reset_confirm() : ''}
   </p>
-  <div class="recovery-actions">
+  <div class="flex flex-wrap gap-3 mt-4">
     <button type="button" class="btn-primary" onclick={retry}>{m.local_data_retry()}</button>
     {#if confirming}
       <button type="button" class="btn-ghost" onclick={cancel}>
@@ -66,11 +66,5 @@
     align-items: center;
     gap: var(--space-2);
     margin: 0 0 var(--space-3);
-  }
-  .recovery-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    margin-top: var(--space-4);
   }
 </style>

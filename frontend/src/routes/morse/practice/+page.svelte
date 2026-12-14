@@ -265,7 +265,7 @@
 </svelte:head>
 
 <div class="practice-page training-page">
-  <header class="practice-header">
+  <header class="practice-header flex items-center justify-between flex-wrap gap-2">
     <div class="practice-title">
       <h1 class="page-title training-title">{m.nav_practice()}</h1>
       <InfoTip
@@ -281,13 +281,7 @@
       >{/if}
   </header>
 
-  <TrainingSyncStatus
-    owner={trainingSyncState.owner}
-    pending={trainingSyncState.pending}
-    error={trainingSyncState.error}
-    syncing={trainingSyncState.syncing}
-    synced={trainingSyncState.synced}
-  />
+  <TrainingSyncStatus {...trainingSyncState} />
   {#if copyStore.blocked}<p role="alert">{m.session_resume_error()}</p>
     <button class="btn-ghost" onclick={() => void copyStore.load()}>{m.common_retry()}</button>
   {:else if copyStore.saveError}<p role="alert">{m.session_save_error()}</p>
@@ -346,11 +340,6 @@
 
 <style>
   .practice-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-2);
     margin-bottom: min(var(--space-8), 5vw);
     --tip-trigger-size: 48px;
   }

@@ -71,7 +71,7 @@
             </p>{/if}
         </div>
       </div>
-      <div class="contact">
+      <div class="contact flex-wrap type-sm">
         <span class="meta-item"><Mail size={16} aria-hidden="true" />{report.account.email}</span>
         <span class="meta-item verification" class:verified={report.account.email_verified}>
           {#if report.account.email_verified}<CircleCheck
@@ -84,7 +84,7 @@
             />{m.profile_email_status_not_verified()}{/if}
         </span>
       </div>
-      <dl class="account-dates">
+      <dl class="account-dates grid gap-4 grid-cols-2">
         <div>
           <dt>{m.profile_member_since()}</dt>
           <dd>{reportDate(report.account.created_at)}</dd>
@@ -101,7 +101,7 @@
     </header>
     <section class="panel totals">
       <h3 class="card-title">{rangeLabel(report.period)}</h3>
-      <dl class="summary-metrics">
+      <dl class="summary-metrics grid gap-4 grid-cols-2">
         <div>
           <dt>{m.admin_sessions()}</dt>
           <dd class="metric-value">{report.totals.sessions}</dd>
@@ -152,7 +152,7 @@
                   >
                 </p>
               </div>
-              <dl class="session-metrics">
+              <dl class="session-metrics grid gap-4 grid-cols-2">
                 <div>
                   <dt>{m.trainer_label_char_wpm()}</dt>
                   <dd>{row.char_wpm ?? m.progress_unmeasured()}</dd>
@@ -240,10 +240,6 @@
     background: var(--bg-inset);
     color: var(--text-secondary);
   }
-  .contact {
-    flex-wrap: wrap;
-    font-size: var(--text-sm);
-  }
   .contact :global(svg),
   .session-title :global(svg) {
     flex: none;
@@ -256,13 +252,6 @@
   .verified,
   .complete {
     color: var(--status-good);
-  }
-  .account-dates,
-  .summary-metrics,
-  .session-metrics {
-    display: grid;
-    gap: var(--space-4);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   dt {
     font-size: var(--text-sm);

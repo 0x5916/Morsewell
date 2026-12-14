@@ -65,7 +65,7 @@
       {#each metrics as metric (metric)}
         {@const peak = Math.max(...report.daily.map((d) => d[metric]), 1)}
         <a class="card-sm metric" href={reportHref('users', days, until, metric)}>
-          <div class="metric-heading">
+          <div class="metric-heading flex items-start justify-between gap-1">
             <span class="metric-label">{metricLabels[metric]()}</span><ChevronRight
               size={16}
               aria-hidden="true"
@@ -76,7 +76,7 @@
             {#each report.daily as d (d.day)}<i style:height={`${(100 * d[metric]) / peak}%`}
               ></i>{/each}
           </div>
-          <div class="metric-detail">
+          <div class="metric-detail grid gap-2 text-secondary type-xs">
             <p>{m.admin_change({ change: change(metric, report) })}</p>
             {#if metric === 'sessions'}<p>{m.admin_modes(report.current)}</p>
             {:else if metric === 'duration_ms'}<p>
@@ -91,16 +91,16 @@
     </div>
     <details class="ui-disclosure">
       <summary>{m.admin_daily()}</summary>
-      <div class="table-wrap">
+      <div class="overflow-x-auto">
         <table>
-          <thead
+          <thead class="text-muted type-xs"
             ><tr
               ><th>{m.admin_date()}</th>{#each metrics as metric (metric)}<th
                   >{metricLabels[metric]()}</th
                 >{/each}</tr
             ></thead
           >
-          <tbody
+          <tbody class="type-sm"
             >{#each report.daily as d (d.day)}<tr
                 ><th scope="row">{reportDate(d.day)}</th>{#each metrics as metric (metric)}<td
                     >{metricValue(metric, d)}</td
@@ -137,12 +137,6 @@
   .metric:is(:hover, :focus-visible) {
     border-color: var(--accent);
   }
-  .metric-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-1);
-  }
   .metric-heading :global(svg) {
     flex: none;
     color: var(--accent);
@@ -151,12 +145,6 @@
     font-size: var(--text-2xl);
     line-height: var(--leading-tight);
     text-wrap: balance;
-  }
-  .metric-detail {
-    display: grid;
-    gap: var(--space-2);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
   }
   @media (max-width: 799px) {
     .metrics {
@@ -190,9 +178,6 @@
     flex: 1;
     background: var(--accent);
   }
-  .table-wrap {
-    overflow-x: auto;
-  }
   table {
     width: 100%;
     border-collapse: collapse;
@@ -206,12 +191,5 @@
   }
   th:first-child {
     text-align: start;
-  }
-  thead {
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-  }
-  tbody {
-    font-size: var(--text-sm);
   }
 </style>

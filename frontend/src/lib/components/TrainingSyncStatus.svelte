@@ -40,7 +40,7 @@
 </script>
 
 {#if expanded}
-  <aside class="history-sync" aria-live="polite">
+  <aside class="w-full text-secondary type-sm" aria-live="polite">
     {#if owner === 'unclaimed'}
       <p class="sync-state">
         <HardDrive size={16} aria-hidden="true" />{m.history_saved_device()}
@@ -93,8 +93,11 @@
     {/if}
   </aside>
 {:else if needsAttention}
-  <aside class="history-sync" aria-live="polite">
-    <a class="sync-details" href={`${localizedHref('/settings')}#sync-storage`}>
+  <aside class="w-full text-secondary type-sm" aria-live="polite">
+    <a
+      class="sync-details flex items-center gap-2 min-h-(--answer-target-min) text-secondary no-underline"
+      href={`${localizedHref('/settings')}#sync-storage`}
+    >
       {#if error || rejected > 0 || blocked > 0}
         <CircleAlert size={16} aria-hidden="true" />
         <span>{m.history_sync_attention()}</span>
@@ -108,11 +111,6 @@
 {/if}
 
 <style>
-  .history-sync {
-    width: 100%;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
   .sync-state {
     display: flex;
     align-items: center;
@@ -131,14 +129,6 @@
   }
   p {
     line-height: var(--leading-normal);
-  }
-  .sync-details {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--answer-target-min);
-    color: var(--text-secondary);
-    text-decoration: none;
   }
   .sync-details span {
     flex: 1;

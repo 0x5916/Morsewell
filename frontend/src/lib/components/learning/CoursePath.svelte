@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { LESSONS } from '../../training/sequence';
-  import CoursePathItem, { type PathItemStatus } from './CoursePathItem.svelte';
+  import CoursePathItem from './CoursePathItem.svelte';
   import type { CharacterMastery } from '../../training/v2/types';
   import { deriveCoursePathItemStatus } from '../../training/v2/course-guidance';
   import * as m from '#lib/paraglide/messages.js';
@@ -31,26 +31,22 @@
 
   let expanded = $state(false);
   let nearbyStart = $derived(Math.max(1, Math.min(currentStep - 1, LESSONS.length - 2)));
-
-  function getItemStatus(step: number, chars: string): PathItemStatus {
-    return deriveCoursePathItemStatus(step, chars, {
-      currentStep,
-      unlockedStep,
-      masteryMap,
-      suggestedStep
-    });
-  }
 </script>
 
 {#snippet lessons(start: number, end: number)}
-  <ol class="lesson-list" {start} role="list">
+  <ol class="grid gap-2 list-none m-0 p-0" {start} role="list">
     {#each LESSONS.slice(start - 1, end) as chars, idx (start + idx)}
       {@const stepNum = start + idx}
       <li>
         <CoursePathItem
           step={stepNum}
           characters={chars}
-          status={getItemStatus(stepNum, chars)}
+          status={deriveCoursePathItemStatus(stepNum, chars, {
+            currentStep,
+            unlockedStep,
+            masteryMap,
+            suggestedStep
+          })}
           isCurrent={stepNum === currentStep}
           onSelect={() => onSelectStep(stepNum)}
         />
@@ -59,14 +55,14 @@
   </ol>
 {/snippet}
 
-<section class="course-path" aria-label={m.learn_next_recommendation()}>
+<section class="course-path grid gap-10 items-start" aria-label={m.learn_next_recommendation()}>
   <div class="path-panel">
-    <div class="current-content">{@render current()}</div>
+    <div class="current-content grid gap-6">{@render current()}</div>
     {#if requirements}{@render requirements()}{/if}
   </div>
   {#if ready}
-    <section class="path-browse" aria-labelledby="course-heading">
-      <h2 id="course-heading">{m.lessons_course_heading()}</h2>
+    <section class="min-w-0" aria-labelledby="course-heading">
+      <h2 class="mb-6 type-xl" id="course-heading">{m.lessons_course_heading()}</h2>
       {#if unlockedStep > 1}<p>{m.learn_unlocked_revisit()}</p>{/if}
       {#if !expanded}{@render lessons(nearbyStart, nearbyStart + 2)}{/if}
       <details bind:open={expanded}>
@@ -78,35 +74,12 @@
 </section>
 
 <style>
-  .course-path {
-    display: grid;
-    gap: var(--space-10);
-    align-items: start;
-  }
   .path-panel {
     padding: var(--space-6);
     background: var(--bg-surface);
     box-shadow: inset 0 0 0 1px var(--border-card);
     border-radius: var(--radius-lg);
     min-width: 0;
-  }
-  .current-content {
-    display: grid;
-    gap: var(--space-6);
-  }
-  .path-browse {
-    min-width: 0;
-  }
-  h2 {
-    margin: 0 0 var(--space-6);
-    font-size: var(--text-xl);
-  }
-  .lesson-list {
-    display: grid;
-    gap: var(--space-2);
-    list-style: none;
-    margin: 0;
-    padding: 0;
   }
   summary {
     min-height: var(--answer-target-min);

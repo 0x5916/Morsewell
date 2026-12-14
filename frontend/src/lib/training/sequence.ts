@@ -1,52 +1,5 @@
-/**
- * Koch curriculum data and character sets.
- *
- * Pure data and pure functions only: no Svelte, DOM, storage, network or
- * audio dependencies, so this module can be unit tested (and reused by
- * future lesson formats) without a browser.
- */
-
-export const LESSONS: string[] = [
-  'KM',
-  'R',
-  'S',
-  'U',
-  'A',
-  'P',
-  'T',
-  'L',
-  'O',
-  'W',
-  'I',
-  '.',
-  'N',
-  'J',
-  'E',
-  'F',
-  '0',
-  'Y',
-  ',',
-  'V',
-  'G',
-  '5',
-  '/',
-  'Q',
-  '9',
-  'Z',
-  'H',
-  '3',
-  '8',
-  'B',
-  '?',
-  '4',
-  '2',
-  '7',
-  'C',
-  '1',
-  'D',
-  '6',
-  'X'
-];
+// Koch starts with two characters, then introduces one per lesson.
+export const LESSONS = ['KM', ...'RSUAPTLOWI.NJEF0Y,VG5/Q9ZH38B?427C1D6X'];
 
 export const MORSE: Record<string, string> = {
   A: '.-',
@@ -99,5 +52,5 @@ export function getLessonChars(lesson: number): string {
 
 /** The cumulative character set a lesson teaches, as one entry per character. */
 export function getLessonCharacterSet(lesson: number): string[] {
-  return getLessonChars(lesson).split('').filter(Boolean);
+  return [...getLessonChars(lesson)];
 }

@@ -153,7 +153,7 @@
       onpointerleave={leave}
     >
       {#if heading && pinned}
-        <span class="tip-header">
+        <span class="flex items-start justify-between gap-2 mb-2">
           <strong class="tip-heading">{label}</strong>
           <button
             type="button"
@@ -167,7 +167,7 @@
           >
         </span>
       {/if}
-      <span class="tip-body">{text}</span>
+      <span class="block">{text}</span>
     </span>
   {/if}
 </span>
@@ -199,13 +199,6 @@
     justify-content: flex-start;
     padding-left: 6px;
   }
-  .tip-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
-  }
   .tip-heading {
     color: var(--text-primary);
     font-size: var(--text-base);
@@ -233,9 +226,6 @@
   .tip-close:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
-  }
-  .tip-body {
-    display: block;
   }
 
   .tip-trigger:hover,

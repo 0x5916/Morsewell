@@ -39,8 +39,8 @@
   const evaluated = $derived(outcome === 'completed' || outcome === 'incomplete');
 </script>
 
-<section class="mixed-panel">
-  <h1 aria-live="polite" tabindex="-1" {@attach (heading) => heading.focus()}>
+<section class="mixed-panel flex flex-col items-start gap-6 w-full max-w-[34rem] text-left">
+  <h1 class="type-2xl m-0" aria-live="polite" tabindex="-1" {@attach (heading) => heading.focus()}>
     {#if outcome === 'completed'}{m.mixed_results()}
     {:else if outcome === 'incomplete'}{m.check_prompts_finished({ count: plan.prompts.length })}
     {:else if outcome === 'rejected'}{m.history_evidence_rejected()}
@@ -51,11 +51,11 @@
   {#if evaluated && result}
     <div class="scores">
       <h2>{m.review_first_listen()}</h2>
-      <dl>
+      <dl class="grid gap-2 mt-2">
         {#each plan.plan.targets as character (character)}
           <div>
-            <dt>{character}</dt>
-            <dd>
+            <dt class="font-semibold font-mono">{character}</dt>
+            <dd class="m-0 tabular-nums">
               {m.check_result_fraction({
                 correct: result.targets[character]?.unassistedCorrect ?? 0,
                 total: result.targets[character]?.eligible ?? 0
@@ -93,19 +93,6 @@
 </section>
 
 <style>
-  .mixed-panel {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-6);
-    width: 100%;
-    max-width: 34rem;
-    text-align: left;
-  }
-  h1 {
-    font-size: var(--text-2xl);
-    margin: 0;
-  }
   h1:focus {
     outline: none;
   }
@@ -118,23 +105,10 @@
     font-size: var(--text-lg);
     margin: 0;
   }
-  dl {
-    display: grid;
-    gap: var(--space-2);
-    margin: var(--space-2) 0 0;
-  }
   dl > div {
     display: flex;
     gap: var(--space-4);
     align-items: baseline;
-  }
-  dt {
-    font-weight: 600;
-    font-family: var(--font-mono);
-  }
-  dd {
-    margin: 0;
-    font-variant-numeric: tabular-nums;
   }
   button {
     min-height: 3rem;

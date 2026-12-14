@@ -1,26 +1,6 @@
-/**
- * One account-scoped initialization lifecycle for learning data.
- *
- * Why: history readiness used to be re-derived independently by every mounted
- * route (each creating its own learning view, opening IndexedDB and projecting
- * the snapshot after mount). That repeated initialization on every internal
- * navigation, let pages invent their own readiness semantics, and made a stale
- * projection impossible to invalidate when the underlying ledger was replaced.
- *
- * This module owns the lifecycle once per document:
- *
- *   prime → owner resolved → ledger read → snapshot ready
- *                                    ↘ failed (retryable)
- *
- * Content is projected from persisted local facts only. Network synchronization
- * updates freshness and can trigger a refresh, but it never re-enters cold
- * initialization and never replaces ready content with a recovery state. A
- * projection is replaced only when persisted completeness facts change (a
- * genuine ledger invalidation) or when the owner changes.
- */
-import { SvelteSet } from 'svelte/reactivity';
+/** One owner-scoped projection per document. Refreshes keep usable history visible. */
 import { getTrainingOwner, subscribeTrainingEpoch } from './training-owner';
-import { getAuthSession, initAuth, isAuthStorageBlocked, user } from './auth';
+import { initAuth, isAuthStorageBlocked, user } from './auth';
 import {
   currentLearningSyncState,
   learningSyncFreshness,
@@ -38,7 +18,7 @@ import { OWNED_STORES } from './data/training-schema';
 import { readTrainingContentRevision } from './data/owned-training';
 import { readClientCwSettings } from './cwSync';
 import { nextLearningBoundary } from './learning-time-boundaries';
-import { WAKE_TRIGGER_COALESCE_MS } from './sync-policy';
+import { listenForWake } from './sync-policy';
 import { loadOwnerLearningSnapshot } from './learning-view.svelte';
 import { isAuthoritativeLearningSnapshot, type LearningSnapshot } from './data/learning-snapshot';
 import {
@@ -54,7 +34,6 @@ class LearningData {
   /** `initializing` covers both the first read and a genuine owner change. */
   phase = $state<LearningDataPhase>('idle');
   ownerKey = $state('unclaimed');
-  sessionGeneration = $state(0);
   /** Last projected snapshot for `ownerKey`; kept while a refresh runs. */
   snapshot = $state.raw<LearningSnapshot | null>(null);
   /**
@@ -65,117 +44,28 @@ class LearningData {
     isAuthoritativeLearningSnapshot(this.snapshot) ? this.snapshot : null
   );
   /** Resolved render-visible history readiness for `snapshot`. */
-  historyStatus = $state<HistoryStatus>('initializing');
+  historyStatus = $derived<HistoryStatus>(this.snapshot?.historyStatus ?? 'initializing');
   /** Synchronization freshness; status only, never a content decision. */
   freshness = $state<SyncFreshness>('unknown');
-  lastSyncedAt = $state<string | null>(null);
   /** Last refresh failure; content stays visible when a snapshot exists. */
   error = $state<string | null>(null);
-  refreshing = $state(false);
   revision = $state(0);
-  readyAt = $state<number | null>(null);
 }
 
 export const learningData = new LearningData();
 
-export interface LearningDataSnapshot {
-  phase: LearningDataPhase;
-  ownerKey: string;
-  snapshot: LearningSnapshot | null;
-  historyStatus: HistoryStatus;
-  freshness: SyncFreshness;
-  error: string | null;
-  refreshing: boolean;
-  revision: number;
-}
-
-const listeners = new SvelteSet<(state: LearningDataSnapshot) => void>();
-const view = (): LearningDataSnapshot => ({
-  phase: learningData.phase,
-  ownerKey: learningData.ownerKey,
-  snapshot: learningData.snapshot,
-  historyStatus: learningData.historyStatus,
-  freshness: learningData.freshness,
-  error: learningData.error,
-  refreshing: learningData.refreshing,
-  revision: learningData.revision
-});
-function publish() {
-  const state = view();
-  for (const listener of listeners) listener(state);
-}
-
-export function subscribeLearningData(listener: (state: LearningDataSnapshot) => void): () => void {
-  listeners.add(listener);
-  listener(view());
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-interface Diagnostics {
-  /** Cold lifecycle starts (prime or first ensure) per document. */
-  initializations: number;
-  /** Redundant lifecycle starts for the same owner (should stay 0). */
-  initializationReentries: number;
-  /** Snapshot projections, including data-change refreshes. */
-  projections: number;
-  /** Projections caused by an owner/epoch change. */
-  ownerReloads: number;
-  /** Refresh requests (data, wake, retry, sync-settled). */
-  refreshRequests: number;
-  /** Refresh requests merged into an in-flight or queued projection. */
-  coalescedRefreshes: number;
-  failedProjections: number;
-  /** Sync rounds requested because local completeness was unresolved. */
-  syncRequests: number;
-  /** Status-only updates that did not re-project the ledger. */
-  statusOnlyUpdates: number;
-  /** Lightweight revision checks (wake verification, authoritative-use checks). */
-  revisionChecks: number;
-  /** Revision checks that found unchanged inputs and skipped a projection. */
-  skippedUnchanged: number;
-  /** Projections caused by a time-dependent learning boundary. */
-  timeInvalidations: number;
-  /** Projections grouped by originating reason. */
-  projectionsByReason: Record<string, number>;
-  lastProjectionMs: number;
-  lastReason: string;
-}
-const diagnostics: Diagnostics = {
+const diagnostics = {
   initializations: 0,
-  initializationReentries: 0,
   projections: 0,
-  ownerReloads: 0,
-  refreshRequests: 0,
-  coalescedRefreshes: 0,
   failedProjections: 0,
   syncRequests: 0,
-  statusOnlyUpdates: 0,
   revisionChecks: 0,
   skippedUnchanged: 0,
-  timeInvalidations: 0,
-  projectionsByReason: {},
-  lastProjectionMs: 0,
-  lastReason: 'none'
+  timeInvalidations: 0
 };
 
-/** Test/measurement hook: lifecycle counters for the current document. */
-export function learningDataDiagnostics(): Diagnostics & {
-  phase: LearningDataPhase;
-  ownerKey: string;
-  revision: number;
-  refreshing: boolean;
-  hasSnapshot: boolean;
-} {
-  return {
-    ...diagnostics,
-    phase: learningData.phase,
-    ownerKey: learningData.ownerKey,
-    revision: learningData.revision,
-    refreshing: learningData.refreshing,
-    hasSnapshot: learningData.snapshot !== null
-  };
+export function learningDataDiagnostics() {
+  return { ...diagnostics };
 }
 
 let started = false;
@@ -184,50 +74,23 @@ let loadToken = 0;
 let inFlight: Promise<void> | null = null;
 let queued = false;
 let rerun = false;
-let rerunReason: string | null = null;
 let learningDataVersion = learningSyncState.dataVersion;
 let trainingDataVersion = trainingSyncState.dataVersion;
 /** Avoid starting duplicate sync rounds while a ledger's completeness is unresolved. */
 let unresolvedSyncRequestedFor: string | null = null;
 /** Persisted inputs behind the installed snapshot (wake/authoritative verification). */
-let lastInputs: {
-  evidenceRevision: number;
-  trainingRevision: number;
-  trainingAttemptCount: number;
-  profile: number;
-  recordCount: number;
-  completedRecordCount: number | null;
-  completedAt: string | null;
-} | null = null;
+let lastInputs: Awaited<ReturnType<typeof readInputRevisions>> = null;
 let verifyInFlight: Promise<boolean> | null = null;
 let timeTimer: ReturnType<typeof setTimeout> | undefined;
 let scheduledBoundary: number | null = null;
-let lastWakeCheckAt = 0;
-
-function identity(): { owner: string; generation: number } {
-  const session = getAuthSession();
-  return { owner: getTrainingOwner(), generation: session.generation };
-}
-
-/**
- * Unresolved authentication must not render as confirmed state: if a failed
- * credential cleanup left storage blocked, wait for an explicit retry instead
- * of presenting the guest partition as the current account.
- */
-function authUnresolved(): boolean {
-  return isAuthStorageBlocked();
-}
-
 function failUnresolvedAuth() {
   learningData.phase = 'failed';
   learningData.error = 'AUTH_STORAGE_UNAVAILABLE';
   learningData.snapshot = null;
-  learningData.historyStatus = 'initializing';
   learningData.revision++;
-  publish();
 }
 
-function resetForOwner(owner: string, generation: number) {
+function resetForOwner(owner: string) {
   loadToken++;
   unresolvedSyncRequestedFor = null;
   lastInputs = null;
@@ -237,18 +100,12 @@ function resetForOwner(owner: string, generation: number) {
   inFlight = null;
   queued = false;
   rerun = false;
-  rerunReason = null;
   learningData.ownerKey = owner;
-  learningData.sessionGeneration = generation;
   // Never keep another account's projection visible while its ledger loads.
   learningData.snapshot = null;
   learningData.phase = 'initializing';
-  learningData.historyStatus = 'initializing';
   learningData.error = null;
-  learningData.refreshing = false;
-  learningData.readyAt = null;
   learningData.revision++;
-  publish();
 }
 
 function applySnapshot(next: LearningSnapshot) {
@@ -261,15 +118,10 @@ function applySnapshot(next: LearningSnapshot) {
     sync: currentLearningSyncState()
   });
   learningData.snapshot = historyStatus === next.historyStatus ? next : { ...next, historyStatus };
-  learningData.historyStatus = historyStatus;
-  const freshness = learningSyncFreshness(next.ownerKey);
-  learningData.freshness = freshness.freshness;
-  learningData.lastSyncedAt = freshness.lastSyncedAt;
+  learningData.freshness = learningSyncFreshness(next.ownerKey).freshness;
   learningData.error = null;
   learningData.phase = 'ready';
-  learningData.readyAt ??= Date.now();
   learningData.revision++;
-  publish();
   lastInputs = {
     evidenceRevision: next.evidenceRevision ?? 0,
     trainingRevision: next.trainingRevision ?? 0,
@@ -301,7 +153,7 @@ function scheduleTimeBoundary(snapshot: LearningSnapshot) {
     timeTimer = undefined;
     scheduledBoundary = null;
     diagnostics.timeInvalidations++;
-    scheduleProjection('time');
+    scheduleProjection();
   }, delay);
 }
 
@@ -336,30 +188,24 @@ function reResolveStatus() {
     sync: currentLearningSyncState()
   });
   if (historyStatus === learningData.historyStatus) return;
-  learningData.historyStatus = historyStatus;
   learningData.snapshot = { ...snapshot, historyStatus };
   learningData.revision++;
-  diagnostics.statusOnlyUpdates++;
-  publish();
 }
 
 /** Project the current owner's snapshot. Concurrent callers share one read. */
-async function project(reason: string): Promise<void> {
+async function project(): Promise<void> {
   if (!started) return;
   if (inFlight) {
     rerun = true;
-    rerunReason ??= reason;
-    diagnostics.coalescedRefreshes++;
     return inFlight;
   }
   let owner: string;
   try {
-    owner = identity().owner;
+    owner = getTrainingOwner();
   } catch {
     learningData.phase = 'failed';
     learningData.error = 'LEARNING_DATA_UNAVAILABLE';
     learningData.revision++;
-    publish();
     return;
   }
   if (owner !== learningData.ownerKey) {
@@ -368,18 +214,13 @@ async function project(reason: string): Promise<void> {
     return;
   }
   const token = ++loadToken;
-  const began = Date.now();
   diagnostics.projections++;
-  diagnostics.projectionsByReason[reason] = (diagnostics.projectionsByReason[reason] ?? 0) + 1;
-  diagnostics.lastReason = reason;
-  if (learningData.snapshot?.ownerKey === owner) learningData.refreshing = true;
-  else learningData.phase = 'initializing';
-  publish();
+  if (learningData.snapshot?.ownerKey !== owner) learningData.phase = 'initializing';
   inFlight = (async () => {
     try {
       const snapshot = await loadOwnerLearningSnapshot(owner);
       if (token !== loadToken || !started) return;
-      if (identity().owner !== owner) return;
+      if (getTrainingOwner() !== owner) return;
       applySnapshot(snapshot);
     } catch {
       if (token !== loadToken) return;
@@ -392,12 +233,6 @@ async function project(reason: string): Promise<void> {
         learningData.error = 'LEARNING_DATA_UNAVAILABLE';
         learningData.revision++;
       }
-      publish();
-    } finally {
-      if (token === loadToken) {
-        diagnostics.lastProjectionMs = Date.now() - began;
-        learningData.refreshing = false;
-      }
     }
   })();
   try {
@@ -407,65 +242,48 @@ async function project(reason: string): Promise<void> {
       inFlight = null;
       if (rerun) {
         rerun = false;
-        const nextReason = rerunReason ?? 'rerun';
-        rerunReason = null;
-        void project(nextReason);
+        void project();
       }
     }
   }
 }
 
 /** Coalesce bursts of data-change notifications into one projection. */
-function scheduleProjection(reason: string) {
-  diagnostics.refreshRequests++;
-  if (queued) {
-    diagnostics.coalescedRefreshes++;
-    rerunReason ??= reason;
-    return;
-  }
+function scheduleProjection() {
+  if (queued) return;
   queued = true;
   queueMicrotask(() => {
     queued = false;
-    const nextReason = rerunReason ?? reason;
-    rerunReason = null;
-    void project(nextReason);
+    void project();
   });
 }
 
 function onIdentityChanged() {
-  if (authUnresolved()) {
+  if (isAuthStorageBlocked()) {
     failUnresolvedAuth();
     return;
   }
-  let next: { owner: string; generation: number };
+  let owner: string;
   try {
-    next = identity();
+    owner = getTrainingOwner();
   } catch {
-    resetForOwner('unclaimed', 0);
+    resetForOwner('unclaimed');
     learningData.phase = 'failed';
     learningData.error = 'LEARNING_DATA_UNAVAILABLE';
-    publish();
     return;
   }
-  if (next.owner === learningData.ownerKey) {
-    // A token refresh keeps the owner; content stays valid.
-    learningData.sessionGeneration = next.generation;
-    return;
-  }
-  resetForOwner(next.owner, next.generation);
-  diagnostics.ownerReloads++;
-  void project('owner');
+  if (owner === learningData.ownerKey) return;
+  resetForOwner(owner);
+  void project();
 }
 
 function onLearningSync(state: LearningSyncSnapshot) {
   if (state.owner !== learningData.ownerKey) return;
-  const freshness = learningSyncFreshness(learningData.ownerKey);
-  learningData.freshness = freshness.freshness;
-  learningData.lastSyncedAt = freshness.lastSyncedAt;
+  learningData.freshness = learningSyncFreshness(learningData.ownerKey).freshness;
   reResolveStatus();
   if (state.dataVersion !== learningDataVersion) {
     learningDataVersion = state.dataVersion;
-    scheduleProjection('learning-data');
+    scheduleProjection();
     return;
   }
 }
@@ -477,7 +295,7 @@ function onTrainingSync(state: { owner: string; dataVersion: number }) {
   }
   if (state.dataVersion === trainingDataVersion) return;
   trainingDataVersion = state.dataVersion;
-  scheduleProjection('training-data');
+  scheduleProjection();
 }
 
 /**
@@ -486,34 +304,28 @@ function onTrainingSync(state: { owner: string; dataVersion: number }) {
  */
 export function primeLearningData(): void {
   if (typeof window === 'undefined') return;
-  if (started) {
-    diagnostics.initializationReentries++;
-    return;
-  }
+  if (started) return;
   started = true;
   diagnostics.initializations++;
-  if (authUnresolved()) {
+  if (isAuthStorageBlocked()) {
     failUnresolvedAuth();
     return;
   }
-  let next: { owner: string; generation: number };
+  let owner: string;
   try {
-    next = identity();
+    owner = getTrainingOwner();
   } catch {
     learningData.ownerKey = 'unclaimed';
     learningData.phase = 'failed';
     learningData.error = 'LEARNING_DATA_UNAVAILABLE';
-    publish();
     return;
   }
-  if (learningData.snapshot && learningData.snapshot.ownerKey !== next.owner)
+  if (learningData.snapshot && learningData.snapshot.ownerKey !== owner)
     learningData.snapshot = null;
-  learningData.ownerKey = next.owner;
-  learningData.sessionGeneration = next.generation;
+  learningData.ownerKey = owner;
   learningData.phase = 'initializing';
   learningData.revision++;
-  publish();
-  void project('initial');
+  void project();
 }
 
 /**
@@ -533,20 +345,14 @@ async function readInputRevisions(ownerKey: string): Promise<{
 } | null> {
   diagnostics.revisionChecks++;
   try {
-    let evidence = {
-      revision: 0,
-      recordCount: 0,
-      completedRecordCount: null as number | null,
-      initialSyncCompletedAt: null as string | null
-    };
+    let evidence;
     const evidenceDb = await openLearningEvidenceDb();
     try {
       evidence = await createLearningEvidenceRepository(evidenceDb, ownerKey).getInputFingerprint();
     } finally {
       evidenceDb.close();
     }
-    let training = 0;
-    let trainingAttemptCount = 0;
+    let training, trainingAttemptCount;
     const trainingDb = await openTrainingDb();
     try {
       training = await withTransaction(trainingDb, OWNED_STORES.meta, 'readonly', (stores) =>
@@ -572,18 +378,15 @@ async function readInputRevisions(ownerKey: string): Promise<{
 }
 
 /** Returns true when a projection was requested because inputs changed. */
-async function verifyInputs(reason: string): Promise<boolean> {
+async function verifyInputs(): Promise<boolean> {
   if (!started) return false;
   if (verifyInFlight) return verifyInFlight;
   const ownerKey = learningData.ownerKey;
   verifyInFlight = (async () => {
     const next = await readInputRevisions(ownerKey);
     if (!started || learningData.ownerKey !== ownerKey) return false;
-    if (!next) {
-      scheduleProjection(reason);
-      return true;
-    }
     if (
+      !next ||
       !lastInputs ||
       next.evidenceRevision !== lastInputs.evidenceRevision ||
       next.trainingRevision !== lastInputs.trainingRevision ||
@@ -593,7 +396,7 @@ async function verifyInputs(reason: string): Promise<boolean> {
       next.completedRecordCount !== lastInputs.completedRecordCount ||
       next.completedAt !== lastInputs.completedAt
     ) {
-      scheduleProjection(reason);
+      scheduleProjection();
       return true;
     }
     diagnostics.skippedUnchanged++;
@@ -609,45 +412,34 @@ export function initializeLearningData(): () => void {
   if (typeof window === 'undefined' || mounted) return () => {};
   mounted = true;
   if (!started) primeLearningData();
-  const unsubscribeUser = user.subscribe(() => onIdentityChanged());
-  const unsubscribeEpoch = subscribeTrainingEpoch(() => onIdentityChanged());
+  const unsubscribeUser = user.subscribe(onIdentityChanged);
+  const unsubscribeEpoch = subscribeTrainingEpoch(onIdentityChanged);
   const unsubscribeLearning = subscribeLearningSync(onLearningSync);
   const unsubscribeTraining = subscribeTrainingSync(onTrainingSync);
   const unsubscribeData = subscribeTrainingDataChanges(({ ownerKey, scope, content }) => {
     // Profile settings change the learning policy input; all other data changes
     // arrive through the runtimes' content dataVersions.
-    if (scope === 'settings' && content && ownerKey === learningData.ownerKey)
-      scheduleProjection('profile');
+    if (scope === 'settings' && content && ownerKey === learningData.ownerKey) scheduleProjection();
   });
-  const wake = () => {
-    if (document.visibilityState === 'hidden') return;
-    const now = Date.now();
-    if (now - lastWakeCheckAt < WAKE_TRIGGER_COALESCE_MS) {
-      diagnostics.coalescedRefreshes++;
-      return;
-    }
-    lastWakeCheckAt = now;
+  const stopWake = listenForWake(() => {
     // A boundary that passed while the tab was hidden must be applied promptly.
-    if (scheduledBoundary !== null && scheduledBoundary <= now) {
+    if (scheduledBoundary !== null && scheduledBoundary <= Date.now()) {
       diagnostics.timeInvalidations++;
-      scheduleProjection('time');
+      scheduleProjection();
       return;
     }
-    void verifyInputs('wake');
-  };
+    void verifyInputs();
+  });
   const storage = (event: StorageEvent) => {
     if (event.key === null) {
       // localStorage.clear() can remove profile settings; verify persisted inputs.
-      void verifyInputs('storage');
+      void verifyInputs();
       return;
     }
     if (event.key.startsWith('cw.settings.v1') || event.key.startsWith('cw.settings.updated_at.v1'))
-      scheduleProjection('profile');
+      scheduleProjection();
   };
-  window.addEventListener('focus', wake);
-  window.addEventListener('online', wake);
   window.addEventListener('storage', storage);
-  document.addEventListener('visibilitychange', wake);
   return () => {
     mounted = false;
     started = false;
@@ -662,10 +454,8 @@ export function initializeLearningData(): () => void {
     clearTimeout(timeTimer);
     timeTimer = undefined;
     scheduledBoundary = null;
-    window.removeEventListener('focus', wake);
-    window.removeEventListener('online', wake);
+    stopWake();
     window.removeEventListener('storage', storage);
-    document.removeEventListener('visibilitychange', wake);
   };
 }
 
@@ -691,24 +481,9 @@ export async function learningSnapshotForOwner(ownerKey: string): Promise<Learni
   // without an event (for example external storage deletion). The projection is
   // refreshed in the background; callers render recovery and revalidate when
   // readiness resolves rather than acting on the stale snapshot.
-  const changed = await verifyInputs('authoritative-use');
+  const changed = await verifyInputs();
   if (changed || learningData.ownerKey !== ownerKey) return null;
   return learningData.snapshot?.ownerKey === ownerKey ? learningData.snapshot : null;
-}
-
-/**
- * Re-read the ledger after an explicit local replacement (progress reset,
- * account deletion, or a manual storage reset) so a stale ready projection
- * cannot survive the change.
- */
-export function invalidateLearningData(): void {
-  if (typeof window === 'undefined') return;
-  if (!started) {
-    primeLearningData();
-    return;
-  }
-  learningData.error = null;
-  scheduleProjection('invalidate');
 }
 
 /**
@@ -716,29 +491,28 @@ export function invalidateLearningData(): void {
  * revision through a runtime (tests, one-off tooling, or external storage
  * changes). Reads only persisted revisions; projects only when they changed.
  */
-export async function refreshLearningData(reason = 'manual'): Promise<void> {
+export async function refreshLearningData(): Promise<void> {
   if (typeof window === 'undefined') return;
   if (!started) {
     primeLearningData();
     return;
   }
-  await verifyInputs(reason);
+  await verifyInputs();
 }
 
 /** Retry a failed initialization or a failed background refresh. */
 export function retryLearningData(): void {
   if (typeof window === 'undefined') return;
   // initAuth can recover a blocked store once cleanup is confirmed or storage is empty.
-  if (authUnresolved()) initAuth();
+  if (isAuthStorageBlocked()) initAuth();
   learningData.error = null;
   if (!started) {
     primeLearningData();
     return;
   }
-  if (learningData.snapshot) scheduleProjection('retry');
+  if (learningData.snapshot) scheduleProjection();
   else {
     learningData.phase = 'initializing';
-    publish();
-    void project('retry');
+    void project();
   }
 }

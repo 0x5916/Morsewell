@@ -138,7 +138,7 @@
         <ArrowLeft size={18} />
       </button>{/if}
 
-    <div class="session-progress-container">
+    <div class="session-progress-container flex-1 flex justify-center max-w-[14rem] my-0 mx-3">
       <SessionProgress
         {phaseLabel}
         current={Math.min(currentPromptIndex + 1, totalPrompts)}
@@ -171,7 +171,7 @@
         {/if}
       </button>
     {:else if !assessment}
-      <div class="header-spacer"></div>
+      <div class="header-spacer w-(--answer-target-min)"></div>
     {/if}
   </header>
 
@@ -349,18 +349,6 @@
     position: sticky;
     top: 0;
     z-index: 50;
-  }
-
-  .session-progress-container {
-    flex: 1;
-    display: flex;
-    justify-content: center;
-    max-width: 14rem;
-    margin: 0 var(--space-3);
-  }
-
-  .header-spacer {
-    width: var(--answer-target-min);
   }
 
   .session-header button {

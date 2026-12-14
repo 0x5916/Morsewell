@@ -306,7 +306,7 @@
 <svelte:window onkeydown={onPracticeKeydown} />
 
 <div
-  class="continuous-copy-practice"
+  class="continuous-copy-practice grid gap-3 w-full"
   class:ready={!sessionStarted}
   class:phone-keyboard={keyboard.available}
   role="region"
@@ -314,7 +314,7 @@
   {@attach attachPracticeViewport}
 >
   {#snippet selectors()}
-    <div class="console-head">
+    <div class="console-head grid gap-4 items-center">
       <label class="field"
         ><span class="label-text">{m.context_label()}</span><select
           class="select"
@@ -348,14 +348,14 @@
             {/each}
           </select>
         </label>
-        <details class="character-details">
+        <details class="character-details type-sm">
           <summary class="training-disclosure"
             >{m.practice_character_count({ count: currentLessonChars.length })}</summary
           >
           <p>{currentLessonChars.join(' ')}</p>
         </details>
       {:else}
-        <p class="character-details">
+        <p class="character-details type-sm">
           {context === 'words'
             ? m.practice_word_count()
             : context === 'callsigns'
@@ -400,7 +400,7 @@
     <p class="session-state" role="status">{playbackStatus}</p>
   {:else if lessonText}
     <p class="session-state ready-cue">
-      <span class="audio-length"
+      <span class="audio-length inline-flex items-center gap-1 tabular-nums"
         ><Clock3 size={16} aria-hidden="true" /><span class="sr-only"
           >{m.practice_audio_length()}
         </span>{formatClock(attempt.duration)}</span
@@ -438,7 +438,7 @@
   {/snippet}
   {#snippet answerControls()}
     <div
-      class="answer-section"
+      class="answer-section min-w-0 flex flex-col gap-3"
       class:hidden={!sessionStarted}
       class:phone-answer={keyboard.available}
     >
@@ -462,7 +462,7 @@
       {/if}
 
       {#if result >= 0}
-        <p class="result-line" aria-live="polite">
+        <p class="m-0 flex items-center flex-wrap gap-2 type-sm" aria-live="polite">
           {m.trainer_result_last({ percent: formatPercent(result) })}
           <button type="button" class="quiet-btn" onclick={() => (showOverlay = true)}>
             {m.trainer_result_review()}
@@ -485,7 +485,7 @@
       {/if}
     </div>
   {/snippet}
-  <div class="player-wrapper">
+  <div class="player-wrapper contents">
     {#key context}<MorsePlayer
         exposureSource={context === 'words'
           ? 'word'
@@ -554,10 +554,7 @@
 <style>
   .continuous-copy-practice {
     --practice-card-padding: var(--space-6);
-    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-    width: 100%;
     isolation: isolate;
     container: copy-practice / inline-size;
   }
@@ -643,19 +640,13 @@
     margin-top: var(--space-2);
   }
   .console-head {
-    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
-    align-items: center;
   }
   .console-head .field {
     grid-column: 1 / -1;
   }
   .console-head select {
     min-height: 3.25rem;
-  }
-  .character-details {
-    font-size: var(--text-sm);
   }
   .character-details summary {
     min-height: var(--nav-control-height);
@@ -682,24 +673,11 @@
     gap: var(--space-1) var(--space-3);
     margin-bottom: var(--space-3);
   }
-  .audio-length {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-variant-numeric: tabular-nums;
-  }
-  .player-wrapper {
-    display: contents;
-  }
   .answer-section {
     --keyboard-outset: calc(var(--practice-card-padding) + var(--training-gutter));
     grid-column: 1;
     grid-row: 5;
     margin: 0 var(--practice-card-padding) var(--practice-card-padding);
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
   }
   .copy-textarea {
     width: 100%;
@@ -711,14 +689,6 @@
   .phone-answer .copy-textarea {
     min-height: 3lh;
     height: calc(3lh + var(--space-4));
-  }
-  .result-line {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    font-size: var(--text-sm);
   }
   .quiet-btn {
     background: none;

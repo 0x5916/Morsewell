@@ -22,7 +22,12 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="character-grid" class:large role="group" aria-label={m.lesson_character_options()}>
+<div
+  class="character-grid flex flex-wrap justify-center gap-3 max-w-[28rem] my-4 mx-0"
+  class:large
+  role="group"
+  aria-label={m.lesson_character_options()}
+>
   {#each options as option (option)}
     <button
       type="button"
@@ -50,15 +55,6 @@
   }
   .large .grid-char {
     font-size: 2.75rem;
-  }
-
-  .character-grid {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-3);
-    max-width: 28rem;
-    margin: var(--space-4) 0;
   }
 
   .grid-cell {

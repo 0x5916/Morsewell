@@ -19,7 +19,7 @@
       {isNotFound ? m.error_body() : m.error_generic_body()}
     </p>
   </div>
-  <div class="error-actions">
+  <div class="error-actions flex flex-wrap items-center gap-3">
     <a href={href('/')} class="btn-primary">
       <House size={16} aria-hidden="true" />
       {m.error_cta_home()}
@@ -37,12 +37,5 @@
   .error-body {
     margin: var(--space-3) 0 0;
     max-width: 30rem;
-  }
-
-  .error-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
   }
 </style>
