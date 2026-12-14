@@ -54,13 +54,31 @@ if (( ABORT )); then
   exit 0
 fi
 
+if [[ -n $BUNDLE_VERSION && $OPERATION_NAME == restore ]]; then
+  info "Run inspection scripts from $CODE_DIR. If the original database is live, restart with the previous release and its Compose file."
+  info "Restore versions: $(operation_field from_version || true) -> $(operation_field to_version || true)"
+  printf 'For the selected bundle replace docker compose with: docker compose --project-directory %q --project-name %q --env-file %q -f %q\n' \
+    "$ROOT_DIR" "$PROJECT" "$ENV_FILE" "$COMPOSE_BASE_FILE"
+fi
+if [[ -n $BUNDLE_VERSION && $OPERATION_NAME != restore ]]; then
+  info "bundle versions: $(operation_field from_version || true) -> $(operation_field to_version || true)"
+  warn "Inspect bundle.sh status and migrate.sh status. Preserve the pinned backup. Writers may be stopped."
+  if [[ $OPERATION_NAME == deploy && ! -e $RELEASE_FILE ]]; then
+    warn "Inspect the new storage before running bundle.sh resume from the original bundle. Keep the operation record."
+    exit 0
+  fi
+  warn "After inspection use bundle.sh recover --abort. Retry the target bundle update, or use the previous bundle rollback only if schema-compatible."
+  exit 0
+fi
+
+printf -v admin_user '%q' "$(env_get POSTGRES_USER)"
 print_inspect() {
   printf '%s\n' \
     "  1. Inspect and record the actual state now (these reads are allowed while the record exists):" \
     "       scripts/status.sh" \
     "       scripts/migrate.sh status" \
     "       docker compose ps -a" \
-    "       docker compose exec -T db psql -U \"\$POSTGRES_USER\" -d postgres -c '\\l'"
+    "       docker compose exec -T db psql -U $admin_user -d postgres -c '\\l'"
 }
 print_clear() {
   printf '%s\n' \
@@ -74,7 +92,7 @@ print_verify() {
 print_staging_check() {
   printf '%s\n' \
     "     Check the staging database before any manual deletion:" \
-    "       docker compose exec -T db psql -U \"\$POSTGRES_USER\" -d postgres -c \"SELECT datname, numbackends FROM pg_stat_activity WHERE datname='${RESTORE_DB:-<staging>}';\"" \
+    "       docker compose exec -T db psql -U $admin_user -d postgres -c \"SELECT datname, numbackends FROM pg_stat_database WHERE datname='${RESTORE_DB:-<staging>}';\"" \
     "     Drop it manually only when it is not active and is not needed for recovery." \
     "     Never drop the live or previous database during recovery."
 }
@@ -130,21 +148,21 @@ case "${OPERATION_NAME}:${PHASE}" in
   restore:restoring)
     warn "the restore stopped before cutover. The live database was not replaced."
     printf '%s\n' \
-      "  Application writers were not deliberately stopped in this phase; verify their state" \
+      "  Application writers may already be stopped for the pre-cutover backup. Verify their state" \
       "  before starting or replacing services. Staging database recorded as: ${RESTORE_DB:-unknown}"
     print_inspect
     print_clear
     print_staging_check
     printf '%s\n' \
-      "  3. Start services if they are stopped, then verify:" \
+      "  3. Start only the release compatible with the live database, then verify:" \
       "       docker compose up -d --no-build"
     print_verify
     ;;
   restore:cutover|restore:cutover-done|restore:replacing|restore:failed)
     warn "the database cutover was interrupted or the restored application did not become ready."
     printf '%s\n' \
-      "  Application writers may already be stopped; cutover stops backend and pgAdmin." \
-      "  Both databases are retained. No automatic rename, drop or restore was attempted." \
+      "  Application writers may already be stopped or may have restarted during activation. Stop backend and pgAdmin before any rename." \
+      "  Both databases are retained. Check which renames completed before proceeding." \
       "  Recorded databases: live=${LIVE_DB:-?} restore=${RESTORE_DB:-?} previous=${PREVIOUS_DB:-?}"
     print_inspect
     print_clear
@@ -158,7 +176,7 @@ case "${OPERATION_NAME}:${PHASE}" in
       "        Or revert with:" \
       "          ALTER DATABASE \"${PREVIOUS_DB:-<previous>}\" RENAME TO \"${LIVE_DB:-<live>}\";" \
       "     d) any other combination: stop and inspect before changing anything." \
-      "  4. Start services if they are stopped, then verify:" \
+      "  4. Start only the release compatible with the live database, then verify:" \
       "       docker compose up -d --no-build"
     print_verify
     if [[ ${PHASE} == replacing || ${PHASE} == failed ]]; then

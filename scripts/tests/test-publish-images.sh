@@ -1,11 +1,32 @@
 #!/usr/bin/env bash
-# Stub both network clients. Unexpected calls fail with a distinct status.
+# Stub all network clients. Unexpected calls fail with a distinct status.
 set -euo pipefail
 export GH_TOKEN=fixture OWNER_TYPE=User
 export GITHUB_REPOSITORY_OWNER=Example GITHUB_REPOSITORY=Example/Morsewell
 export GITHUB_API_URL=https://example.invalid GITHUB_SERVER_URL=https://example.invalid
 head_sha=$(git rev-parse HEAD)
 export GITHUB_ACTOR=fixture
+gh() {
+  if [[ $1 == api ]]; then
+    if [[ $scenario == git_tag && $3 == */tags* ]]; then echo "$tag"; fi
+    if [[ $scenario == api_error ]]; then return 1; fi
+    if [[ $scenario == duplicate && $3 == */releases* ]]; then echo "$tag"; fi
+    return 0
+  fi
+  [[ $1 == release && $2 == create && $3 == "$tag" && -s $4 && -s $5 ]] || exit 42
+  grep -Fq "$(cat "$5")" "$GITHUB_STEP_SUMMARY" || exit 42
+  for service in pgadmin backend frontend; do
+    grep -Fxq "$service=ghcr.io/example/morsewell-$service@sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" "$RUNNER_TEMP/$tag/images.lock" || exit 42
+  done
+  [[ $* == *"--target $GITHUB_SHA"* ]] || exit 42
+  if [[ $tag == *-* ]]; then [[ $* == *--prerelease* ]] || exit 42; fi
+  if [[ $scenario == first || $scenario == mixed ]]; then
+    [[ $* == *--draft* ]] || exit 42
+  else
+    [[ $* != *--draft* ]] || exit 42
+  fi
+  echo "$tag" > "$RUNNER_TEMP/released"
+}
 curl() {
   local access=public package=${!#}
   local metadata="$RUNNER_TEMP/${package##*-}.json"
@@ -32,13 +53,28 @@ curl() {
   echo 200
 }
 docker() {
-  case "$scenario" in event|branch|short|wrong|no_hash) exit 42 ;; esac
+  case "$scenario" in event|branch|short|wrong|no_hash|duplicate|git_tag|api_error) exit 42 ;; esac
   case "$1 $2" in
     'login ghcr.io') cat >/dev/null ;;
     'buildx create') ;;
+    'pull --platform')
+      [[ $DOCKER_CONFIG == "$RUNNER_TEMP/anonymous" && ! -e $DOCKER_CONFIG/config.json &&
+         $3 == linux/amd64 && $4 == *@sha256:* ]] || exit 42
+      echo "$4" >> "$RUNNER_TEMP/pulls"
+      if [[ $scenario == anonymous_pull_failure && $4 == *-frontend@* ]]; then return 1; fi ;;
     'buildx imagetools')
       if [[ $4 == --raw ]]; then
-        [[ $5 == "ghcr.io/example/morsewell-$service:$GITHUB_SHA" ]] || exit 42
+        case $5 in
+          ghcr.io/*@sha256:*)
+            [[ $DOCKER_CONFIG == "$RUNNER_TEMP/anonymous" ]] || exit 42
+            if [[ $scenario == anonymous_mismatch ]]; then printf wrong; else printf abc; fi
+            return ;;
+          postgres@*) if [[ $scenario == base_mismatch ]]; then printf wrong; else printf abc; fi; return ;;
+          postgres:*|cloudflare/cloudflared:*|cloudflare/cloudflared@*) printf abc; return ;;
+          *:"$tag") if [[ $scenario == version_mismatch ]]; then printf wrong; return; fi ;;
+          *:"$GITHUB_SHA") ;;
+          *) exit 42 ;;
+        esac
         case "$scenario" in
           mismatch|first_mismatch) printf wrong ;;
           unreadable) printf abc; return 1 ;;
@@ -46,11 +82,13 @@ docker() {
         esac
         return 0
       fi
+      if [[ $scenario == tagged && $4 == *:"$tag" ]]; then return 0; fi
       if [[ $scenario == *exists ]]; then return 0; fi
       if [[ $scenario != *denied ]]; then echo "$4: not found"; fi
       return 1 ;;
     'buildx build')
-      case "$scenario" in changed|malformed|mismatch|unreadable|success|first|first_public|mixed|first_mismatch|still_missing|sha256sum|shasum) ;; *) exit 42 ;; esac
+      case "$scenario" in partial|anonymous_pull_failure|anonymous_mismatch|changed|malformed|version_mismatch|mismatch|unreadable|success|first|first_public|mixed|first_mismatch|still_missing|sha256sum|shasum) ;; *) exit 42 ;; esac
+      [[ $* == *"-t ghcr.io/example/morsewell-${!#}:$tag "* ]] || exit 42
       [[ $* == *"--sbom=true --provenance=mode=max"* && $* == *"--push -t ghcr.io/example/morsewell-${!#}:$GITHUB_SHA "* ]] || exit 42
       [[ $* == *"--build-context legal=$RUNNER_TEMP/legal"* && $* == *"org.opencontainers.image.licenses=Apache-2.0"* ]] || exit 42
       cmp LICENSE.md "$RUNNER_TEMP/legal/LICENSE" || exit 42
@@ -59,6 +97,7 @@ docker() {
       if [[ ${!#} == pgadmin ]]; then
         grep -q 'RUN --network=none .*test-brotli-runtime.py' "$RUNNER_TEMP/pgadmin.Dockerfile" || exit 42
       fi
+      if [[ $scenario == partial && ${!#} == backend ]]; then return 1; fi
       # Known SHA-256 of the raw fixture "abc", independent of the selected tool.
       local hash=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
       if [[ $scenario == malformed ]]; then hash=bad; fi
@@ -66,16 +105,17 @@ docker() {
     *) exit 42 ;;
   esac
 }
-export -f curl docker
+export -f curl docker gh
 run_case() (
-  local scenario=$1 search_path=$PATH
+  local scenario=$1 search_path=$PATH tag
+  tag="v$(cat VERSION)"
   RUNNER_TEMP=$(mktemp -d)
   export RUNNER_TEMP GITHUB_STEP_SUMMARY="$RUNNER_TEMP/summary"
   trap 'rm -rf -- "$RUNNER_TEMP"' EXIT
   case "$scenario" in
     no_hash|sha256sum|shasum)
       search_path=$RUNNER_TEMP
-      for tool in git tr cat jq grep cp mkdir cmp; do
+      for tool in git tr cat jq grep cp mkdir cmp sed python3; do
         ln -s "$(command -v "$tool")" "$search_path/$tool"
       done
       if [[ $scenario != no_hash ]]; then
@@ -91,7 +131,7 @@ run_case() (
   esac
   result=0
   # Keep simulated workflow commands out of the real Actions annotations.
-  PATH="$search_path" "$BASH" -c 'declare -F curl docker >/dev/null || exit 42; source scripts/publish-images.sh' \
+  PATH="$search_path" "$BASH" -c 'declare -F curl docker gh >/dev/null || exit 42; source scripts/publish-images.sh' \
     > "$RUNNER_TEMP/annotations" || result=$?
   if [[ $scenario == first || $scenario == first_public ]]; then
     [[ $(cat "$RUNNER_TEMP/missing") == $'pgadmin\nbackend\nfrontend' ]] || exit 1
@@ -103,17 +143,28 @@ run_case() (
     *) pending=-1 ;;
   esac
   if (( pending >= 0 )); then
+    [[ $(cat "$RUNNER_TEMP/released") == "v$(cat VERSION)" ]]
     [[ $result == 0 && $(grep -c 'ghcr.io/example/morsewell-.*@sha256:' "$GITHUB_STEP_SUMMARY") == 3 ]]
     [[ $(grep -c '^::warning::' "$RUNNER_TEMP/annotations") == "$pending" ]]
     [[ $(grep -c 'manual activation required' "$GITHUB_STEP_SUMMARY") == "$pending" ]]
     [[ $(grep -c '(public)' "$GITHUB_STEP_SUMMARY") == "$((3 - pending))" ]]
-    if (( pending )); then grep -q 'Do not rerun' "$GITHUB_STEP_SUMMARY"; fi
+    if (( pending )); then
+      grep -q 'Do not rerun' "$GITHUB_STEP_SUMMARY"
+    else
+      for service in pgadmin backend frontend db cloudflared; do
+        grep -Fxq "$(sed -n "s/^$service=//p" "$RUNNER_TEMP/$tag/images.lock")" "$RUNNER_TEMP/pulls"
+      done
+    fi
+  elif [[ $scenario == partial || $scenario == anonymous_* ]]; then
+    [[ $result == 1 && ! -e $RUNNER_TEMP/released ]]
+    grep -q 'morsewell-pgadmin@sha256:' "$GITHUB_STEP_SUMMARY"
+    if [[ $scenario == partial ]]; then [[ ! -e $RUNNER_TEMP/frontend.json ]]; fi
   else
-    [[ $result == 1 && ! -e $GITHUB_STEP_SUMMARY ]]
+    [[ $result == 1 && ! -e $GITHUB_STEP_SUMMARY && ! -e $RUNNER_TEMP/released ]]
   fi
   echo "Passed $scenario"
 )
-for scenario in event branch short wrong no_hash exists denied private internal transport outage changed malformed mismatch unreadable still_missing first_exists first_denied first_mismatch first first_public mixed success; do
+for scenario in event branch short wrong no_hash duplicate git_tag api_error base_mismatch tagged version_mismatch exists denied private internal transport outage changed malformed mismatch unreadable still_missing first_exists first_denied first_mismatch first first_public mixed partial anonymous_pull_failure anonymous_mismatch success; do
   run_case "$scenario"
 done
 for tool in sha256sum shasum; do

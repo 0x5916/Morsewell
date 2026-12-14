@@ -1,12 +1,14 @@
 # Publishing public GHCR images
 
-[Deployment](../DEPLOYMENT.md) continues to build from source. See the [decision record](adr/0001-image-distribution.md) for the distribution model.
+The manual workflow publishes images and a [deployment bundle](bundles.md) together. See the [decision record](adr/0001-image-distribution.md) for the distribution model.
 
 ## Before dispatch
 
-1. Check the approved full SHA is the tip of `main` and CI passed for it. Confirm each package is public or absent. Restrict write access to the workflow because tag checks and pushes are separate operations. Review the build inputs, image contents, SBOM and provenance for public release.
+1. Bump [VERSION](../VERSION) in review using SemVer without build metadata. The workflow reserves both the full SHA and `v<VERSION>` on each package. The Git tag and release must also be unused. Check the approved full SHA is the tip of `main` and CI passed for it. Confirm each package is public or absent. Restrict write access to the workflow because tag checks and pushes are separate operations. Review the build inputs, image contents, SBOM and provenance for public release.
 2. From the repository root, run `bash scripts/tests/test-publish-images.sh` for stubbed checks. With a Linux amd64 Buildx builder supporting OCI export, run `bash scripts/tests/test-buildkit.sh SERVICE` for each of `pgadmin`, `backend` and `frontend`. These local checks verify the project license and notice under `/usr/share/doc/morsewell/`, SBOM and provenance. The pgAdmin build also runs the Brotli tests. Neither script publishes.
 3. In Actions, select **Publish public images → Run workflow → main**. Check the run SHA. Save the run URL and all three verified `image@sha256:…` references from the summary. A successful build can still require activation.
+
+Check the GitHub Release targets the reviewed commit. A version with a prerelease suffix is marked as a prerelease. Verify `morsewell-v<VERSION>.tar.gz` against its adjacent `.sha256`, compare the extracted `REVISION` and `images.lock` with the verified indexes, and retain both assets. Before creating a public release the workflow checks every pinned digest, including PostgreSQL and Cloudflared, and pulls it for Linux amd64 with an empty Docker configuration. First-time private packages leave the release in draft. Publish that same draft only after activation and anonymous checks. Include anonymous pulls of the `db` and `cloudflared` pins from `images.lock` using the clean Docker configuration below. Remove pending instructions from the notes and confirm its target commit first.
 
 ## Activate a new package once
 
@@ -18,7 +20,7 @@ GHCR can create a package privately. A **manual activation required** entry mean
 
 ## Verify public access without registry credentials
 
-In Bash, set `SHA` to the reviewed 40-character commit and `EXPECTED` to the corresponding `sha256:…` from the summary. Repeat for all three services, changing both `service` and `EXPECTED`. Use a system-installed Buildx plugin and a clean Docker configuration. For an organization replace `users` with `orgs`.
+In Bash, set `VERSION` from the approved release, `SHA` to the reviewed 40-character commit and `EXPECTED` to the corresponding `sha256:…` from the summary. Repeat for all three services, changing both `service` and `EXPECTED`. Use a system-installed Buildx plugin and a clean Docker configuration. For an organization replace `users` with `orgs`.
 
 ```bash
 (
@@ -35,6 +37,8 @@ In Bash, set `SHA` to the reviewed 40-character commit and `EXPECTED` to the cor
   actual=$(docker buildx imagetools inspect --raw "$image:${SHA:?set SHA}" | "${hash[@]}")
   printf 'Registry index sha256:%s\n' "${actual%% *}"
   [[ "sha256:${actual%% *}" == "${EXPECTED:?set EXPECTED}" ]]
+  actual=$(docker buildx imagetools inspect --raw "$image:v${VERSION:?set VERSION}" | "${hash[@]}")
+  [[ "sha256:${actual%% *}" == "$EXPECTED" ]]
   docker buildx imagetools inspect "$image@$EXPECTED"
   attestation=$(docker buildx imagetools inspect --raw "$image@$EXPECTED" |
     jq -er '.manifests[] | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest')
@@ -48,6 +52,6 @@ Require public visibility, the original index digest, Linux amd64, SPDX and SLSA
 
 ## Recovery
 
-- Before any push, retry only if all three tags are confirmed absent and the SHA is still current. A denied lookup is inconclusive.
+- Before any push, retry only if all six image tags, Git tag and release are confirmed absent and the SHA is still current. A denied lookup is inconclusive.
 - For a complete set awaiting activation, change visibility and repeat the read-only checks above using the original digests.
-- For partial pushes, failed verification or unexpected visibility changes, preserve logs, tags and observed digests. Stop distribution and investigate with the owner. After correction, publish a newly reviewed revision. Never delete or move a tag to unblock a retry.
+- For partial pushes, failed verification or unexpected visibility changes, preserve logs, tags and observed digests. Stop distribution and investigate with the owner. After correction, publish a newly reviewed revision and version. Never delete or move a tag to unblock a retry.

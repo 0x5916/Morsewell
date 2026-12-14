@@ -74,6 +74,9 @@ operation=${operation}
 phase=preparing
 from_revision=${from}
 from_branch=${PREV_BRANCH:-}
+from_version=$(release_field bundle_version || true)
+to_version=$BUNDLE_VERSION
+to_manifest=$BUNDLE_HASH
 to_revision=${to}
 started_at=${OPERATION_STARTED}
 pid=$$
@@ -123,6 +126,8 @@ release_write() {
   cat > "${tmp}" <<EOF
 version=1
 revision=${revision}
+bundle_version=$BUNDLE_VERSION
+bundle_manifest=$BUNDLE_HASH
 environment=${DEPLOYMENT_ENV}
 schema_version=${schema_version}
 operation=${OPERATION:-manual}

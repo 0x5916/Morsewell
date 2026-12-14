@@ -143,8 +143,11 @@ validate_deployment() {
 # an inconsistent target stops the operation visibly.
 validate_running_target() {
   local db_id source mounts storage_mounts count
-  db_id="$(_compose_exec ps -q db 2>/dev/null | sed -n '1p' || true)"
-  [[ -n ${db_id} ]] || return 0
+  db_id="$(_compose_exec ps -q db)" || die "cannot inspect the database target"
+  if [[ -z $db_id ]]; then
+    [[ ${1:-} != required ]] || die "no running database after activation"
+    return 0
+  fi
   mounts="$(docker inspect -f '{{range .Mounts}}{{.Source}}|{{.Destination}}{{println}}{{end}}' "${db_id}" 2>/dev/null || true)"
   storage_mounts="$(printf '%s\n' "${mounts}" | awk -F'|' '$2 == "/var/lib/postgresql" || index($2, "/var/lib/postgresql/") == 1')"
   count="$(printf '%s\n' "${storage_mounts}" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
