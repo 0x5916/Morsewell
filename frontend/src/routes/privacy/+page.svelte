@@ -51,7 +51,15 @@
 </article>
 
 <style>
+  article section {
+    margin-top: var(--section-gap);
+  }
+  .section-title {
+    text-wrap: balance;
+    margin-bottom: var(--space-3);
+  }
   p {
-    margin: var(--space-2) 0;
+    margin-block: var(--space-3);
+    text-wrap: pretty;
   }
 </style>

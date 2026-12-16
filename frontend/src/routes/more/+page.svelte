@@ -79,7 +79,7 @@
           <li>
             <a
               href={`${href(link.path)}${link.hash ?? ''}`}
-              class="more-link flex items-center gap-3 min-h-(--answer-target-min) text-primary no-underline py-2 px-0"
+              class="more-link flex items-center gap-3 min-h-(--answer-target-min) text-primary no-underline py-2"
             >
               <link.icon size={20} aria-hidden="true" /><span>{link.label()}</span><ChevronRight
                 size={16}
@@ -116,12 +116,21 @@
   .more-link span {
     flex: 1;
   }
-  .more-link:hover {
+  .more-link {
+    margin-inline: calc(-1 * var(--space-2));
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+  }
+  .more-link:is(:hover, :focus-visible, :active) {
+    background: var(--bg-inset);
     color: var(--accent);
   }
   .more-link :global(svg) {
     color: var(--text-muted);
     flex-shrink: 0;
+  }
+  .more-link:is(:hover, :focus-visible, :active) :global(svg) {
+    color: currentColor;
   }
   .account-actions a,
   .account-actions button {

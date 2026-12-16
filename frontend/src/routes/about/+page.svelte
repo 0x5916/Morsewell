@@ -25,7 +25,6 @@
   </header>
 
   <nav class="about-toc" aria-label={m.about_toc_label()}>
-    <span class="card-label about-toc-label">{m.about_toc_label()}</span>
     <ul class="about-toc-list">
       {#each toc as item (item.id)}
         <li><a class="link standalone-target" href={`#${item.id}`}>{item.label()}</a></li>
@@ -35,11 +34,8 @@
 
   <!-- Koch method -->
   <section class="about-section" id="koch-method">
-    <div class="about-section-icon" aria-hidden="true">
-      <BookOpen size={20} />
-    </div>
-    <h2 class="section-title">{m.about_koch_title()}</h2>
-    <p class="body-text body-text--prose about-intro">{m.about_koch_intro()}</p>
+    <h2 class="section-title"><BookOpen size={22} aria-hidden="true" />{m.about_koch_title()}</h2>
+    <p class="body-text body-text--prose">{m.about_koch_intro()}</p>
 
     <details class="ui-disclosure lesson-targets">
       <summary>{m.about_koch_step2_title()}</summary>
@@ -62,8 +58,7 @@
 
   <!-- The project -->
   <section class="about-section" id="the-project">
-    <div class="about-section-icon" aria-hidden="true"><Wrench size={20} /></div>
-    <h2 class="section-title">{m.about_project_title()}</h2>
+    <h2 class="section-title"><Wrench size={22} aria-hidden="true" />{m.about_project_title()}</h2>
     <p class="body-text body-text--prose">{m.about_project_body()}</p>
     <p class="body-text body-text--prose">
       {m.about_project_support()}
@@ -78,8 +73,9 @@
 
   <!-- About the author -->
   <section class="about-section" id="about-the-author">
-    <div class="about-section-icon" aria-hidden="true"><UserRound size={20} /></div>
-    <h2 class="section-title">{m.about_author_title()}</h2>
+    <h2 class="section-title">
+      <UserRound size={22} aria-hidden="true" />{m.about_author_title()}
+    </h2>
     <p class="body-text body-text--prose">{m.about_author_p1()}</p>
     <p class="body-text body-text--prose">
       {m.about_author_p2_pre()}
@@ -91,8 +87,9 @@
 
   <!-- Your data -->
   <section class="about-section" id="your-data">
-    <div class="about-section-icon" aria-hidden="true"><ShieldCheck size={20} /></div>
-    <h2 class="section-title">{m.about_privacy_title()}</h2>
+    <h2 class="section-title">
+      <ShieldCheck size={22} aria-hidden="true" />{m.about_privacy_title()}
+    </h2>
     <p class="body-text body-text--prose">
       {m.about_privacy_body({ importAction: m.history_import() })}
     </p>
@@ -108,82 +105,51 @@
   }
 
   .about-toc {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
+    padding-block: var(--space-2);
+    border-block: 1px solid var(--border);
   }
-
-  .about-toc-label {
-    margin-bottom: 0;
-  }
-
-  /* Four short labels: two fixed columns so a label never breaks mid-phrase,
-     collapsing to one per row on phones where a two-up row would crowd the
-     targets. */
   .about-toc-list {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-1) var(--space-6);
-    margin: 0;
-    padding: 0;
-    list-style: none;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-1) var(--space-4);
     font-size: var(--text-sm);
   }
-
-  /* Long-form, sequential content: no card chrome. Article rhythm + rules read
-     better here than a stack of independent tiles. */
+  .about-toc-list a {
+    font-weight: 500;
+    width: 100%;
+  }
   .about-section {
     display: flex;
     flex-direction: column;
-    gap: 0;
     margin-top: var(--section-gap);
-    /* Keep anchored sections clear of the sticky navbar. */
-    scroll-margin-top: 4.5rem;
+    scroll-margin-top: var(--space-4);
   }
-
-  /* The TOC is part of the page's opening, not a section of the article, so it
-     closes at the block rhythm. `--section-gap` here left the first section
-     floating away from the links that point into it. */
-  .about-toc + .about-section {
-    margin-top: var(--block-gap);
+  @media (min-width: 960px) {
+    .about-section {
+      scroll-margin-top: calc(var(--navbar-min-height) + var(--space-4));
+    }
   }
-
-  .about-section-icon {
+  .section-title {
     display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .section-title :global(svg) {
     color: var(--accent);
-    margin-bottom: 0.5rem;
+    flex: none;
   }
-
-  .about-section-icon :global(svg) {
-    width: 1.5rem;
-    height: 1.5rem;
-  }
-
-  .about-links {
+  p + p {
     margin-top: var(--space-3);
   }
-
-  .about-section > .standalone-target {
-    align-self: flex-start;
-  }
-
   .lesson-targets {
     margin-block: var(--space-3);
   }
-  .about-start {
+  .lesson-targets p {
+    color: var(--text-secondary);
+    line-height: var(--leading-normal);
+  }
+  .about-section > a {
     align-self: flex-start;
-  }
-  @media (max-width: 480px) {
-    .about-toc-list {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  /* Below the navbar breakpoint the top bar is `display: none`, so the desktop
-     4.5rem clearance only parks the target below a hole of empty page. */
-  @media (max-width: 799px) {
-    .about-section {
-      scroll-margin-top: var(--space-4);
-    }
   }
 </style>
