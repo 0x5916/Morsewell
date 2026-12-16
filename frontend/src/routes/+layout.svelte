@@ -403,7 +403,10 @@
   </main>
 
   {#if !isTrainingSession}
-    <SiteFooter primaryLinks={PRIMARY_NAV} />
+    {#if isHome}
+      <SiteFooter variant="full" primaryLinks={PRIMARY_NAV} />
+    {/if}
+    <SiteFooter variant="minimal" primaryLinks={PRIMARY_NAV} />
 
     <!-- The compact shell uses bottom tabs for internal views, including the Home dashboard. -->
     <nav class="bottom-nav" aria-label={m.nav_primary()} bind:offsetHeight={bottomNavHeight}>

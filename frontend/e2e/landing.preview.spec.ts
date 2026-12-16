@@ -27,22 +27,25 @@ for (const theme of ['light', 'dark'] as const)
       await expect(rows.locator('strong')).toHaveText(['Lesson 1', 'Lesson 2', 'Lesson 3']);
       await expect(rows.locator('span')).toHaveText(['Start with K and M.', 'Add R.', 'Add S.']);
       const footer = page.getByRole('contentinfo');
-      await expect(footer).toBeVisible();
-      await expect(
-        footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
-      ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
-      await expect(
-        footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
-      ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
       await expect(page.locator('.welcome').getByRole('link', { name: 'Sign in' })).toHaveCount(0);
-      const languages = footer.getByRole('group', { name: 'Language' });
-      await expect(languages.getByRole('button')).toHaveText([
-        'English',
-        'Deutsch',
-        '日本語',
-        '简体中文',
-        '繁體中文'
-      ]);
+      if (width < 960) await expect(footer).toBeHidden();
+      else {
+        await expect(footer).toBeVisible();
+        await expect(
+          footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
+        ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
+        await expect(
+          footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
+        ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
+        const languages = footer.getByRole('group', { name: 'Language' });
+        await expect(languages.getByRole('button')).toHaveText([
+          'English',
+          'Deutsch',
+          '日本語',
+          '简体中文',
+          '繁體中文'
+        ]);
+      }
       const mobileMenu = page.locator('.navbar-mobile button');
       if (width < 960) {
         await expect(mobileMenu).toBeVisible();
@@ -110,7 +113,7 @@ for (const theme of ['light', 'dark'] as const)
         await page.goto('/en');
         if (signedIn) {
           await expect(page.locator('.home-dashboard')).toBeVisible();
-          await expect(page.getByRole('contentinfo')).toBeVisible();
+          await expect(page.getByRole('contentinfo')).toBeHidden();
           await expect(page.locator('.navbar')).toBeHidden();
           const tabs = page.locator('.bottom-nav');
           await expect(tabs.getByRole('link', { name: 'Home' })).toHaveAttribute(
@@ -220,7 +223,7 @@ test('mobile dropdowns clear the header and fit a short viewport', async ({ page
 });
 
 test('footer controls share rows when translated links wrap', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 844 });
+  await page.setViewportSize({ width: 960, height: 844 });
   await page.goto('/de');
   await expect(page.locator('.migration-banner')).toBeVisible();
   const footer = page.getByRole('contentinfo');
@@ -263,7 +266,7 @@ test('Home footer is reachable after the lesson preview', async ({ page }) => {
 test('footer language choices persist and the lesson button fits in every locale', async ({
   page
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto('/en');
   // The announcement mounts client-side, so it also confirms hydration before input.
   await expect(page.locator('.migration-banner')).toBeVisible();

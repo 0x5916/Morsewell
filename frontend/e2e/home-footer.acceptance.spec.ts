@@ -68,17 +68,19 @@ test('Profile, Progress and Morse table keep their destination icons across navi
   await expectDestination(profileItem, '/profile', 'user');
 });
 
-test('the footer stays available across both Home views', async ({ page }) => {
+test('Home hides footers below 960px and uses the Practice footer for returning learners', async ({
+  page
+}) => {
   await page.setViewportSize({ width: 959, height: 844 });
   await resetToHome(page);
   await expect(page.locator('.welcome')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.getByRole('contentinfo')).toBeHidden();
   await expect(page.locator('.navbar-mobile button')).toBeVisible();
   await expect(page.locator('.bottom-nav')).toBeHidden();
 
   await resetToHome(page, 'Returning learner / populated history');
   await expect(page.locator('.home-dashboard')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.getByRole('contentinfo')).toBeHidden();
   await expect(page.locator('.navbar')).toBeHidden();
   const tabs = page.locator('.bottom-nav');
   await expect(tabs.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
@@ -97,6 +99,7 @@ test('the footer stays available across both Home views', async ({ page }) => {
   await expect(page.locator('.navbar-desktop')).toBeVisible();
   await expect(tabs).toBeHidden();
 
+  await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText(['About', 'GitHub']);
   await page.goto('/de');
   await expect(page.locator('.home-dashboard')).toBeVisible();
   await expect(page.getByRole('contentinfo')).toBeVisible();
@@ -114,9 +117,13 @@ test('signing out from More updates the navigation on an open Home tab', async (
   await expect(home.locator('.home-dashboard')).toBeVisible();
   await expect(home.locator('.bottom-nav')).toBeVisible();
   const footer = home.getByRole('contentinfo');
+  await expect(footer).toBeHidden();
+  await home.setViewportSize({ width: 1280, height: 900 });
+  await expect(footer.getByRole('link')).toHaveText(['About', 'GitHub']);
   await footer.getByRole('button', { name: /Morsewell v/ }).click();
   await expect(home.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
   await home.keyboard.press('Escape');
+  await home.setViewportSize({ width: 390, height: 844 });
   await page.locator('.bottom-nav').getByRole('link', { name: 'More' }).click();
   await page.getByRole('button', { name: 'Logout' }).click();
   for (const tab of [page, home]) {

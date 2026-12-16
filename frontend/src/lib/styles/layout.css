@@ -33,6 +33,16 @@
   margin-right: auto;
 }
 
+/* Follow the rendered Home view, including the pre-hydration dashboard hints. */
+.page-content--home:not(:has(.welcome)) + .site-footer--full,
+html[data-auth-hint='present'] .page-content--home + .site-footer--full,
+html[data-home-hint='history'] .page-content--home + .site-footer--full,
+html:not([data-auth-hint='present'], [data-home-hint='history'])
+  .page-content--home:has(.welcome)
+  ~ .site-footer--minimal {
+  display: none;
+}
+
 /* Vertical rhythm for a page's own children. Width-free on purpose: pair it
    with whichever width fits the content (`.page-narrow` or the default
    container) instead of taking the rhythm as a side effect of the width. */
@@ -343,10 +353,10 @@
     display: flex;
   }
 
-  /* Internal views start below the device inset and the footer clears the tabs. */
+  /* Internal views start below the device inset and scroll clear of the tabs. */
   .page-content {
     padding-top: calc(env(safe-area-inset-top) + var(--page-top-phone));
-    padding-bottom: var(--space-6);
+    padding-bottom: calc(var(--bottom-nav-height, 0px) + var(--space-2));
   }
 
   /* Hide the bar while the soft keyboard or the training keyboard tray is open */
@@ -596,7 +606,7 @@ html[data-home-hint='history'] .page-content:has(.welcome) {
   html[data-auth-hint='present'] .page-content:has(.welcome),
   html[data-home-hint='history'] .page-content:has(.welcome) {
     padding-top: calc(env(safe-area-inset-top) + var(--page-top-phone));
-    padding-bottom: var(--space-6);
+    padding-bottom: calc(var(--bottom-nav-height, 0px) + var(--space-2));
   }
 }
 

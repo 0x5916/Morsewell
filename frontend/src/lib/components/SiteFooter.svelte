@@ -6,8 +6,10 @@
   import WhatsNew from './WhatsNew.svelte';
 
   let {
+    variant,
     primaryLinks
   }: {
+    variant: 'full' | 'minimal';
     primaryLinks: ReadonlyArray<{ path: string; label: () => string }>;
   } = $props();
   const languages = (['en', 'de', 'ja', 'zh-Hans', 'zh-Hant'] as const).map((value) => ({
@@ -16,47 +18,59 @@
   }));
 </script>
 
-<footer class="site-footer">
+<footer
+  class="site-footer"
+  class:site-footer--full={variant === 'full'}
+  class:site-footer--minimal={variant === 'minimal'}
+>
   <div class="footer-inner">
-    <div class="footer-groups" style:--footer-rows={1 + Math.max(primaryLinks.length, 4)}>
-      <nav aria-labelledby="footer-explore-title">
-        <h2 id="footer-explore-title">{m.footer_explore()}</h2>
-        <ul class="footer-links">
-          {#each primaryLinks as item (item.path)}
-            <li><a href={href(item.path)}>{item.label()}</a></li>
-          {/each}
-        </ul>
-      </nav>
-      <nav aria-labelledby="footer-project-title">
-        <div class="project">
-          <h2 id="footer-project-title">{SITE_NAME}</h2>
-          <WhatsNew compact />
-        </div>
-        <ul class="footer-links">
-          <li><a href={href('/about')}>{m.nav_about()}</a></li>
-          <li><a href={href('/more')}>{m.home_resources()}</a></li>
-          <li><a href={href('/privacy')}>{m.privacy_title()}</a></li>
-          <li>
-            <a href={GITHUB_URL} rel="noopener noreferrer" target="_blank"
-              >{m.footer_link_github()}</a
-            >
-          </li>
-        </ul>
-      </nav>
-    </div>
-    <div class="footer-language" role="group" aria-labelledby="footer-language-title">
-      <h2 id="footer-language-title">{m.settings_language_label()}</h2>
-      <div class="language-options">
-        {#each languages as language (language.value)}
-          <button
-            type="button"
-            lang={language.value}
-            aria-pressed={lang.value === language.value}
-            onclick={() => setLangPreference(language.value)}>{language.label}</button
-          >
-        {/each}
+    {#if variant === 'full'}
+      <div class="footer-groups" style:--footer-rows={1 + Math.max(primaryLinks.length, 4)}>
+        <nav aria-labelledby="footer-explore-title">
+          <h2 id="footer-explore-title">{m.footer_explore()}</h2>
+          <ul class="footer-links">
+            {#each primaryLinks as item (item.path)}
+              <li><a href={href(item.path)}>{item.label()}</a></li>
+            {/each}
+          </ul>
+        </nav>
+        <nav aria-labelledby="footer-project-title">
+          <div class="project">
+            <h2 id="footer-project-title">{SITE_NAME}</h2>
+            <WhatsNew compact />
+          </div>
+          <ul class="footer-links">
+            <li><a href={href('/about')}>{m.nav_about()}</a></li>
+            <li><a href={href('/more')}>{m.home_resources()}</a></li>
+            <li><a href={href('/privacy')}>{m.privacy_title()}</a></li>
+            <li>
+              <a href={GITHUB_URL} rel="noopener noreferrer" target="_blank"
+                >{m.footer_link_github()}</a
+              >
+            </li>
+          </ul>
+        </nav>
       </div>
-    </div>
+      <div class="footer-language" role="group" aria-labelledby="footer-language-title">
+        <h2 id="footer-language-title">{m.settings_language_label()}</h2>
+        <div class="language-options">
+          {#each languages as language (language.value)}
+            <button
+              type="button"
+              lang={language.value}
+              aria-pressed={lang.value === language.value}
+              onclick={() => setLangPreference(language.value)}>{language.label}</button
+            >
+          {/each}
+        </div>
+      </div>
+    {:else}
+      <div class="project"><span>{SITE_NAME}</span><WhatsNew compact /></div>
+      <div class="footer-minimal-links">
+        <a href={href('/about')}>{m.nav_about()}</a>
+        <a href={GITHUB_URL} rel="noopener noreferrer" target="_blank">{m.footer_link_github()}</a>
+      </div>
+    {/if}
   </div>
 </footer>
 
@@ -71,8 +85,7 @@
   .footer-inner {
     max-width: var(--max-width-narrow);
     margin-inline: auto;
-    padding: var(--space-4) var(--space-4)
-      calc(var(--space-3) + max(env(safe-area-inset-bottom), var(--bottom-nav-height, 0px)));
+    padding: var(--space-4) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
   }
   .project {
     display: flex;
@@ -175,10 +188,26 @@
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
   }
-  @media (max-width: 639px) {
-    .footer-groups {
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-      column-gap: var(--space-4);
+  .site-footer--minimal .footer-inner,
+  .footer-minimal-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+  }
+  .site-footer--minimal .footer-inner {
+    max-width: var(--max-width-container);
+    padding: var(--space-2) var(--space-4);
+    justify-content: space-between;
+  }
+  @media (min-width: 960px) and (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    .site-footer--minimal {
+      --footer-link-height: var(--space-8);
+    }
+  }
+  @media (width < 960px) {
+    .site-footer {
+      display: none;
     }
   }
 </style>
