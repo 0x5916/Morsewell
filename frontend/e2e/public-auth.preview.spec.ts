@@ -143,3 +143,46 @@ test('runtime Google setting overrides prerender defaults without hydration erro
   );
   expect(errors).toEqual([]);
 });
+
+test('password recovery retries an invalid code and returns to login', async ({ page }) => {
+  const email = 'learner@example.org';
+  await page.route('**/v1/auth/request-password-reset', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ email });
+    return route.fulfill({ json: { message: 'Check email' } });
+  });
+  await page.route('**/v1/auth/reset-password', (route) => {
+    const body = route.request().postDataJSON();
+    if (body.code === '111111')
+      return route.fulfill({ status: 400, json: { code: 'VERIFICATION_CODE_INVALID' } });
+    expect(body).toEqual({ email, code: '012345', new_password: 'replacement' });
+    return route.fulfill({ json: { message: 'Password reset' } });
+  });
+  await page.goto('/en/login');
+  await page.getByRole('button', { name: 'Forgot password?' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Send verification code' }).click();
+  const code = page.getByLabel('Verification code', { exact: true });
+  await code.fill('111111');
+  await page.getByLabel('New Password', { exact: true }).fill('replacement');
+  const submit = page.getByRole('button', { name: 'Reset password', exact: true });
+  await submit.click();
+  await expect(page.getByText('Invalid verification code.')).toBeVisible();
+  await code.fill('012345');
+  await submit.click();
+  await expect(page.getByText('Password reset. Sign in with your new password.')).toBeVisible();
+  await expect(page.getByLabel('Username or Email')).toHaveValue(email);
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+});
+
+test('recovery remains accessible when the browser blocks storage', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('Storage denied', 'SecurityError');
+      }
+    });
+  });
+  await page.goto('/en/login');
+  await page.getByRole('button', { name: 'Forgot password?' }).click({ timeout: 7000 });
+  await expect(page.getByRole('heading', { name: 'Reset password' })).toBeVisible();
+});

@@ -91,7 +91,7 @@ export function isAuthStorageBlocked(): boolean {
 
 /** Rehydrate user from stored tokens on app start */
 export function initAuth() {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  if (typeof window === 'undefined') return;
   try {
     initAuthUnsafe();
   } catch {
@@ -138,6 +138,18 @@ export async function login(username: string, password: string): Promise<void> {
     'LOGIN_FAILED',
     username
   );
+}
+
+export async function resetPassword(email: string, proof?: { code: string; new_password: string }) {
+  const path = proof ? 'reset-password' : 'request-password-reset';
+  const response = await fetchApiResponse(`${API_BASE}/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, ...proof })
+  });
+  const body = await response.json();
+  if (!response.ok || typeof body?.message !== 'string')
+    throw new Error(extractErrorCodeFromBody(body) ?? 'REQUEST_FAILED');
 }
 
 export interface CredentialAttempt {

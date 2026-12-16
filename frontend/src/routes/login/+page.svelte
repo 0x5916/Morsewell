@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { createSessionScope } from '#lib/session-scope.ts';
-  import { login, user, AuthStorageError, isAuthSessionCurrent } from '#lib/auth.ts';
+  import { resetPassword, login, user, AuthStorageError, isAuthSessionCurrent } from '#lib/auth.ts';
   import { localizeApiError } from '#lib/errorLocalization.ts';
   import { goto } from '$app/navigation';
   import AuthCard from '#lib/components/AuthCard.svelte';
@@ -29,9 +29,44 @@
     }
   });
 
+  let recovery = $state<'email' | 'code' | null>(null);
+  let email = $state('');
+  let code = $state('');
+  let newPassword = $state('');
+  let complete = $state(false);
+
+  function switchForm(step: typeof recovery) {
+    recovery = step;
+    code = newPassword = password = err = '';
+    complete = false;
+  }
+
+  async function recover(event: SubmitEvent) {
+    event.preventDefault();
+    if (loading) return;
+    loading = true;
+    err = '';
+    try {
+      if (recovery === 'email') {
+        await resetPassword(email);
+        switchForm('code');
+      } else {
+        await resetPassword(email, { code, new_password: newPassword });
+        username = email;
+        switchForm(null);
+        complete = true;
+      }
+    } catch (error) {
+      err = localizeApiError(error, () => m.login_error_unknown());
+    } finally {
+      loading = false;
+    }
+  }
+
   async function handleLogin(e: SubmitEvent) {
     e.preventDefault();
     if (loading) return;
+    complete = false;
     let current = scope.begin();
     err = '';
     loading = true;
@@ -57,8 +92,76 @@
 {#if redirecting}
   <h1 class="sr-only">{m.login_title()}</h1>
   <p class="page-narrow" role="status">{m.common_loading()}</p>
+{:else if recovery}
+  <AuthCard
+    title={m.reset_title()}
+    subtitle={recovery === 'email' ? m.reset_intro() : m.reset_sent()}
+    allowGoogle={false}
+    {loading}
+    {authRevision}
+  >
+    <form onsubmit={recover} class="auth-form">
+      <label class="field"
+        ><span class="label-text">{m.register_email_label()}</span>
+        <input
+          type="email"
+          autocomplete="email"
+          class="input"
+          bind:value={email}
+          readonly={loading || recovery === 'code'}
+          maxlength="254"
+          required
+        /></label
+      >
+      {#if recovery === 'code'}
+        <label class="field"
+          ><span class="label-text">{m.settings_email_verify_code_label()}</span>
+          <input
+            class="input"
+            type="text"
+            inputmode="numeric"
+            pattern={'[0-9]{6}'}
+            maxlength="6"
+            autocomplete="one-time-code"
+            bind:value={code}
+            required
+          /></label
+        >
+        <div class="field">
+          <label class="label-text" for="reset-password">{m.settings_new_password_label()}</label>
+          <PasswordInput
+            id="reset-password"
+            bind:value={newPassword}
+            autocomplete="new-password"
+            minlength={8}
+            required
+            showLabel={m.login_password_show()}
+            hideLabel={m.login_password_hide()}
+          />
+        </div>
+      {/if}
+      {#if err}<ErrorAlert message={err} />{/if}
+      <button class="btn-primary" disabled={loading} type="submit"
+        >{loading
+          ? m.common_loading()
+          : recovery === 'email'
+            ? m.settings_email_verify_send_code()
+            : m.reset_title()}</button
+      >
+      {#if recovery === 'code'}<button
+          class="link"
+          disabled={loading}
+          type="button"
+          onclick={() => switchForm('email')}>{m.reset_retry()}</button
+        >{/if}
+    </form>
+    {#snippet footer()}<button class="link" disabled={loading} onclick={() => switchForm(null)}
+        >{m.register_login_link()}</button
+      >{/snippet}
+  </AuthCard>
 {:else}
   <AuthCard title={m.login_title()} subtitle={m.login_subtitle()} {loading} {authRevision}>
+    {#if complete}<p role="status">{m.reset_success()}</p>{/if}
     <form onsubmit={handleLogin} class="auth-form">
       <label class="field">
         <span class="label-text">{m.login_username_label()}</span>
@@ -92,6 +195,15 @@
       <button type="submit" class="btn-primary" disabled={loading}>
         {loading ? m.login_submitting() : m.login_submit()}
       </button>
+      <button
+        class="link"
+        type="button"
+        disabled={loading}
+        onclick={() => {
+          email = username.includes('@') ? username : '';
+          switchForm('email');
+        }}>{m.reset_forgot()}</button
+      >
     </form>
 
     {#snippet footer()}

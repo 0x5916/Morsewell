@@ -61,7 +61,7 @@ async function navigateToLocalizedPathIfNeeded(replace = false): Promise<void> {
 
 /** The preference the visitor stored on this device, if any. */
 function readStoredPreference(): LocalePreference {
-  if (typeof localStorage !== 'undefined') {
+  if (typeof window !== 'undefined') {
     try {
       const stored = localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY);
       if (stored) return normalizeLocalePreference(stored);
@@ -146,7 +146,7 @@ export function setLangPreference(
   options: { navigate?: boolean } = {}
 ) {
   langPreference.value = preference;
-  if (typeof localStorage !== 'undefined') {
+  if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, preference);
     } catch {

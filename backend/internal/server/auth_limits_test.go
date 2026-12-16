@@ -701,6 +701,9 @@ func TestAuthHTTPRouteMembershipCORSAndSourceFailure(t *testing.T) {
 			}
 		}
 	}
+	for _, path := range []string{"/v1/auth/request-password-reset", "/v1/auth/reset-password"} {
+		authHTTPError(t, authHTTPSend(engine, authHTTPRequest{path: path, body: "{"}), 429, common.ErrorCodeAuthRateLimited)
+	}
 	denied := authHTTPSend(engine, authHTTPRequest{path: "/v1/auth/login", body: "{", headers: http.Header{"Origin": {"https://other.example.invalid"}}})
 	if denied.Header().Get("Access-Control-Allow-Origin") != "" || denied.Header().Get("Access-Control-Expose-Headers") != "" {
 		t.Fatal("disallowed browser origin received CORS permission")

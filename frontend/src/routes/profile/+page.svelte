@@ -67,8 +67,6 @@
     return unsubscribe;
   });
 
-  let identityFetchedFor: string | null = null;
-
   async function loadAll() {
     const resolved = tryGetTrainingOwner();
     if (!resolved.ok) {
@@ -82,7 +80,7 @@
     const current = () => active() && token === loadToken && owner === getTrainingOwner();
     // Preserve the profile during same-owner refreshes; never retain another account's data.
     if (owner !== loadedOwner) {
-      loadedOwner = null;
+      loadedOwner = owner;
       loading = true;
       records = [];
       username = owner === 'unclaimed' ? m.nav_guest() : ($user?.username ?? '');
@@ -99,10 +97,9 @@
     // Account details are fetched once per account identity and awaited before
     // the page leaves its loading state, so a signed-in user never sees the
     // "details unavailable" copy merely because the network is slower than IDB.
-    if (owner !== 'unclaimed' && identityFetchedFor !== owner) {
+    if (owner !== 'unclaimed' && !accountInfoKnown) {
       try {
         const info = await getUserInfo();
-        identityFetchedFor = owner;
         if (current()) {
           username = info.username;
           email = info.email;
@@ -128,7 +125,6 @@
       const history = await createSessionRepository(db, owner).getSessions();
       if (!current()) return;
       records = history.filter((record) => record.status !== 'in-progress');
-      loadedOwner = owner;
       const times = history
         .map((record) => Date.parse(historyDate(record)))
         .filter(Number.isFinite);

@@ -10,14 +10,23 @@
     subtitle: string;
     loading: boolean;
     authRevision: number;
+    allowGoogle?: boolean;
     footer: Snippet;
     children: Snippet;
   }
 
-  let { title, subtitle, loading, authRevision, footer, children }: Props = $props();
+  let {
+    title,
+    subtitle,
+    loading,
+    authRevision,
+    allowGoogle = true,
+    footer,
+    children
+  }: Props = $props();
   let googleEnabled = $state(false);
   onMount(() => {
-    googleEnabled = Boolean(PUBLIC_GOOGLE_CLIENT_ID);
+    googleEnabled = allowGoogle && Boolean(PUBLIC_GOOGLE_CLIENT_ID);
   });
 </script>
 

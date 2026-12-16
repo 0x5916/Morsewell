@@ -41,6 +41,8 @@ func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, li
 	authHandler := handlers.AuthHandler{DB: db, Passwords: work}
 	auth := v1.Group("/auth")
 	auth.POST("/register", middlewares.AuthRequestLimit(authlimits.Registration, limiter, proxies), authHandler.Register)
+	auth.POST("/request-password-reset", middlewares.AuthRequestLimit(authlimits.Login, limiter, proxies), authHandler.RequestPasswordReset)
+	auth.POST("/reset-password", middlewares.AuthRequestLimit(authlimits.Login, limiter, proxies), authHandler.ResetPassword)
 	auth.POST("/login", middlewares.AuthRequestLimit(authlimits.Login, limiter, proxies), authHandler.Login)
 	auth.POST("/logout", authHandler.Logout)
 	auth.POST("/refresh", authHandler.Refresh)

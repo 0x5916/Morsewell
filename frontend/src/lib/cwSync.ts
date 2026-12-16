@@ -65,7 +65,7 @@ function parseUpdatedAt(value: string | null | undefined): number {
 }
 
 function storageGet(key: string): string | null {
-  if (typeof localStorage === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
   try {
     return localStorage.getItem(key);
   } catch {
@@ -74,7 +74,7 @@ function storageGet(key: string): string | null {
 }
 
 function storageSet(key: string, value: string): void {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -135,10 +135,7 @@ function normalizeClientCwSettings(raw: Partial<CWSettings> | null | undefined):
 }
 
 export function readClientCwSettings(): CWSettings {
-  if (typeof localStorage === 'undefined') {
-    return { ...DEFAULT_CW_SETTINGS };
-  }
-
+  if (typeof window === 'undefined') return { ...DEFAULT_CW_SETTINGS };
   const raw = storageGet(accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY));
   if (!raw) {
     return { ...DEFAULT_CW_SETTINGS };
