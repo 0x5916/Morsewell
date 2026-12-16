@@ -330,6 +330,41 @@ test('guest can sample a lesson and try unscored recognition before entering les
   await expect(k).toBeEnabled();
   await k.tap();
   await expect(next).toBeFocused();
+  const { origins } = await page.context().storageState({ indexedDB: true });
+  // Playwright omits opt-in IndexedDB data from the default origin type.
+  type Database = { stores: { name: string; records: unknown[] }[] };
+  const stores = origins
+    .flatMap((origin) => ('indexedDB' in origin ? (origin.indexedDB as Database[]) : []))
+    .flatMap((db) => db.stores);
+  for (const name of ['records', 'outbox', 'owned_sessions', 'owned_attempts', 'owned_mastery']) {
+    expect(stores.find((store) => store.name === name)?.records, name).toEqual([]);
+  }
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.locator('.home-dashboard')).toHaveCount(0);
   await warmup.getByRole('link', { name: 'Start lesson 1' }).tap();
   await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
+});
+
+test('guest sections follow desktop height and size to content on phones', async ({ page }) => {
+  await page.goto('/en', { waitUntil: 'networkidle' });
+  const sections = page.locator('.welcome > section');
+  const heights = () =>
+    sections.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+  for (const [width, height] of [
+    [1024, 640],
+    [1440, 900],
+    [1920, 1080]
+  ]) {
+    await page.setViewportSize({ width, height });
+    const available = height - (await page.locator('.navbar').boundingBox())!.height;
+    for (const size of await heights()) {
+      expect(size).toBeGreaterThan(available * 0.85);
+      expect(size).toBeLessThanOrEqual(available);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 740 });
+  const phone = await heights();
+  await page.setViewportSize({ width: 390, height: 930 });
+  expect(await heights()).toEqual(phone);
 });

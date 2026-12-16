@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ArrowRight, CircleAlert, CircleCheck, Play, Volume2 } from '@lucide/svelte';
-  import { createEvidenceAudioEngine } from '#lib/audio/evidence-engine.ts';
+  import { createWebAudioEngine } from '#lib/audio/engine.ts';
   import { getLessonCharacterSet } from '#lib/training/sequence.ts';
   import { DEFAULT_LESSON_PLAN_CONFIG as sound } from '#lib/training/v2/lesson-builder.ts';
   import { buildAudioPlan } from '#lib/training/timing.ts';
@@ -9,14 +9,13 @@
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
 
-  let { onListen }: { onListen: () => void } = $props();
   const lessons = [
     { step: 1, description: m.home_preview_lesson_one },
     { step: 2, description: m.home_preview_lesson_two },
     { step: 3, description: m.home_preview_lesson_three }
   ];
   const choices = getLessonCharacterSet(1);
-  let audio: ReturnType<typeof createEvidenceAudioEngine>;
+  let audio: ReturnType<typeof createWebAudioEngine>;
   let playButton: HTMLButtonElement;
   let playing = $state('');
   let failed = $state('');
@@ -25,7 +24,8 @@
   const ready = $derived(prompt && !playing && !failed && !answer);
 
   onMount(() => {
-    audio = createEvidenceAudioEngine({ source: 'reference' });
+    // Guest previews are ephemeral, including replays and warm-up answers.
+    audio = createWebAudioEngine();
     const unsubscribe = audio.subscribe((event) => {
       if (event === 'error') failed = playing;
       playing = '';
@@ -37,7 +37,6 @@
   });
 
   function listen(character: string, source: string) {
-    onListen();
     playing = source;
     failed = '';
     try {
@@ -363,6 +362,26 @@
       from {
         translate: 0 1.25rem;
       }
+    }
+  }
+  @media (min-width: 960px) {
+    /* Leave a glimpse of the next section and cap the space on tall displays. */
+    section {
+      --panel-height: min(96svh - var(--navbar-min-height), 60rem);
+      min-height: var(--panel-height);
+      align-content: center;
+      padding-block: clamp(2rem, 7svh, 6rem);
+    }
+    .welcome-hero {
+      min-height: calc(var(--panel-height) - var(--space-4));
+      padding-block: clamp(1rem, 4svh, 4rem);
+    }
+    .welcome-art {
+      max-width: clamp(18rem, 72svh, 30rem);
+    }
+    .warmup {
+      display: grid;
+      justify-items: center;
     }
   }
   @container (width < 47rem) {
