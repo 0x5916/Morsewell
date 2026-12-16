@@ -23,6 +23,6 @@
     align-items: center;
     gap: var(--space-1);
     font-size: var(--text-sm);
-    min-height: 2rem;
+    min-height: 44px;
   }
 </style>

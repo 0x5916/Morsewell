@@ -280,9 +280,11 @@
       <p id="migration-banner-body" class="migration-body">
         {bodyFor(bannerState.kind)}
         {#if showRegister}
-          <a class="link" href={localizedHref('/register')}>{m.migration_register_cta()}</a>
+          <a class="link standalone-target" href={localizedHref('/register')}
+            >{m.migration_register_cta()}</a
+          >
         {:else if compact}
-          <a class="link" href={`${localizedHref('/settings')}#sync-storage`}
+          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
             >{m.migration_sync_details_cta()}</a
           >
         {/if}

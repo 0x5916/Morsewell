@@ -36,6 +36,7 @@
 </script>
 
 <script lang="ts">
+  import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { createAttemptRepository } from '#lib/data/attempt-repository.ts';
@@ -376,6 +377,7 @@
   <div class="learn-home-container flex flex-col items-stretch gap-6 w-full my-0 mx-auto">
     <header class="flex-col text-left flex items-baseline justify-between flex-wrap gap-2">
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
+      {#if page.state.lessonComplete}<p role="status">{m.lesson_result_title()}</p>{/if}
       {#if !loading && !heroError}
         <span class="type-sm text-secondary">
           {m.learn_path_unlocked({ count: currentStep, total: LESSONS.length })}

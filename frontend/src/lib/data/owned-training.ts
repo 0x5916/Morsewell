@@ -192,6 +192,17 @@ export async function persistSession(
     const attempts = await reqToPromise<Owned<AttemptEvent>[]>(
       stores[OWNED_STORES.attempts].index('sessionId').getAll([ownerKey, session.id])
     );
+    // An untouched draft has no history or evidence to finalize or upload.
+    if (
+      existing?.status === 'in-progress' &&
+      session.status === 'abandoned' &&
+      session.mode !== 'practice' &&
+      session.completedPromptCount === 0 &&
+      !attempts.length
+    ) {
+      await reqToPromise(store.delete([ownerKey, session.id]));
+      return;
+    }
     const scored = attempts.filter((attempt) => attempt.classification !== 'unmeasured');
     const accuracy = scored.length
       ? Math.round((scored.filter((attempt) => attempt.isCorrect).length / scored.length) * 1000) /

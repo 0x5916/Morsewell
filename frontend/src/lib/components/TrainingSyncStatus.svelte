@@ -33,11 +33,15 @@
     importing?: boolean;
   } = $props();
 
+  let offline = $state(false);
+
   const needsAttention = $derived(
     owner !== 'unclaimed' &&
       (Boolean(error) || rejected > 0 || blocked > 0 || (pending > 0 && !syncing))
   );
 </script>
+
+<svelte:window ononline={() => (offline = false)} />
 
 {#if expanded}
   <aside class="w-full text-secondary type-sm" aria-live="polite">
@@ -56,9 +60,11 @@
     {:else if pending > 0 || rejected > 0 || blocked > 0}
       <ul class="sync-state sync-issues">
         {#if pending > 0}<li>
-            <CloudUpload size={16} aria-hidden="true" />{m.history_sync_pending({
-              count: pending
-            })}
+            <CloudUpload size={16} aria-hidden="true" />{pending === 1
+              ? m.history_sync_pending_one()
+              : m.history_sync_pending({
+                  count: pending
+                })}
           </li>{/if}
         {#if rejected > 0}<li>
             <CircleAlert size={16} aria-hidden="true" />{m.history_sync_rejected({
@@ -81,10 +87,17 @@
       </p>
     {/if}
     {#if owner !== 'unclaimed' && onSync}
-      <button type="button" class="btn-ghost" disabled={syncing} onclick={onSync}
-        >{m.history_sync_now()}</button
+      <button
+        type="button"
+        class="btn-ghost"
+        disabled={syncing}
+        onclick={() => {
+          offline = !navigator.onLine;
+          if (!offline) onSync?.();
+        }}>{m.history_sync_now()}</button
       >
     {/if}
+    {#if offline}<p role="status">{m.history_sync_offline()}</p>{/if}
     {#if owner !== 'unclaimed' && unclaimedCount > 0 && onImport}
       <p>{m.history_import_hint({ count: unclaimedCount })}</p>
       <button type="button" class="btn-ghost" disabled={importing} onclick={onImport}>
@@ -103,7 +116,11 @@
         <span>{m.history_sync_attention()}</span>
       {:else}
         <CloudUpload size={16} aria-hidden="true" />
-        <span>{m.history_sync_waiting({ count: pending })}</span>
+        <span
+          >{pending === 1
+            ? m.history_sync_waiting_one()
+            : m.history_sync_waiting({ count: pending })}</span
+        >
       {/if}
       <ChevronRight size={16} aria-hidden="true" />
     </a>

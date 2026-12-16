@@ -53,6 +53,14 @@
 
   function navigate(event: KeyboardEvent) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === 'Tab') {
+      const first = dialog.querySelector('button')!;
+      const last = dialog.querySelector<HTMLButtonElement>('footer .btn-primary')!;
+      if (event.target === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
     if (event.key === 'ArrowRight' && !last) index++;
     if (event.key === 'ArrowLeft' && index) index--;
   }
@@ -68,8 +76,7 @@
       visible = true;
     }}
     aria-haspopup="dialog"
-    >{#if compact}<span class="sr-only">{SITE_NAME} </span>{release}{:else}{SITE_NAME}
-      {release} · {m.news_title()}{/if}</button
+    ><span class:sr-only={compact}>{SITE_NAME}</span> {release} · {m.news_title()}</button
   >
 {/if}
 
@@ -189,8 +196,8 @@
     font-size: var(--text-base);
   }
   .steps button {
-    width: 24px;
-    height: 2.75rem;
+    width: 44px;
+    height: 44px;
     cursor: pointer;
   }
   .steps button::before {
@@ -210,7 +217,10 @@
     flex-wrap: wrap;
     gap: var(--space-1);
   }
-  @media (max-width: 24rem) {
+  @media (max-width: 30rem) {
+    dialog {
+      padding-inline: 8px;
+    }
     .steps {
       order: -1;
       width: 100%;

@@ -391,6 +391,26 @@ test.describe('passage setup on a phone', () => {
     screen: { width: 390, height: 844 },
     hasTouch: true
   });
+  test('the copy and score action fit above the app keyboard at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await resetToHome(page);
+    await page.goto('/en/morse/practice');
+    await page.getByRole('button', { name: 'Play passage' }).tap();
+    await expectPhoneQwerty(page);
+    const field = page.getByRole('textbox', { name: 'Your copy' });
+    const score = page.getByRole('button', { name: 'Score this passage' });
+    await expect
+      .poll(async () => {
+        const box = (await field.boundingBox())!;
+        return box.y >= 0 && box.y + box.height <= (await score.boundingBox())!.y;
+      })
+      .toBe(true);
+    await page.locator('.key.character:enabled').first().tap();
+    await score.tap({ trial: true });
+    await score.tap();
+    await expect(page.getByRole('dialog', { name: 'Practice results' })).toBeVisible();
+  });
+
   test('previews the generated duration, then keeps editing and scoring reachable', async ({
     page
   }) => {

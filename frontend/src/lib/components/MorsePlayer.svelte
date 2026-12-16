@@ -11,6 +11,7 @@
     normalizePlaybackSettings,
     type PlaybackSettings
   } from '#lib/practice/playback.ts';
+  import { localizedHref } from '#lib/i18n.svelte.ts';
   import { user } from '#lib/auth.ts';
   import GuestNotice from '#lib/components/GuestNotice.svelte';
   import { computeSettingsPlacement, type SettingsPlacement } from './player-settings-placement';
@@ -280,7 +281,9 @@
   let settings = $derived(normalizePlaybackSettings({ charWpm, effWpm, freq, volume, startDelay }));
   let elapsedTime = $derived(Math.max(timer, 0));
   let totalTime = $derived(
-    playback.plan?.totalDuration ?? calculateDuration(text, settings.charWpm, settings.effWpm)
+    playback.plan
+      ? playback.offset + playback.plan.totalDuration
+      : calculateDuration(text, settings.charWpm, settings.effWpm)
   );
 
   $effect(() => {
@@ -515,10 +518,13 @@
                   onchange={(event) => commitSetting('startDelay', event)}
                 />
               </label>
-              {#if !$user}
-                <div class="player-settings-auth-hint">
-                  <GuestNotice />
-                </div>
+              {#if practiceLayout}
+                <p class="type-sm text-secondary">
+                  {m.practice_audio_visit()}
+                  <a class="link standalone-target" href={localizedHref('/settings#sound-defaults')}
+                    >{m.settings_sound_defaults()}</a
+                  >
+                </p>
               {/if}
             </div>
           </details>
@@ -532,6 +538,9 @@
                 volume: Math.round(volume * 100)
               })}
             </p>
+          {/if}
+          {#if !$user && practiceStart}
+            <GuestNotice class="type-sm text-secondary mt-2" />
           {/if}
         </div>
       {/if}
@@ -707,13 +716,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
-  }
-
-  .player-settings-auth-hint {
-    margin: 0.1rem 0 0;
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    line-height: 1.45;
   }
 
   .player-volume-row {

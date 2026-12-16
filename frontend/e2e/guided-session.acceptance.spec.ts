@@ -59,6 +59,10 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     await expect(prompt).not.toContainText(decoded);
     await finishAudio(page);
     await expect(input).toBeEnabled();
+    if (!touch)
+      await expect(
+        prompt.getByText('Type one character. Your answer is submitted automatically.')
+      ).toBeVisible();
     await expect(prompt.getByRole('heading', { name: 'What did you hear?' })).toBeVisible();
     await expect(transition).toBeHidden();
     await expect(replay).toBeEnabled();
@@ -249,11 +253,18 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
 
   if (!touch) {
     const result = page.getByRole('region', { name: 'Session results' });
+    for (const summary of await result.locator(':scope > details > summary').all())
+      await expect(summary).toHaveCSS('text-align', 'start');
     await expect(result.getByText('5 of 11 scored answers correct')).toBeVisible();
     await expect(result.getByText('45%', { exact: true })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Finish for today' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Finish for today' }).click();
+  if (touch) await page.getByRole('button', { name: 'Finish for today' }).click();
+  else {
+    await page.reload();
+    await expect(page.getByRole('status').filter({ hasText: 'Session complete' })).toBeVisible();
+    expect(await readGuidedCheckpoint(page)).toBeNull();
+  }
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
   expect(
     (await readOwnedSessions(page)).filter((session) => session.mode === 'guided')

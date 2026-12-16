@@ -164,9 +164,10 @@
 
     function readPosition() {
       frame = 0;
-      const offset = parseFloat(getComputedStyle(targets[0]).scrollMarginBlockStart) + 2;
+      // Track the section being read, even when the last heading cannot reach the top.
       const atBottom =
         window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const offset = window.innerHeight * (atBottom ? 0.6 : 0.3);
       if (Math.abs(window.scrollY - jumpPosition) > 2) jumpTarget = null;
       let current = jumpTarget && targets.find((target) => target.contains(jumpTarget));
       if (!current) {
@@ -175,7 +176,6 @@
           if (target.getBoundingClientRect().top <= offset) current = target;
           else break;
         }
-        if (atBottom) current = targets[targets.length - 1];
       }
       active = current.id;
     }

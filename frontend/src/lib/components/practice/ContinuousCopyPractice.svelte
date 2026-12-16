@@ -17,6 +17,7 @@
     type CopyAttempt
   } from '../../practice/copy-attempt';
   import { normalizePlaybackSettings } from '../../practice/playback';
+  import { practiceSessionId } from '../../training/contextual-practice';
   import { practiceKeyIntent } from '../../practice/keyboard';
   import TrainingDock from '../TrainingDock.svelte';
   import { trackVisibleViewport } from '../visible-viewport';
@@ -179,7 +180,7 @@
     void player?.stopNow();
     attempt = {
       ...createCopyAttempt(nextLesson, settings, attempt, undefined, context),
-      id: crypto.randomUUID()
+      id: practiceSessionId(context, crypto.randomUUID())
     };
     inputText = '';
     showOverlay = false;

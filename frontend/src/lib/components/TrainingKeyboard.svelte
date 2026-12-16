@@ -139,7 +139,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
-    padding: var(--key-gap);
+    padding-block: var(--key-gap);
     border-radius: var(--radius-lg);
     background: var(--bg-inset);
     scroll-margin-block-end: calc(var(--bottom-nav-height, 0px) + var(--space-2));

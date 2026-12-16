@@ -49,7 +49,7 @@ export async function expectPhoneQwerty(page: Page) {
 
   const first = rows[0][0];
   const viewport = page.viewportSize()!;
-  expect(first.width).toBeGreaterThanOrEqual(Math.min(44, (viewport.width - 16) / 10) - 1);
+  expect(first.width).toBeGreaterThanOrEqual(Math.min(44, viewport.width / 10) - 0.1);
   expect(first.x).toBeGreaterThanOrEqual(0);
   expect(rows[0][9].x + rows[0][9].width).toBeLessThanOrEqual(viewport.width + 0.5);
 

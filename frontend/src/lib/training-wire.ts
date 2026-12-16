@@ -1,3 +1,4 @@
+import { practiceContextFromId } from './training/contextual-practice';
 import type {
   AttemptEvent,
   HistorySessionRecord,
@@ -154,6 +155,10 @@ export function sessionFromWire(value: unknown): HistorySessionRecord {
       record.completedPromptCount == null)
   )
     throw new Error('Missing native session measurements');
+  if (record.mode === 'practice') {
+    const context = practiceContextFromId(record.id);
+    if (context) record.practiceContext = context;
+  }
   return record;
 }
 

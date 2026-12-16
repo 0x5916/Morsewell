@@ -3,6 +3,17 @@ export type PracticeContext = 'groups' | 'words' | 'callsigns' | 'contact';
 export function isPracticeContext(value: unknown): value is PracticeContext {
   return value === 'groups' || value === 'words' || value === 'callsigns' || value === 'contact';
 }
+// Practice IDs travel unchanged through the session feed. Older UUID-only IDs
+// do not identify a content type, so keep the generic label for those records.
+export function practiceSessionId(context: PracticeContext, uuid: string) {
+  return `practice:${context}:${uuid}`;
+}
+
+export function practiceContextFromId(id: string): PracticeContext | undefined {
+  const [kind, context, suffix] = id.split(':');
+  return kind === 'practice' && suffix && isPracticeContext(context) ? context : undefined;
+}
+
 const words = [
   'RADIO',
   'SIGNAL',

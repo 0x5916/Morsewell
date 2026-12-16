@@ -20,6 +20,10 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await page.goto('/en');
     const modal = page.getByRole('dialog', { name: 'What’s new' });
     await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
+    await page.keyboard.press('Shift+Tab');
+    await expect(modal.getByRole('button', { name: 'Next' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(modal.locator('header button')).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(modal.getByRole('heading')).toHaveText(/keyboard/);
     await modal.getByRole('button', { name: 'Previous' }).click();
@@ -33,7 +37,7 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await page.reload({ waitUntil: 'networkidle' });
     await expect(modal).toHaveCount(0);
     await page.goto('/en/settings');
-    const open = page.getByRole('button', { name: /What’s new/ });
+    const open = page.locator('#preferences').getByRole('button', { name: /What’s new/ });
     await expect(open).toContainText(`Morsewell ${release}`);
     await open.click();
     await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
@@ -41,7 +45,7 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await expect(open).toBeFocused();
     const version = page
       .getByRole('contentinfo')
-      .getByRole('button', { name: `Morsewell ${release}` });
+      .getByRole('button', { name: `Morsewell ${release} · What’s new` });
     await version.click();
     await expect(modal).toContainText(release);
     await page.keyboard.press('Escape');
@@ -78,6 +82,9 @@ for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
     await page.goto('/' + locale);
     const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
+    expect(
+      (await modal.locator('.steps button').first().boundingBox())!.width
+    ).toBeGreaterThanOrEqual(44);
     for (let i = 0; i < 6; i++) {
       await expect(modal.getByRole('heading')).not.toHaveText('');
       expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

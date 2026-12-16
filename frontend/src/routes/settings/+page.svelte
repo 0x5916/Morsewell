@@ -447,13 +447,13 @@
       passwordEnabled = info.password_enabled;
       googleLinked = info.google_linked ?? null;
       resetEmailVerificationState();
-      applyCwState(cw);
-      if (getTrainingOwner() === requestedOwner) applyPageState(page);
-      else pageLesson = initialPageLesson = 1;
+      if (ownerChanged || !cwDirty) applyCwState(cw);
+      if (getTrainingOwner() !== requestedOwner) pageLesson = initialPageLesson = 1;
+      else if (ownerChanged || !pageDirty) applyPageState(page);
     } catch (e) {
       if (!current()) return;
       // Keep local-only sections usable when the account API is unreachable.
-      applyLocalSettings();
+      if (ownerChanged) applyLocalSettings();
       loadError = localizeApiError(e, () => m.settings_load_error());
     } finally {
       if (current()) {
@@ -679,6 +679,12 @@
   }
 </script>
 
+<svelte:window
+  ononline={() => {
+    if (loadError) void loadAll();
+  }}
+/>
+
 {#snippet sectionHeading(detail: boolean, label: string, id?: string)}
   <svelte:element this={detail ? 'h1' : 'h2'} {id} class={detail ? 'page-title' : 'card-title'}
     >{label}</svelte:element
@@ -729,7 +735,13 @@
         tone: guidedSound.freqHz
       })}
     </p>
-    <form onsubmit={saveCW} class="settings-form">
+    <form
+      onsubmit={saveCW}
+      class="settings-form"
+      onwheelcapture={(event) => {
+        if (event.target instanceof HTMLInputElement) event.target.blur();
+      }}
+    >
       <label class="field">
         <span class="label-text">{m.trainer_label_char_wpm()}</span>
         <input type="number" bind:value={charWpm} min="5" max="50" class="input" />
@@ -857,7 +869,9 @@
 {#snippet account(detail: boolean)}
   <section class="panel panel--ledger" id="account">
     {@render sectionHeading(detail, m.settings_account_section())}
-    {#if $user}
+    {#if $user && passwordEnabled === null}
+      {#if loadError}{@render status()}{:else}<LoadingSpinner />{/if}
+    {:else if $user}
       <form onsubmit={saveCallSign} class="settings-form">
         <label class="field">
           <span class="label-text">{m.settings_username_label()}</span>
@@ -966,7 +980,7 @@
     {/if}
   </section>
 
-  {#if $user}
+  {#if $user && passwordEnabled !== null}
     {#key [username, initialEmail, emailVerified].join('|')}<EmailPreferences />{/key}
     {#if passwordEnabled === true}
       {#if PUBLIC_GOOGLE_CLIENT_ID && googleLinked !== null}
@@ -1062,6 +1076,15 @@
     flex-direction: column;
     gap: var(--space-3);
     margin-top: var(--space-2);
+  }
+
+  #sound-defaults .settings-action-row {
+    position: sticky;
+    bottom: calc(var(--bottom-nav-height, 0px) + var(--space-2));
+    pointer-events: none;
+  }
+  #sound-defaults .settings-action-row :global(button) {
+    pointer-events: auto;
   }
 
   .settings-form + .settings-form {

@@ -120,12 +120,12 @@
     bottom: var(--dock-inset, var(--ime-inset, 0px));
     gap: var(--space-1);
     /* Fixed chrome spacing: keys keep their size when reader text scaling grows. */
-    padding: 8px max(8px, env(safe-area-inset-left, 0px))
-      calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-right, 0px));
+    padding: 8px env(safe-area-inset-right, 0px) calc(8px + env(safe-area-inset-bottom, 0px))
+      env(safe-area-inset-left, 0px);
     border-top: 1px solid var(--border-subtle);
     background: var(--bg-base);
     /* Reserve room for the question and answer field at enlarged text sizes. */
-    max-height: min(100%, max(150px, calc(var(--visible-height, 100dvh) - 10rem - 9svh)));
+    max-height: min(100%, max(150px, calc(var(--visible-height, 100dvh) - 10rem)));
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -137,6 +137,9 @@
     width: 100%;
     max-width: var(--session-max-width, 42rem);
     margin-inline: auto;
+  }
+  .docked :is(.dock-bar, .dock-actions) {
+    padding-inline: var(--space-2);
   }
   .dock-actions > :global(.btn-primary),
   .dock-actions > :global(.btn-ghost) {
@@ -156,9 +159,11 @@
     flex-basis: 100%;
   }
   @media (max-width: 379px) {
-    .dock-actions > :global(.btn-primary),
-    .dock-actions > :global(.btn-ghost) {
-      flex-basis: 100%;
+    .docked .dock-actions > :global(.btn-primary),
+    .docked .dock-actions > :global(.btn-ghost) {
+      flex-basis: 8rem;
+      min-width: 0;
+      padding-inline: var(--space-1);
     }
   }
   .dock-actions :global(kbd) {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { practiceSessionId } from './training/contextual-practice';
 import type { AttemptEvent, TrainingSessionRecord } from './training/v2/types';
 import {
   attemptFromWire,
@@ -79,6 +80,19 @@ describe('Training V1 wire mapping', () => {
       attempt_count: 0
     });
   });
+  it.each(['groups', 'words', 'callsigns', 'contact'] as const)(
+    'restores %s titles from synced practice IDs',
+    (context) => {
+      const wire = {
+        ...nativeWire(),
+        mode: 'practice',
+        session_id: practiceSessionId(context, 'unique')
+      };
+      expect(sessionFromWire(wire).practiceContext).toBe(context);
+      expect(sessionFromWire({ ...wire, session_id: 'older' }).practiceContext).toBeUndefined();
+    }
+  );
+
   it('uploads practice summaries without guided evidence or passage text', () => {
     const wire = sessionToWire({
       ...session,

@@ -14,7 +14,7 @@
 
 <p class={className}>
   {message ?? m.trainer_guest_notice()}
-  <a href={localizedHref('/login')} class="link">{m.nav_login()}</a>
+  <a href={localizedHref('/login')} class="link standalone-target">{m.nav_login()}</a>
   /
-  <a href={localizedHref('/register')} class="link">{m.nav_register()}</a>
+  <a href={localizedHref('/register')} class="link standalone-target">{m.nav_register()}</a>
 </p>

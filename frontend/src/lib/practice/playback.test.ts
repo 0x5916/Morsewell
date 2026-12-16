@@ -199,6 +199,25 @@ describe('practice playback controller', () => {
     expect(h.onEnded).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the passage clock and progress across repeated skips', () => {
+    const h = setup();
+    h.controller.play('KMK');
+    const total = h.state().plan!.totalDuration;
+    h.setElapsed(1.1);
+    h.controller.update();
+    for (let i = 0; i < 2; i++) {
+      const before = h.state().timer;
+      h.controller.skip();
+      expect(h.state().timer).toBeGreaterThan(before);
+      h.setElapsed(0.1);
+      h.controller.update();
+      const { offset, timer, progress, plan } = h.state();
+      expect(offset + plan!.totalDuration).toBeCloseTo(total);
+      expect(timer).toBeCloseTo(offset + 0.1);
+      expect(progress).toBeCloseTo(timer / total);
+    }
+  });
+
   it('carries a live volume adjustment into the skipped tail without counting a new attempt', async () => {
     const h = setup();
     h.controller.play('K M');

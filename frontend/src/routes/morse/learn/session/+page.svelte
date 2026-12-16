@@ -566,7 +566,30 @@
     }
   }
 
+  // Mark only this browser history entry, leaving fresh lesson links usable.
+  $effect(() => {
+    if (
+      controller?.phase === 'complete' &&
+      controller.persistenceStatus === 'saved' &&
+      !reviewPlan &&
+      !mixedPlan &&
+      !page.state.lessonComplete
+    ) {
+      void goto(page.url.href, {
+        shallow: true,
+        replace: true,
+        reset: false,
+        persistState: true,
+        state: { lessonComplete: true }
+      });
+    }
+  });
+
   onMount(() => {
+    if (page.state.lessonComplete) {
+      void goto(localizedHref('/morse/learn'), { replace: true, state: { lessonComplete: true } });
+      return;
+    }
     void startSession();
     onVisibility = () => {
       if (document.hidden) entryHidden = true;
@@ -741,6 +764,8 @@
       db = null;
       controller = null;
       if (action === 'repeat') {
+        if (page.state.lessonComplete)
+          await goto(page.url.href, { shallow: true, replace: true, reset: false });
         if (reviewPlan) reviewRound += 1;
         await startSession(Boolean(reviewPlan || mixedPlan), false);
       } else {

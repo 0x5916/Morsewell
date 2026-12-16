@@ -11,6 +11,7 @@ declare global {
     // interface Locals {}
     // interface PageData {}
     interface PageState {
+      lessonComplete?: boolean;
       settingsDirectory?: { section: string; scrollY: number };
       accountDeleted?: 'done' | 'cleanup-failed';
     }

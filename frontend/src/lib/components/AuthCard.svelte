@@ -29,6 +29,7 @@
   let password = $state('');
   let confirmPassword = $state('');
   let err = $state('');
+  let submitted = $state(false);
   let loading = $state(false);
   let authRevision = $state(0);
   let redirecting = $state(false);
@@ -67,10 +68,8 @@
     let current = scope.begin();
     err = '';
 
-    if (registering && password !== confirmPassword) {
-      err = m.register_error_mismatch();
-      return;
-    }
+    submitted = true;
+    if (registering && password !== confirmPassword) return;
 
     loading = true;
     authRevision += 1;
@@ -184,7 +183,9 @@
       </div>
     {/if}
 
-    {#if err}
+    {#if registering && submitted && password !== confirmPassword}
+      <ErrorAlert message={m.register_error_mismatch()} />
+    {:else if err}
       <ErrorAlert message={err} />
     {/if}
 
@@ -203,7 +204,7 @@
         {loading ? m.login_submitting() : m.login_submit()}
       </button>
       <button
-        class="link"
+        class="link standalone-target"
         type="button"
         disabled={loading}
         onclick={() => {
@@ -266,7 +267,7 @@
           : m.reset_title()}</button
     >
     {#if recovery === 'code'}<button
-        class="link"
+        class="link standalone-target"
         disabled={loading}
         type="button"
         onclick={() => switchForm('email')}>{m.reset_retry()}</button
@@ -293,20 +294,27 @@
 
       <p class="body-text auth-footer-text">
         {#if recovery}
-          <button class="link" disabled={loading} type="button" onclick={() => switchForm(null)}
-            >{m.register_login_link()}</button
+          <button
+            class="link standalone-target"
+            disabled={loading}
+            type="button"
+            onclick={() => switchForm(null)}>{m.register_login_link()}</button
           >
         {:else if registering}
           {m.register_has_account()}
-          <a href={localizedHref('/login')} class="link">{m.register_login_link()}</a>
+          <a href={localizedHref('/login')} class="link standalone-target"
+            >{m.register_login_link()}</a
+          >
         {:else}
           {m.login_no_account()}
-          <a href={localizedHref('/register')} class="link">{m.login_register_link()}</a>
+          <a href={localizedHref('/register')} class="link standalone-target"
+            >{m.login_register_link()}</a
+          >
         {/if}
       </p>
       {#if complete}<p role="status">{m.reset_success()}</p>{/if}
       <p class="body-text auth-footer-text">
-        <a class="link" href={localizedHref('/privacy')}>{m.privacy_title()}</a>
+        <a class="link standalone-target" href={localizedHref('/privacy')}>{m.privacy_title()}</a>
       </p>
     </div>
   </div>

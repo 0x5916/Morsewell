@@ -210,7 +210,6 @@
       </span>
     </div>
     <div
-      class:sr-only={inputLength === 1 && !keyboard.available}
       class="input-instruction type-xs text-muted"
       class:listening
       id={`${inputId}-instruction`}

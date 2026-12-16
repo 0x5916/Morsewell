@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -122,7 +122,7 @@
   $effect(() => {
     const id = threadId;
     const username = $user?.username ?? null;
-    if (id) void loadThread(id);
+    if (id) untrack(() => void loadThread(id));
 
     const current = scope.capture();
     let cancelled = false;

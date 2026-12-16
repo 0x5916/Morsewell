@@ -159,6 +159,14 @@ describe('Owner-scoped training persistence', () => {
     await expect(clearTrainingCache(db)).rejects.toThrow('Pending training uploads');
   });
 
+  it('discards an untouched guided draft without history or a sync record', async () => {
+    const sessions = createSessionRepository(db, account);
+    await sessions.saveSession(session);
+    await sessions.updateSessionProgress(session.id, 0, 'abandoned');
+    expect(await sessions.getSession(session.id)).toBeNull();
+    expect(await createTrainingSyncRepository(db, account).getPending('session')).toEqual([]);
+  });
+
   it('stores guided accuracy atomically with its frozen metadata and excludes unmeasured evidence', async () => {
     const sessions = createSessionRepository(db, account);
     const attempts = createAttemptRepository(db, account);

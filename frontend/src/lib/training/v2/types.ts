@@ -105,7 +105,7 @@ export interface TrainingSessionRecord {
   id: string;
   /** Records saved before mode was introduced are guided lessons. */
   mode?: 'guided' | 'practice';
-  /** Device-local content choice. The account sync format has no content field. */
+  /** Content choice, local only on older UUID-only records. */
   practiceContext?: PracticeContext;
   accuracy?: number;
   step: number;
