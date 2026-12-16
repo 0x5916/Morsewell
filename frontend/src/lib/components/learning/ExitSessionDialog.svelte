@@ -103,11 +103,11 @@
   <h2 id={`${dialogId}-title`} class="section-title" tabindex="-1" bind:this={heading}>
     {title ?? m.lesson_exit_title()}
   </h2>
-  <p id={`${dialogId}-description`} class="dialog-text">
+  <p id={`${dialogId}-description`} class="m-0 type-sm text-secondary leading-normal">
     {description ?? m.learn_exit_description()}
   </p>
 
-  <div class="dialog-actions">
+  <div class="dialog-actions flex flex-wrap justify-end gap-3 mt-2">
     {#if actions}
       {@render actions()}
     {:else}
@@ -153,21 +153,6 @@
     margin: 0;
     font-size: var(--text-lg);
     color: var(--text-primary);
-  }
-
-  .dialog-text {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    line-height: var(--leading-normal);
-  }
-
-  .dialog-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-3);
-    margin-top: var(--space-2);
   }
 
   .dialog-actions button,

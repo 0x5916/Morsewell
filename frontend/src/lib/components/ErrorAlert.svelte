@@ -9,7 +9,7 @@
 
 <div class="error-alert" role="alert">
   <CircleAlert size={18} class="alert-mark" aria-hidden="true" />
-  <p class="error-message">{message}</p>
+  <p class="m-0 type-sm leading-snug text-primary">{message}</p>
 </div>
 
 <style>
@@ -32,12 +32,5 @@
     flex-shrink: 0;
     margin-top: 0.1rem;
     color: var(--status-bad);
-  }
-
-  .error-message {
-    margin: 0;
-    font-size: var(--text-sm);
-    line-height: var(--leading-snug);
-    color: var(--text-primary);
   }
 </style>

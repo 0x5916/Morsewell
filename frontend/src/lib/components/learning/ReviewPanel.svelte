@@ -31,9 +31,13 @@
   const result = $derived(attempts ? summarizeReview(attempts) : null);
 </script>
 
-<section class="review-panel" aria-labelledby="review-title">
+<section
+  class="review-panel w-full max-w-[34rem] flex flex-col gap-6 text-left"
+  aria-labelledby="review-title"
+>
   <header>
     <h1
+      class="m-0 type-2xl leading-tight"
       id="review-title"
       tabindex="-1"
       {@attach (heading) => {
@@ -50,35 +54,35 @@
   </header>
   {#if result}
     <p>{m.review_answer_count({ count: result.answered })}</p>
-    <dl>
+    <dl class="m-0 grid gap-4">
       <div>
-        <dt>{m.review_first_listen()}</dt>
-        <dd>{result.firstListen}</dd>
+        <dt class="text-secondary">{m.review_first_listen()}</dt>
+        <dd class="m-0 font-mono type-xl">{result.firstListen}</dd>
       </div>
       <div>
-        <dt>{m.review_after_replay()}</dt>
-        <dd>{result.afterReplay}</dd>
+        <dt class="text-secondary">{m.review_after_replay()}</dt>
+        <dd class="m-0 font-mono type-xl">{result.afterReplay}</dd>
       </div>
       <div>
-        <dt>{m.review_not_correct()}</dt>
-        <dd>{result.notCorrect}</dd>
+        <dt class="text-secondary">{m.review_not_correct()}</dt>
+        <dd class="m-0 font-mono type-xl">{result.notCorrect}</dd>
       </div>
     </dl>
     {#if screening}<p>{m.review_screening_result()}</p>{/if}
     {#if storageStatus}{@render storageStatus()}{/if}
   {:else}
     <p>{m.review_setup_hint({ count: plan.prompts.length })}</p>
-    <p class="conditions">
+    <p class="type-sm">
       {m.review_conditions({
         speed: plan.prompts[0].spec.charWpm,
         tone: plan.prompts[0].spec.freqHz
       })}
     </p>
-    <p class="supporting">{m.review_unmeasured()}</p>
+    <p class="supporting type-sm">{m.review_unmeasured()}</p>
   {/if}
 
   {#if result && round >= 1}<p>{m.review_break_hint()}</p>{/if}
-  <div class="actions">
+  <div class="actions flex flex-col gap-3">
     {#if result}
       <button
         type="button"
@@ -105,19 +109,6 @@
 </section>
 
 <style>
-  .review-panel {
-    width: 100%;
-    max-width: 34rem;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-6);
-    text-align: left;
-  }
-  h1 {
-    margin: 0;
-    font-size: var(--text-2xl);
-    line-height: var(--leading-tight);
-  }
   h1:focus {
     outline: none;
   }
@@ -129,33 +120,11 @@
   header p {
     margin-top: var(--space-3);
   }
-  .conditions,
-  .supporting {
-    font-size: var(--text-sm);
-  }
-  dl {
-    margin: 0;
-    display: grid;
-    gap: var(--space-4);
-  }
   dl div {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: var(--space-4);
-  }
-  dt {
-    color: var(--text-secondary);
-  }
-  dd {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-xl);
-  }
-  .actions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
   }
   .actions > * {
     min-height: var(--answer-target-min);

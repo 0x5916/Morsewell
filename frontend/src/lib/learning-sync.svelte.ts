@@ -5,103 +5,40 @@ import {
 } from './training-owner';
 import { requestTrainingData } from './account-data';
 import { stopEvidenceAudio } from './audio/evidence-engine';
-import { SvelteSet } from 'svelte/reactivity';
+import { createSyncState } from './sync-state.svelte';
 import { getAuthSession, isAuthSessionCurrent, user } from './auth';
 import { createLearningEvidenceRepository, openLearningEvidenceDb } from './data/learning-evidence';
 import { subscribeTrainingDataChanges } from './data/training-data-events';
 import { retainCaptureLease, recoverInterruptedEvidence } from './learning-evidence/recovery';
 import { EvidenceSyncError, synchronizeLearningEvidence } from './learning-evidence/sync';
-import { WAKE_TRIGGER_COALESCE_MS, isSyncFresh } from './sync-policy';
+import { listenForWake, isSyncFresh } from './sync-policy';
 import {
   syncFreshness,
   type HistorySyncState,
   type SyncFreshness
 } from './learning-history-status';
-export interface LearningSyncSnapshot {
-  owner: string;
-  pending: number;
-  /** Permanently rejected records retained locally for diagnosis. */
-  rejected: number;
-  /** Pending records whose permanently rejected dependency makes upload impossible. */
-  blocked: number;
-  syncing: boolean;
-  synced: boolean;
-  unavailable: boolean;
-  error: string | null;
-  /** Persisted completion time of the last full sync round (freshness only). */
-  lastSyncedAt: string | null;
-  version: number;
-  /** Bumped only when projected learning data may have changed. */
-  dataVersion: number;
-  /** True once the runtime has restored its owner for this document. */
-  initialized: boolean;
-}
-class State implements LearningSyncSnapshot {
-  owner = $state('unclaimed');
-  pending = $state(0);
-  rejected = $state(0);
-  blocked = $state(0);
-  syncing = $state(false);
-  synced = $state(false);
-  unavailable = $state(false);
-  error = $state<string | null>(null);
-  lastSyncedAt = $state<string | null>(null);
-  version = $state(0);
-  dataVersion = $state(0);
-  initialized = $state(false);
-}
-export const learningSyncState = new State();
-const listeners = new SvelteSet<(state: LearningSyncSnapshot) => void>();
-const snapshot = (): LearningSyncSnapshot => ({
-  owner: learningSyncState.owner,
-  pending: learningSyncState.pending,
-  rejected: learningSyncState.rejected,
-  blocked: learningSyncState.blocked,
-  syncing: learningSyncState.syncing,
-  synced: learningSyncState.synced,
-  unavailable: learningSyncState.unavailable,
-  error: learningSyncState.error,
-  lastSyncedAt: learningSyncState.lastSyncedAt,
-  version: learningSyncState.version,
-  dataVersion: learningSyncState.dataVersion,
-  initialized: learningSyncState.initialized
+
+const {
+  state: learningSyncState,
+  publish,
+  subscribe: subscribeLearningSync,
+  diagnostics,
+  snapshotDiagnostics: learningSyncDiagnostics,
+  countTrigger
+} = createSyncState({
+  rejected: 0,
+  blocked: 0,
+  unavailable: false,
+  initialized: false
 });
-function publish(patch: Partial<LearningSyncSnapshot>) {
-  Object.assign(learningSyncState, patch);
-  for (const fn of listeners) fn(snapshot());
-}
-export function subscribeLearningSync(fn: (s: LearningSyncSnapshot) => void) {
-  listeners.add(fn);
-  fn(snapshot());
-  return () => {
-    listeners.delete(fn);
-  };
-}
+export { learningSyncState, subscribeLearningSync, learningSyncDiagnostics };
+export type LearningSyncSnapshot = typeof learningSyncState;
 let mounted = false,
   running: Promise<void> | null = null,
   rerun = false,
   rerunForce = false,
   abort = new AbortController();
 let retry: ReturnType<typeof setTimeout> | undefined;
-let lastWakeAt = 0;
-const diagnostics = {
-  rounds: 0,
-  networkRounds: 0,
-  skippedFresh: 0,
-  forcedRounds: 0,
-  coalescedTriggers: 0,
-  contentPublications: 0,
-  statusPublications: 0,
-  triggers: {} as Record<string, number>,
-  lastRoundMs: 0,
-  lastSkipReason: null as string | null
-};
-export function learningSyncDiagnostics() {
-  return { ...diagnostics, triggers: { ...diagnostics.triggers } };
-}
-function countTrigger(reason: string) {
-  diagnostics.triggers[reason] = (diagnostics.triggers[reason] ?? 0) + 1;
-}
 async function refresh(expected: string) {
   let db: IDBDatabase | null = null;
   try {
@@ -336,24 +273,12 @@ export function initializeLearningSync(): () => void {
   if (channel)
     channel.onmessage = (event) =>
       changed(String(event.data?.owner), event.data?.local === true, event.data?.content !== false);
-  const wake = (reason: string) => {
-    if (document.visibilityState === 'hidden') return;
-    const now = Date.now();
-    if (now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) {
-      diagnostics.coalescedTriggers++;
-      return;
-    }
-    lastWakeAt = now;
-    void syncLearningNow({ reason });
-  };
+  const stopWake = listenForWake(
+    (reason) => void syncLearningNow({ reason }),
+    () => diagnostics.coalescedTriggers++
+  );
   const offline = () => publish({ synced: false });
   window.addEventListener('offline', offline);
-  const online = () => wake('online');
-  const focus = () => wake('wake');
-  const visibility = () => wake('wake');
-  window.addEventListener('online', online);
-  window.addEventListener('focus', focus);
-  document.addEventListener('visibilitychange', visibility);
   const resolvedRecovery = tryGetTrainingOwner();
   if (!resolvedRecovery.ok) {
     startupRecoveryPending = false;
@@ -381,9 +306,7 @@ export function initializeLearningSync(): () => void {
     data();
     channel?.close();
     window.removeEventListener('offline', offline);
-    window.removeEventListener('online', online);
-    window.removeEventListener('focus', focus);
-    document.removeEventListener('visibilitychange', visibility);
+    stopWake();
   };
 }
 
@@ -409,17 +332,11 @@ export function currentLearningSyncState(): HistorySyncState {
 export function learningSyncFreshness(expectedOwner: string): {
   freshness: SyncFreshness;
   ownerMatched: boolean;
-  pending: number;
-  lastSyncedAt: string | null;
-  error: string | null;
 } {
   const state = currentLearningSyncState();
   const ownerMatched = state.owner === expectedOwner;
   return {
     freshness: ownerMatched ? syncFreshness(state) : 'unknown',
-    ownerMatched,
-    pending: state.pending,
-    lastSyncedAt: learningSyncState.lastSyncedAt,
-    error: state.error
+    ownerMatched
   };
 }

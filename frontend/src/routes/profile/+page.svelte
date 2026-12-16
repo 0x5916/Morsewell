@@ -152,8 +152,8 @@
 </svelte:head>
 
 <div class="page-stack">
-  <header class="profile-header">
-    <div class="profile-heading-row">
+  <header class="profile-header flex flex-col gap-4">
+    <div class="flex items-center justify-between gap-3">
       <h1 class="page-title">{m.nav_profile()}</h1>
       <a
         href={localizedHref('/settings')}
@@ -167,14 +167,14 @@
     {/if}
     {#if !loading && !loadError}
       <div class="profile-identity">
-        <div class="profile-identity-main">
+        <div class="profile-identity-main grid items-center gap-4">
           <div class="profile-avatar" aria-hidden="true">
             <UserRound size={32} />
           </div>
-          <div class="profile-identity-title">
+          <div class="grid gap-2 min-w-0">
             <p class="profile-name">{username}</p>
             {#if !isGuest && accountInfoKnown && callSign}
-              <p class="profile-call-sign">
+              <p class="profile-call-sign m-0 type-sm text-secondary">
                 <span>{m.profile_call_sign_label()}</span>
                 <strong>{callSign}</strong>
               </p>
@@ -183,17 +183,17 @@
         </div>
         {#if isGuest}
           <p class="body-text">{m.profile_guest_summary()}</p>
-          <div class="profile-actions">
+          <div class="profile-actions flex flex-wrap gap-2">
             <a href={localizedHref('/login')} class="btn-primary">{m.nav_login()}</a>
             <a href={localizedHref('/register')} class="btn-ghost">{m.nav_register()}</a>
           </div>
         {:else if accountInfoKnown}
           <div class="profile-details">
-            <div class="profile-email-row">
+            <div class="flex items-start gap-2 m-0">
               <Mail size={16} class="profile-detail-icon" aria-hidden="true" />
-              <div class="profile-email-copy">
-                <p class="profile-email">{email}</p>
-                <p class="profile-email-status">
+              <div class="grid gap-1 min-w-0">
+                <p class="m-0 type-sm text-secondary">{email}</p>
+                <p class="profile-email-status flex items-start gap-2 m-0">
                   {#if emailVerified}
                     <Check size={14} class="profile-status-icon-ok" aria-hidden="true" />
                   {:else}
@@ -207,7 +207,7 @@
                 </p>
               </div>
             </div>
-            <p class="profile-meta">
+            <p class="profile-meta flex items-start gap-2 m-0">
               <Calendar size={16} class="profile-detail-icon" aria-hidden="true" />
               <span>{m.profile_member_since()}: {memberSince}</span>
             </p>
@@ -219,13 +219,7 @@
     {/if}
   </header>
 
-  <TrainingSyncStatus
-    owner={trainingSyncState.owner}
-    pending={trainingSyncState.pending}
-    error={trainingSyncState.error}
-    syncing={trainingSyncState.syncing}
-    synced={trainingSyncState.synced}
-  />
+  <TrainingSyncStatus {...trainingSyncState} />
 
   {#if loading}
     <LoadingSpinner />
@@ -244,7 +238,7 @@
     {/if}
     <ProfileHeatmap {records} {memberCreatedAtMs} {earliestHistoryMs} />
     <section class="panel" aria-labelledby="profile-habits-title">
-      <div class="profile-habits-header">
+      <div class="profile-habits-header flex items-center justify-between gap-3">
         <h2 id="profile-habits-title" class="card-title">
           {m.profile_habits_title({ year: String(habitYear) })}
         </h2>
@@ -253,7 +247,7 @@
           text={m.profile_habits_info({ year: String(habitYear) })}
         />
       </div>
-      <dl class="profile-habits">
+      <dl class="profile-habits grid grid-cols-3 gap-4 mt-4">
         <div>
           <dt>{m.profile_habits_active_days()}</dt>
           <dd>{habits.activeDays}</dd>
@@ -276,22 +270,8 @@
 </div>
 
 <style>
-  .profile-header {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
   .profile-header .page-title {
     margin: 0;
-  }
-
-  .profile-heading-row,
-  .profile-habits-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
   }
 
   .profile-settings {
@@ -316,13 +296,6 @@
 
   .profile-habits-header .card-title {
     margin: 0;
-  }
-
-  .profile-habits {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-4);
-    margin: var(--space-4) 0 0;
   }
 
   .profile-habits > div {
@@ -370,10 +343,7 @@
   }
 
   .profile-identity-main {
-    display: grid;
     grid-template-columns: 4rem minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-4);
   }
 
   .profile-avatar {
@@ -388,25 +358,12 @@
     overflow: hidden;
   }
 
-  .profile-identity-title {
-    display: grid;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-
   .profile-name {
     margin: 0;
     font-size: var(--text-xl);
     line-height: 1.3;
     font-weight: 600;
     color: var(--text-primary);
-  }
-
-  .profile-email,
-  .profile-call-sign {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
   }
 
   .profile-call-sign {
@@ -426,21 +383,6 @@
     gap: var(--space-3);
     padding-top: var(--space-4);
     border-top: 1px solid var(--border);
-  }
-
-  .profile-email-row,
-  .profile-meta,
-  .profile-email-status {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    margin: 0;
-  }
-
-  .profile-email-copy {
-    display: grid;
-    gap: var(--space-1);
-    min-width: 0;
   }
 
   .profile-meta,
@@ -466,12 +408,6 @@
 
   :global(.profile-status-icon-bad) {
     color: var(--status-bad);
-  }
-
-  .profile-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
   }
 
   .profile-actions a {

@@ -51,9 +51,13 @@
           </ul>
         </nav>
       </div>
-      <div class="footer-language" role="group" aria-labelledby="footer-language-title">
+      <div
+        class="footer-language flex items-center"
+        role="group"
+        aria-labelledby="footer-language-title"
+      >
         <h2 id="footer-language-title">{m.settings_language_label()}</h2>
-        <div class="language-options">
+        <div class="language-options flex items-center">
           {#each languages as language (language.value)}
             <button
               type="button"
@@ -145,11 +149,6 @@
     color: var(--accent);
     text-decoration: underline;
     text-underline-offset: 0.15em;
-  }
-  .footer-language,
-  .language-options {
-    display: flex;
-    align-items: center;
   }
   .footer-language {
     flex-direction: column;

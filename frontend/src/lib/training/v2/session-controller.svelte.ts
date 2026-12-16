@@ -36,7 +36,9 @@ import type {
   TrainingSessionRecord
 } from './types';
 
-export interface SessionControllerDependencies {
+type GuidedAttempts = Pick<AttemptRepository, 'saveAttempt' | 'getAttemptsByTimeRange'>;
+
+export type SessionControllerDependencies = {
   sessionId?: string;
   resume?: { state: GuidedSessionState; record: TrainingSessionRecord; draft: string };
   saveCheckpoint?: (
@@ -49,9 +51,7 @@ export interface SessionControllerDependencies {
   clock?: () => number;
   nowIso?: () => string;
   audioEngine: AudioEngine;
-  attemptRepo: AttemptRepository;
-  sessionRepo: SessionRepository;
-  allowProgression?: boolean;
+  sessionRepo: Pick<SessionRepository, 'saveSession' | 'updateSessionProgress'>;
   feedback?: 'immediate' | 'after-check';
   onPromptPlayback?: (prompt: Prompt) => void;
   masteryPolicy?: MasteryPolicy;
@@ -60,7 +60,10 @@ export interface SessionControllerDependencies {
   charWpm?: number;
   effWpm?: number;
   freqHz?: number;
-}
+} & (
+  | { allowProgression?: true; attemptRepo: GuidedAttempts }
+  | { allowProgression: false; attemptRepo: Pick<AttemptRepository, 'saveAttempt'> }
+);
 
 export type SessionPersistenceStatus = 'saving' | 'saved' | 'failed';
 
@@ -72,9 +75,9 @@ export class GuidedSessionController {
   #pausedAnswerAt: number | null = null;
   #nowIso: () => string;
   #audioEngine: AudioEngine;
-  #attemptRepo: AttemptRepository;
-  #sessionRepo: SessionRepository;
-  #allowProgression: boolean;
+  #attemptRepo: SessionControllerDependencies['attemptRepo'];
+  #sessionRepo: SessionControllerDependencies['sessionRepo'];
+  #progressionRepo?: GuidedAttempts;
   #deferredFeedback: boolean;
   #onPromptPlayback?: (prompt: Prompt) => void;
   #masteryPolicy?: MasteryPolicy;
@@ -88,24 +91,7 @@ export class GuidedSessionController {
   #disposePromise: Promise<void> | null = null;
   #completedPromptCount = 0;
 
-  // Svelte 5 reactive state
-  state = $state<GuidedSessionState>({
-    phase: 'idle',
-    sessionId: '',
-    step: 1,
-    prompts: [],
-    currentPromptIndex: 0,
-    currentPrompt: null,
-    replayCount: 0,
-    answerReadyAtMs: null,
-    attempts: [],
-    lastAttempt: null,
-    pausedFromPhase: null,
-    summary: null,
-    audioError: null
-  });
-
-  restoring = $state(false);
+  state: GuidedSessionState;
   persistenceError = $state<string | null>(null);
   persistenceStatus = $state<SessionPersistenceStatus>('saving');
   feedbackCharacter = $state<string | null>(null);
@@ -118,7 +104,7 @@ export class GuidedSessionController {
     this.#audioEngine = deps.audioEngine;
     this.#attemptRepo = deps.attemptRepo;
     this.#sessionRepo = deps.sessionRepo;
-    this.#allowProgression = deps.allowProgression ?? true;
+    if (deps.allowProgression !== false) this.#progressionRepo = deps.attemptRepo;
     this.#deferredFeedback = deps.feedback === 'after-check';
     this.#onPromptPlayback = deps.onPromptPlayback;
     this.#masteryPolicy = deps.masteryPolicy;
@@ -134,11 +120,7 @@ export class GuidedSessionController {
         freqHz: deps.freqHz ?? 600
       });
 
-    this.state = createGuidedSession({
-      sessionId,
-      step: deps.step,
-      prompts
-    });
+    this.state = $state(createGuidedSession({ sessionId, step: deps.step, prompts }));
 
     if (deps.resume) {
       const saved = structuredClone(deps.resume.state);
@@ -146,7 +128,6 @@ export class GuidedSessionController {
       this.#draft = deps.resume.draft;
       this.#completedPromptCount = deps.resume.record.completedPromptCount;
       this.#restored = true;
-      this.restoring = true;
       if (saved.phase !== 'feedback') {
         // V1 checkpoints predate promptStarted. A clean pause from ready is safe;
         // a failed first play also returns to ready, with its audio error retained.
@@ -223,7 +204,7 @@ export class GuidedSessionController {
     const current = this.currentPrompt;
     const next = this.state.prompts[this.currentPromptIndex + 1];
     return Boolean(
-      this.#allowProgression &&
+      this.#progressionRepo &&
       this.phase === 'feedback' &&
       this.lastAttempt?.isCorrect &&
       current &&
@@ -245,16 +226,14 @@ export class GuidedSessionController {
       event,
       this.#allHistoricalAttempts,
       this.#nowIso(),
-      this.#allowProgression
+      Boolean(this.#progressionRepo)
     );
 
     if (!transitionResult.ok) {
       return false;
     }
 
-    if (event.type === 'continue') {
-      this.#completedPromptCount = this.state.currentPromptIndex + 1;
-    } else if (event.type === 'submit-answer') {
+    if (event.type === 'continue' || event.type === 'submit-answer') {
       this.#completedPromptCount = this.state.currentPromptIndex + 1;
     }
     this.state = transitionResult.state;
@@ -292,19 +271,17 @@ export class GuidedSessionController {
           break;
         }
         case 'record-attempt': {
-          this.#enqueuePersistence(async () => {
-            await this.#attemptRepo.saveAttempt(effect.attempt);
-          });
+          this.#enqueuePersistence(() => this.#attemptRepo.saveAttempt(effect.attempt));
           break;
         }
         case 'session-complete': {
           const { sessionId, completedAt } = effect.summary;
           const completedPromptCount = this.state.prompts.length;
           this.#enqueuePersistence(async () => {
-            if (this.#allowProgression) {
+            if (this.#progressionRepo) {
               const nowIso = this.#nowIso();
               // This read follows queued answer writes and includes completions or sync in other tabs.
-              const history = await this.#attemptRepo.getAttemptsByTimeRange(
+              const history = await this.#progressionRepo.getAttemptsByTimeRange(
                 '0001-01-01T00:00:00.000Z',
                 nowIso
               );
@@ -430,7 +407,6 @@ export class GuidedSessionController {
       });
       if (await this.flushPersistence()) {
         this.#restored = false;
-        this.restoring = false;
         if (this.#deferredFeedback && this.state.phase === 'feedback') this.continue();
         else this.#saveCheckpoint();
       }

@@ -112,7 +112,11 @@
         : m.learning_provisional();
 </script>
 
-<section class="learning-overview" class:progress-evidence={details} class:secondary>
+<section
+  class="learning-overview flex flex-col items-start gap-4 w-full"
+  class:progress-evidence={details}
+  class:secondary
+>
   {#if progressView !== 'characters' && progressView !== 'history'}{#if snapshot.historyStatus === 'initializing' || snapshot.historyStatus === 'unavailable'}<div
         class="recommendation"
       >
@@ -126,8 +130,8 @@
         {/if}
       </div>
     {:else}<div class="recommendation">
-        {#if !compact}<header>
-            <h2>
+        {#if !compact}<header class="flex flex-col gap-2">
+            <h2 class="type-xl">
               {checkTargets
                 ? (secondary ? m.optional_check_targets : m.mixed_targets)({
                     characters: checkTargets.split('').join(', ')
@@ -179,13 +183,15 @@
   {#if !compact && !progressView && snapshot.historyStatus === 'incomplete'}<p role="status">
       {m.learning_coverage_partial()}
     </p>
-  {:else if !compact && !progressView && snapshot.coverage === 'local-only'}<p class="supporting">
+  {:else if !compact && !progressView && snapshot.coverage === 'local-only'}<p
+      class="supporting type-sm"
+    >
       {m.learning_coverage_local()}
     </p>{/if}
   {#if details && (snapshot.historyStatus === 'initializing' || snapshot.historyStatus === 'unavailable')}
-    <p role="status" class="supporting">{m.learning_history_loading()}</p>
+    <p role="status" class="supporting type-sm">{m.learning_history_loading()}</p>
   {:else if details}
-    <div class="character-content" hidden={progressView !== null && progressView !== 'characters'}>
+    <div class="w-full" hidden={progressView !== null && progressView !== 'characters'}>
       <details class="ui-disclosure">
         <summary>{m.check_how()}</summary>
         <p>
@@ -201,7 +207,7 @@
         <p>{mixedGapText()}</p>
         <p>{m.learning_review_gap({ hours: LEARNING_POLICY.coldGapMs / 3_600_000 })}</p>
       </details>
-      <h2>{m.progress_character_records()}</h2>
+      <h2 class="type-xl">{m.progress_character_records()}</h2>
       <p class="record-count" aria-live="polite">
         {m.progress_record_count({ count: filtered.length })}
       </p>
@@ -251,7 +257,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div
           bind:this={scrollRegion}
-          class="character-scroll"
+          class="character-scroll w-full"
           role="region"
           tabindex="0"
           aria-label={m.progress_tab_characters()}
@@ -259,7 +265,7 @@
           <ul>
             {#each filtered as character (character.character)}
               <li>
-                <details class="character-evidence">
+                <details class="character-evidence w-full">
                   <summary>
                     <strong>{character.character}</strong>
                     <span>{characterCheckLabel(character)}</span>
@@ -274,14 +280,14 @@
                         })}
                       </p>{/if}
                     <h3>{m.progress_past_milestones()}</h3>
-                    <dl>
+                    <dl class="flex flex-col gap-2">
                       <div>
-                        <dt>{m.learning_proficiency()}</dt>
-                        <dd>{award(character.proficiency)}</dd>
+                        <dt class="text-secondary">{m.learning_proficiency()}</dt>
+                        <dd class="m-0">{award(character.proficiency)}</dd>
                       </div>
                       <div>
-                        <dt>{m.learning_retention()}</dt>
-                        <dd>{award(character.retention)}</dd>
+                        <dt class="text-secondary">{m.learning_retention()}</dt>
+                        <dd class="m-0">{award(character.retention)}</dd>
                       </div>
                     </dl>
                     {#if character.evidence.revalidation.length || character.evidence.historical.some((a) => a.status === 'unverified')}<p
@@ -370,9 +376,6 @@
     outline: 2px solid var(--focus-color);
     outline-offset: 4px;
   }
-  .character-content {
-    width: 100%;
-  }
   .character-scroll ul {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -389,9 +392,6 @@
   .character-filter select {
     min-height: 48px;
     min-width: 0;
-  }
-  .character-scroll {
-    width: 100%;
   }
   @media (min-width: 960px) and (min-height: 700px) {
     .character-scroll {
@@ -434,9 +434,6 @@
   .progress-evidence > p {
     font-size: var(--text-sm);
   }
-  .character-evidence {
-    width: 100%;
-  }
   .character-evidence summary {
     display: flex;
     align-items: center;
@@ -478,33 +475,14 @@
       align-items: flex-start;
     }
   }
-
-  .learning-overview {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-4);
-    width: 100%;
-  }
-  header {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
   h2,
   p,
   dl {
     margin: 0;
   }
-  h2 {
-    font-size: var(--text-xl);
-  }
   p {
     color: var(--text-secondary);
     line-height: var(--leading-normal);
-  }
-  .supporting {
-    font-size: var(--text-sm);
   }
   section a.link {
     min-height: 3rem;
@@ -534,21 +512,10 @@
     background: var(--bg-surface);
     border-radius: var(--radius-md);
   }
-  dl {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
   dl div {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     gap: var(--space-4);
-  }
-  dd {
-    margin: 0;
-  }
-  dt {
-    color: var(--text-secondary);
   }
 </style>

@@ -13,11 +13,13 @@
 
 <div class="welcome">
   <section class="welcome-hero" aria-labelledby="home-title">
-    <div class="welcome-art"><WelcomeIllustration /></div>
-    <div class="welcome-copy">
+    <div class="welcome-art w-full max-w-[27rem] justify-self-center">
+      <WelcomeIllustration />
+    </div>
+    <div class="welcome-copy min-w-0 wrap-anywhere">
       <h1 id="home-title">{m.home_hero_title()}</h1>
       <p class="welcome-lede">{m.home_hero_subtitle()}</p>
-      <div class="welcome-actions">
+      <div class="welcome-actions grid gap-2 max-w-[25rem] text-center">
         <a href={href('/morse/learn/session?step=1')} class="btn-cta">{m.welcome_start()}</a>
         <a class="practice-link" href={href('/morse/practice')}
           >{m.home_hero_cta_secondary()}<ArrowRight size={16} aria-hidden="true" /></a
@@ -58,15 +60,6 @@
     gap: clamp(var(--space-6), 5vw, 5rem);
     padding-block: var(--space-8);
   }
-  .welcome-art {
-    width: 100%;
-    max-width: 27rem;
-    justify-self: center;
-  }
-  .welcome-copy {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
   h1 {
     max-width: 20ch;
     margin: 0;
@@ -84,12 +77,6 @@
     font-size: var(--text-lg);
     line-height: 1.4;
     color: var(--text-secondary);
-  }
-  .welcome-actions {
-    display: grid;
-    gap: var(--space-2);
-    max-width: 25rem;
-    text-align: center;
   }
   .welcome-actions .btn-cta {
     min-height: 3.25rem;

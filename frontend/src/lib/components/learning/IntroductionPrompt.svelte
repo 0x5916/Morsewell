@@ -24,11 +24,16 @@
   }
 </script>
 
-<section class="introduction">
-  <h1 class="character" aria-label={m.lesson_meet_character({ character })}>{character}</h1>
+<section class="introduction w-full max-w-[30rem] flex flex-col items-center gap-6 py-6">
+  <h1
+    class="character m-0 type-2xl font-semibold"
+    aria-label={m.lesson_meet_character({ character })}
+  >
+    {character}
+  </h1>
   {#if showHint}<p class="instruction">{m.lesson_intro_hint()}</p>{/if}
 
-  <div class="actions">
+  <div class="actions flex flex-col gap-3 w-full mt-3">
     <p class="sr-only" role="status">{hasPlayed && !isPlaying ? m.lesson_intro_heard() : ''}</p>
     {#if isPlaying}
       <p class="playback-status"><Volume2 size={18} aria-hidden="true" />{m.lesson_listening()}</p>
@@ -69,20 +74,6 @@
 </section>
 
 <style>
-  .introduction {
-    width: 100%;
-    max-width: 30rem;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-6);
-    padding-block: var(--space-6);
-  }
-  h1 {
-    margin: 0;
-    font-size: var(--text-2xl);
-    font-weight: 600;
-  }
   .character {
     font-family: var(--font-mono);
     font-size: clamp(5rem, 18vw, 7rem);
@@ -95,13 +86,6 @@
     color: var(--text-secondary);
     font-size: var(--text-base);
     line-height: var(--leading-normal);
-  }
-  .actions {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    width: 100%;
-    margin-top: var(--space-3);
   }
   .playback-status,
   .audio-error {

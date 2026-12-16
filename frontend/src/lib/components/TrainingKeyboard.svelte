@@ -96,7 +96,7 @@
   >
     <div class="keys">
       {#each KEY_ROWS as row (row.id)}
-        <div class="key-row" data-row={row.id}>
+        <div class="key-row flex" data-row={row.id}>
           {#each row.keys as key (key)}
             <button
               type="button"

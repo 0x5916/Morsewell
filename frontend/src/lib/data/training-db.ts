@@ -19,82 +19,66 @@ import { hasPendingTrainingPersistence } from '../pending-training-persistence';
 
 export const TRAINING_DB_OPEN_TIMEOUT_MS = 10_000;
 
-export function isIndexedDbAvailable(customFactory?: IDBFactory): boolean {
-  if (customFactory) return true;
-  return typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
+export function getIndexedDbFactory(customFactory?: IDBFactory): IDBFactory {
+  const factory = customFactory ?? (typeof window === 'undefined' ? undefined : window.indexedDB);
+  if (!factory) throw new Error('IndexedDB is unavailable in the current environment');
+  return factory;
 }
 
-function getIndexedDbFactory(customFactory?: IDBFactory): IDBFactory {
-  if (customFactory) return customFactory;
-  if (typeof window !== 'undefined' && window.indexedDB) {
-    return window.indexedDB;
-  }
-  throw new Error('IndexedDB is not available in the current environment (e.g. SSR/prerender).');
-}
-
-/**
- * Opens or upgrades the Morsewell training database.
- */
-export function openTrainingDb(customFactory?: IDBFactory): Promise<IDBDatabase> {
+export async function openTrainingDb(customFactory?: IDBFactory): Promise<IDBDatabase> {
   const factory = getIndexedDbFactory(customFactory);
+  return openDatabase(
+    factory.open(TRAINING_DB_NAME, TRAINING_DB_VERSION),
+    upgradeTrainingDatabase,
+    true
+  );
+}
 
+/** A blocked training upgrade may finish after the old tab closes. Never run a timed-out migration. */
+export function openDatabase(
+  request: IDBOpenDBRequest,
+  upgrade: typeof upgradeTrainingDatabase,
+  allowBlockedUpgrade = false
+): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(TRAINING_DB_NAME, TRAINING_DB_VERSION);
     let abandoned = false;
     let timedOut = false;
-    const fail = (error: Error | DOMException) => {
-      clearTimeout(timeout);
+    const fail = (error: Error) => {
+      clearTimeout(timer);
       abandoned = true;
       reject(error);
     };
-    const timeout = setTimeout(() => {
+    const timer = setTimeout(() => {
       timedOut = true;
-      fail(new Error('Opening Morsewell training database timed out'));
+      fail(new Error('Opening IndexedDB timed out'));
       try {
         request.transaction?.abort();
       } catch {
-        // The transaction may have settled before the deadline callback ran.
+        // The transaction may have settled before the deadline.
       }
     }, TRAINING_DB_OPEN_TIMEOUT_MS);
 
-    request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
-      const db = request.result;
-      if (timedOut) {
+    request.onupgradeneeded = (event) => {
+      if (timedOut || (abandoned && !allowBlockedUpgrade)) {
         request.transaction?.abort();
-        db.close();
+        request.result.close();
         return;
       }
-      upgradeTrainingDatabase(db, event.oldVersion, request.transaction ?? undefined);
+      upgrade(request.result, event.oldVersion, request.transaction ?? undefined);
     };
-
     request.onsuccess = () => {
-      clearTimeout(timeout);
+      clearTimeout(timer);
       const db = request.result;
-      // An abandoned request cannot be cancelled and may still open after rejection.
-      if (abandoned) {
-        db.close();
-        return;
-      }
-      // Close automatically if another tab or version requests an upgrade
-      db.onversionchange = () => {
-        db.close();
-      };
+      if (abandoned) return db.close();
+      db.onversionchange = () => db.close();
       resolve(db);
     };
-
-    request.onerror = () => {
-      fail(request.error ?? new Error('Failed to open Morsewell training database'));
-    };
-
-    request.onblocked = () => {
+    request.onerror = () => fail(request.error ?? new Error('Failed to open IndexedDB'));
+    request.onblocked = () =>
       fail(new Error('IndexedDB database upgrade blocked by active connection'));
-    };
   });
 }
 
-/**
- * Promisifies an IDBRequest.
- */
 export function reqToPromise<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);

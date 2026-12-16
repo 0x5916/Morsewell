@@ -3,7 +3,10 @@ import type { AudioEngine, AudioEngineEvent } from '../../audio/engine';
 import type { AudioPlan } from '../timing';
 import type { AttemptRepository } from '../../data/attempt-repository';
 import type { SessionRepository } from '../../data/session-repository';
-import { GuidedSessionController } from './session-controller.svelte';
+import {
+  GuidedSessionController,
+  type SessionControllerDependencies
+} from './session-controller.svelte';
 import type { AttemptEvent, Prompt, TrainingSessionRecord } from './types';
 
 function createFakeAudioEngine(): AudioEngine & {
@@ -52,7 +55,12 @@ function createFakeAudioEngine(): AudioEngine & {
   };
 }
 
-function createFakeAttemptRepo(): AttemptRepository & { saved: AttemptEvent[] } {
+function createFakeAttemptRepo(): Pick<
+  AttemptRepository,
+  'saveAttempt' | 'getAttemptsByTimeRange'
+> & {
+  saved: AttemptEvent[];
+} {
   const saved: AttemptEvent[] = [];
   return {
     saved,
@@ -61,20 +69,11 @@ function createFakeAttemptRepo(): AttemptRepository & { saved: AttemptEvent[] } 
       if (index < 0) saved.push(a);
       else saved[index] = a;
     }),
-    saveAttempts: vi.fn(async (as: AttemptEvent[]) => {
-      saved.push(...as);
-    }),
-    getAttempt: vi.fn(async (id: string) => saved.find((a) => a.id === id) ?? null),
-    getAttemptsBySession: vi.fn(async (sid: string) => saved.filter((a) => a.sessionId === sid)),
-    getAttemptsByCharacter: vi.fn(async (c: string) =>
-      saved.filter((a) => a.targetCharacter === c)
-    ),
-    getAttemptsByTimeRange: vi.fn(async () => []),
-    countAttempts: vi.fn(async () => saved.length)
+    getAttemptsByTimeRange: vi.fn(async () => [])
   };
 }
 
-function createFakeSessionRepo(): SessionRepository & {
+function createFakeSessionRepo(): SessionControllerDependencies['sessionRepo'] & {
   sessions: TrainingSessionRecord[];
   updates: { id: string; count: number; status?: string; at?: string }[];
 } {
@@ -89,12 +88,6 @@ function createFakeSessionRepo(): SessionRepository & {
       if (index < 0) sessions.push({ ...s });
       else sessions[index] = { ...s };
     }),
-    getSession: vi.fn(async (id: string) => sessions.find((s) => s.id === id) ?? null),
-    getLatestInProgressSession: vi.fn(async () => null),
-    getSessions: vi.fn(async () => sessions),
-    getSessionsByTimeRange: vi.fn(async (start: string, end: string) =>
-      sessions.filter((session) => session.startedAt >= start && session.startedAt <= end)
-    ),
     updateSessionProgress: vi.fn(
       async (...args: Parameters<SessionRepository['updateSessionProgress']>) => {
         const [id, count, status, at] = args;
@@ -736,6 +729,7 @@ describe('coached review integration', () => {
     expect(await controller.flushPersistence()).toBe(false);
     const identity = controller.state.sessionId;
     expect(await controller.retryPersistence()).toBe(true);
+    expect(attempts.getAttemptsByTimeRange).not.toHaveBeenCalled();
     expect(attempts.saved).toHaveLength(2);
     expect(attempts.saved.every((a) => a.classification === 'unmeasured')).toBe(true);
     expect(attempts.saved[1].replayCount).toBe(1);
@@ -807,9 +801,7 @@ it('restores the frozen prompt, draft and attempts, and treats interrupted recog
   const audio = createFakeAudioEngine(),
     attemptRepo = createFakeAttemptRepo(),
     sessionRepo = createFakeSessionRepo();
-  let saved: NonNullable<
-    import('./session-controller.svelte').SessionControllerDependencies['resume']
-  > | null = null;
+  let saved: NonNullable<SessionControllerDependencies['resume']> | null = null;
   const prompts = [createMockPrompt('resume-one', 'K'), createMockPrompt('resume-two', 'M')];
   const controller = new GuidedSessionController({
     step: 1,
@@ -859,9 +851,7 @@ it('commits a first-response checkpoint before its attempt and retains feedback 
     attemptRepo = createFakeAttemptRepo(),
     sessionRepo = createFakeSessionRepo();
   const order: string[] = [];
-  let saved: NonNullable<
-    import('./session-controller.svelte').SessionControllerDependencies['resume']
-  > | null = null;
+  let saved: NonNullable<SessionControllerDependencies['resume']> | null = null;
   const original = attemptRepo.saveAttempt;
   attemptRepo.saveAttempt = async (a) => {
     order.push('attempt');
@@ -931,9 +921,7 @@ it('excludes time away while preserving response time on both sides of a pause',
 });
 
 it('keeps an unheard scored prompt eligible after saving while ready', async () => {
-  let checkpoint:
-    | NonNullable<import('./session-controller.svelte').SessionControllerDependencies['resume']>
-    | undefined;
+  let checkpoint: NonNullable<SessionControllerDependencies['resume']> | undefined;
   const deps = {
     step: 1,
     prompts: [createMockPrompt('unheard', 'K')],
@@ -977,9 +965,7 @@ it.each([
       attemptRepo: createFakeAttemptRepo(),
       sessionRepo: createFakeSessionRepo()
     };
-    let checkpoint: NonNullable<
-      import('./session-controller.svelte').SessionControllerDependencies['resume']
-    >;
+    let checkpoint: NonNullable<SessionControllerDependencies['resume']>;
     const controller = new GuidedSessionController({
       ...deps,
       saveCheckpoint: async (state, record, draft) => {

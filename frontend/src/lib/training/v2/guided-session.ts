@@ -116,283 +116,153 @@ export function guidedSessionTransition(
   nowIso = new Date().toISOString(),
   allowProgression = true
 ): GuidedSessionTransition {
+  const { phase, currentPrompt, answerReadyAtMs, attempts } = state;
+  const reject = (reason: string): GuidedSessionTransition => ({ ok: false, reason, state });
+  const advance = (
+    phase: GuidedSessionPhase,
+    changes: Partial<GuidedSessionState>,
+    effects: GuidedSessionEffect[] = []
+  ): GuidedSessionTransition => ({
+    ok: true,
+    state: { ...state, ...changes, phase },
+    effects
+  });
+
   switch (event.type) {
     case 'start': {
-      if (state.phase !== 'idle') {
-        return { ok: false, reason: `Cannot start session from phase '${state.phase}'`, state };
-      }
-
-      const prompt = state.currentPrompt;
-      if (!prompt) {
-        return { ok: false, reason: 'No prompt available to start', state };
-      }
-
-      const isIntro = prompt.spec.kind === 'introduction';
-      const nextPhase: GuidedSessionPhase = isIntro ? 'introducing' : 'ready';
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: nextPhase,
-          replayCount: 0,
-          audioError: null
-        },
-        effects: []
-      };
+      if (phase !== 'idle') return reject(`Cannot start session from phase '${phase}'`);
+      if (!currentPrompt) return reject('No prompt available to start');
+      return advance(currentPrompt.spec.kind === 'introduction' ? 'introducing' : 'ready', {
+        replayCount: 0,
+        audioError: null
+      });
     }
 
-    case 'play': {
-      if (state.phase !== 'ready' && state.phase !== 'introducing' && state.phase !== 'answering') {
-        return { ok: false, reason: `Cannot play audio from phase '${state.phase}'`, state };
+    case 'play':
+    case 'replay': {
+      const replay = event.type === 'replay';
+      const playable =
+        phase === 'answering' || (!replay && (phase === 'ready' || phase === 'introducing'));
+      if (!playable) {
+        return reject(`Cannot ${event.type} audio from phase '${phase}'`);
       }
-
-      if (!state.currentPrompt) {
-        return { ok: false, reason: 'No active prompt to play', state };
-      }
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: 'playing',
+      if (!currentPrompt) return reject(`No active prompt to ${event.type}`);
+      return advance(
+        'playing',
+        {
           promptStarted: true,
+          replayCount: replay ? state.replayCount + 1 : state.replayCount,
           audioError: null
         },
-        effects: [{ kind: 'play-audio', prompt: state.currentPrompt }]
-      };
+        [{ kind: 'play-audio', prompt: currentPrompt }]
+      );
     }
 
     case 'play-end': {
-      if (state.phase !== 'playing') {
-        return { ok: false, reason: `Unexpected play-end in phase '${state.phase}'`, state };
-      }
-
-      const isIntro = state.currentPrompt?.spec.kind === 'introduction';
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: isIntro ? 'introducing' : 'answering',
-          answerReadyAtMs: event.endedAtMs
-        },
-        effects: []
-      };
-    }
-
-    case 'replay': {
-      if (state.phase !== 'answering') {
-        return { ok: false, reason: `Cannot replay audio from phase '${state.phase}'`, state };
-      }
-      if (!state.currentPrompt) {
-        return { ok: false, reason: 'No active prompt to replay', state };
-      }
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: 'playing',
-          promptStarted: true,
-          replayCount: state.replayCount + 1,
-          audioError: null
-        },
-        effects: [{ kind: 'play-audio', prompt: state.currentPrompt }]
-      };
+      if (phase !== 'playing') return reject(`Unexpected play-end in phase '${phase}'`);
+      return advance(currentPrompt?.spec.kind === 'introduction' ? 'introducing' : 'answering', {
+        answerReadyAtMs: event.endedAtMs
+      });
     }
 
     case 'audio-error': {
-      if (state.phase !== 'playing' && state.phase !== 'ready') {
-        return { ok: false, reason: `Cannot report audio error in phase '${state.phase}'`, state };
+      if (phase !== 'playing' && phase !== 'ready') {
+        return reject(`Cannot report audio error in phase '${phase}'`);
       }
-
-      // Return to ready state; prompt is NOT scored
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: 'ready',
-          audioError: event.error
-        },
-        effects: []
-      };
+      return advance('ready', { audioError: event.error });
     }
 
     case 'submit-answer': {
-      if (state.phase !== 'answering') {
-        return {
-          ok: false,
-          reason: `Cannot submit answer in phase '${state.phase}' (already submitted or not answerable)`,
-          state
-        };
+      if (phase !== 'answering') {
+        return reject(
+          `Cannot submit answer in phase '${phase}' (already submitted or not answerable)`
+        );
       }
-
-      // Guard against duplicate prompt scoring
-      const alreadyScored = state.attempts.some((a) => a.promptId === event.attempt.promptId);
-      if (alreadyScored) {
-        return {
-          ok: false,
-          reason: `Prompt '${event.attempt.promptId}' has already been scored`,
-          state
-        };
+      const { attempt } = event;
+      if (attempts.some((a) => a.promptId === attempt.promptId)) {
+        return reject(`Prompt '${attempt.promptId}' has already been scored`);
       }
-
-      const updatedAttempts = [...state.attempts, event.attempt];
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: 'feedback',
-          attempts: updatedAttempts,
-          lastAttempt: event.attempt
-        },
-        effects: [{ kind: 'record-attempt', attempt: event.attempt }]
-      };
+      return advance('feedback', { attempts: [...attempts, attempt], lastAttempt: attempt }, [
+        { kind: 'record-attempt', attempt }
+      ]);
     }
 
     case 'continue': {
-      if (state.phase === 'introducing' && state.answerReadyAtMs === null) {
-        return { ok: false, reason: 'Listen to the introduction before continuing', state };
+      if (phase === 'introducing' && answerReadyAtMs === null) {
+        return reject('Listen to the introduction before continuing');
       }
-      if (state.phase !== 'feedback' && state.phase !== 'introducing') {
-        return {
-          ok: false,
-          reason: `Cannot continue from phase '${state.phase}'`,
-          state
-        };
+      if (phase !== 'feedback' && phase !== 'introducing') {
+        return reject(`Cannot continue from phase '${phase}'`);
       }
-
-      const nextIndex = state.currentPromptIndex + 1;
-      const isFinished = nextIndex >= state.prompts.length;
-
-      if (isFinished) {
-        // Complete the session: compute SessionSummary & progression
-        const progression = evaluateProgression(state.step, state.attempts, allHistoricalAttempts, {
-          nowIso,
-          isFreePractice: !allowProgression
-        });
-
-        const scoredAttempts = state.attempts.filter((a) => a.classification !== 'unmeasured');
-        const correctAttempts = scoredAttempts.filter((a) => a.isCorrect).length;
-        const accuracy =
-          scoredAttempts.length > 0
-            ? Math.round((correctAttempts / scoredAttempts.length) * 1000) / 1000
-            : 0;
-
-        const latencies = scoredAttempts.filter((a) => a.isCorrect).map((a) => a.latencyMs);
-        const medianLatencyMs = calculateMedian(latencies);
-
-        const totalReplays = state.attempts.reduce((sum, a) => sum + a.replayCount, 0);
-
-        const summary: SessionSummary = {
-          sessionId: state.sessionId,
-          step: state.step,
-          totalAttempts: state.attempts.length,
-          scoredAttempts: scoredAttempts.length,
-          correctAttempts,
-          accuracy,
-          medianLatencyMs,
-          totalReplays,
-          strongCharacters: [],
-          ...sessionProgressionFields(progression),
-          completedAt: nowIso
-        };
-
-        return {
-          ok: true,
-          state: {
-            ...state,
-            phase: 'complete',
-            currentPromptIndex: nextIndex,
-            currentPrompt: null,
-            summary
-          },
-          effects: [{ kind: 'session-complete', summary }]
-        };
-      }
-
-      // Advance to next prompt
-      const nextPrompt = state.prompts[nextIndex];
-      const nextIsIntro = nextPrompt.spec.kind === 'introduction';
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: nextIsIntro ? 'introducing' : 'ready',
-          currentPromptIndex: nextIndex,
-          currentPrompt: nextPrompt,
+      const currentPromptIndex = state.currentPromptIndex + 1;
+      if (currentPromptIndex < state.prompts.length) {
+        const next = state.prompts[currentPromptIndex];
+        return advance(next.spec.kind === 'introduction' ? 'introducing' : 'ready', {
+          currentPromptIndex,
+          currentPrompt: next,
           replayCount: 0,
           promptStarted: false,
           answerReadyAtMs: null,
           lastAttempt: null,
           audioError: null
-        },
-        effects: []
+        });
+      }
+
+      const progression = evaluateProgression(state.step, attempts, allHistoricalAttempts, {
+        nowIso,
+        isFreePractice: !allowProgression
+      });
+      const scored = attempts.filter((a) => a.classification !== 'unmeasured');
+      const correct = scored.filter((a) => a.isCorrect);
+      const summary: SessionSummary = {
+        sessionId: state.sessionId,
+        step: state.step,
+        totalAttempts: attempts.length,
+        scoredAttempts: scored.length,
+        correctAttempts: correct.length,
+        accuracy: progression.sessionAccuracy,
+        medianLatencyMs: calculateMedian(correct.map((a) => a.latencyMs)),
+        totalReplays: attempts.reduce((sum, a) => sum + a.replayCount, 0),
+        strongCharacters: [],
+        ...sessionProgressionFields(progression),
+        completedAt: nowIso
       };
+      return advance('complete', { currentPromptIndex, currentPrompt: null, summary }, [
+        { kind: 'session-complete', summary }
+      ]);
     }
 
     case 'pause': {
       if (
-        state.phase !== 'introducing' &&
-        state.phase !== 'ready' &&
-        state.phase !== 'playing' &&
-        state.phase !== 'answering'
+        phase !== 'introducing' &&
+        phase !== 'ready' &&
+        phase !== 'playing' &&
+        phase !== 'answering'
       ) {
-        return { ok: false, reason: `Cannot pause from phase '${state.phase}'`, state };
+        return reject(`Cannot pause from phase '${phase}'`);
       }
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: 'paused',
-          pausedFromPhase: state.phase
-        },
-        effects: []
-      };
+      return advance('paused', { pausedFromPhase: phase });
     }
 
     case 'resume': {
-      if (state.phase !== 'paused') {
-        return { ok: false, reason: `Cannot resume from phase '${state.phase}'`, state };
-      }
-
-      // If paused while playing, return to ready so user can hear again without jump
-      let resumePhase: GuidedSessionPhase = state.pausedFromPhase ?? 'ready';
-      if (resumePhase === 'playing') {
-        resumePhase = 'ready';
-      }
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: resumePhase,
-          answerReadyAtMs:
-            resumePhase === 'answering' && state.answerReadyAtMs !== null
-              ? state.answerReadyAtMs + (event.pausedForMs ?? 0)
-              : state.answerReadyAtMs,
-          pausedFromPhase: null
-        },
-        effects: []
-      };
+      if (phase !== 'paused') return reject(`Cannot resume from phase '${phase}'`);
+      // Interrupted audio needs a fresh play. Exclude pauses from answer latency.
+      const previous = state.pausedFromPhase;
+      const resumePhase = previous === 'playing' ? 'ready' : (previous ?? 'ready');
+      return advance(resumePhase, {
+        answerReadyAtMs:
+          resumePhase === 'answering' && answerReadyAtMs !== null
+            ? answerReadyAtMs + (event.pausedForMs ?? 0)
+            : answerReadyAtMs,
+        pausedFromPhase: null
+      });
     }
 
     case 'abandon': {
-      if (state.phase === 'complete' || state.phase === 'abandoned') {
-        return { ok: false, reason: `Cannot abandon finished session in '${state.phase}'`, state };
+      if (phase === 'complete' || phase === 'abandoned') {
+        return reject(`Cannot abandon finished session in '${phase}'`);
       }
-
-      return {
-        ok: true,
-        state: {
-          ...state,
-          phase: 'abandoned'
-        },
-        effects: [{ kind: 'session-abandoned', sessionId: state.sessionId }]
-      };
+      return advance('abandoned', {}, [{ kind: 'session-abandoned', sessionId: state.sessionId }]);
     }
   }
 }

@@ -56,6 +56,26 @@ describe('component session scopes', () => {
     expect(current()).toBe(true);
   });
 
+  it('runs delayed feedback only for the current session and cancels timers on disposal', () => {
+    vi.useFakeTimers();
+    try {
+      const scope = createSessionScope();
+      const callback = vi.fn();
+      scope.later(callback, 100);
+      auth.generation++;
+      vi.advanceTimersByTime(100);
+      expect(callback).not.toHaveBeenCalled();
+      scope.later(callback, 100);
+      vi.advanceTimersByTime(100);
+      expect(callback).toHaveBeenCalledOnce();
+      scope.later(callback, 100);
+      scope.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('invalidates all pending work permanently on disposal', () => {
     const scope = createSessionScope();
     const action = scope.capture();

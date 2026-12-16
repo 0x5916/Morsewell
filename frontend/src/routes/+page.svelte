@@ -198,16 +198,16 @@
   {#if homeView === 'placeholder'}
     <p class="sr-only" role="status">{m.common_loading()}</p>
   {/if}
-  <div class="home-boot-heading">
+  <div class="flex items-center justify-between gap-3 min-h-[2.5rem]">
     <span class="skeleton home-boot-title"></span>
     <span class="skeleton home-boot-link"></span>
   </div>
-  <div class="home-boot-links">
+  <div class="home-boot-links grid gap-3">
     <span class="skeleton home-boot-card"></span>
     <span class="skeleton home-boot-card"></span>
     <span class="skeleton home-boot-card"></span>
   </div>
-  <div class="home-boot-progress">
+  <div class="grid gap-4">
     <span class="skeleton home-boot-progress-title"></span>
     <span class="skeleton home-boot-progress-body"></span>
   </div>
@@ -215,14 +215,14 @@
 {#if dashboardVisible}
   <div class="page-narrow page-stack home-dashboard">
     <LearningRefreshNotice />
-    <header class="home-heading">
+    <header class="flex items-center justify-between flex-wrap gap-y-1 gap-x-3">
       <h1 class="page-title">{m.home_dashboard_title()}</h1>
       <a class="link browse-lessons" href={href('/morse/learn')}>
         {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
       </a>
     </header>
     <nav aria-label={m.home_go_title()}>
-      <ul class="training-links">
+      <ul class="training-links grid gap-3 m-0 p-0 list-none">
         <li>
           <a
             class="training-link training-link--recommended"
@@ -232,7 +232,10 @@
             <Radio size={24} aria-hidden="true" />
             <span>
               <strong class="training-title">{lessonLink.title}</strong>
-              {#if lessonLink.hint}<span class="lesson-hint">{lessonLink.hint}</span>{/if}
+              {#if lessonLink.hint}<span
+                  class="lesson-hint block mt-2 type-sm leading-normal text-accent"
+                  >{lessonLink.hint}</span
+                >{/if}
             </span>
             <ChevronRight size={18} aria-hidden="true" />
           </a>
@@ -256,7 +259,7 @@
       </ul>
     </nav>
     <section class="home-progress" aria-labelledby="home-progress-title">
-      <div class="progress-heading">
+      <div class="progress-heading flex items-center justify-between flex-wrap gap-3">
         <h2 id="home-progress-title">{m.nav_progress()}</h2>
         <a class="link" href={href('/morse/progress')}
           >{m.home_view_progress()}<ArrowRight size={16} aria-hidden="true" /></a
@@ -275,13 +278,7 @@
         <p class="body-text">{m.progress_empty_description()}</p>
       {/if}
       {#if dashboard}
-        <TrainingSyncStatus
-          owner={trainingSyncState.owner}
-          pending={trainingSyncState.pending}
-          error={trainingSyncState.error}
-          syncing={trainingSyncState.syncing}
-          synced={trainingSyncState.synced}
-        />
+        <TrainingSyncStatus {...trainingSyncState} />
       {/if}
     </section>
   </div>
@@ -299,13 +296,6 @@
   .deletion-notice :global(svg) {
     flex: none;
   }
-  .home-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-3);
-  }
   .browse-lessons,
   .progress-heading a {
     display: inline-flex;
@@ -313,14 +303,6 @@
     gap: var(--space-2);
     min-height: var(--answer-target-min);
     font-size: var(--text-sm);
-  }
-  .training-links,
-  .home-boot-links {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   .training-link.training-link--recommended {
     background: var(--accent-cta);
@@ -368,13 +350,6 @@
     font-size: var(--text-lg);
     font-weight: 600;
   }
-  .lesson-hint {
-    display: block;
-    margin-top: var(--space-2);
-    font-size: var(--text-sm);
-    line-height: var(--leading-normal);
-    color: var(--accent);
-  }
   .home-progress {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -387,11 +362,6 @@
   .progress-heading {
     border-bottom: 1px solid var(--border);
     padding-bottom: var(--space-2);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-3);
   }
   .progress-heading h2 {
     margin: 0;
@@ -413,13 +383,6 @@
   :global(html[data-home-hint='history']) .home-boot {
     display: block;
   }
-  .home-boot-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: 2.5rem;
-  }
   .home-boot-title {
     width: min(16rem, 50%);
     height: 2rem;
@@ -428,15 +391,10 @@
     width: 7rem;
     height: 1.25rem;
   }
-
   .home-boot-card {
     display: block;
     min-height: 5.5rem;
     border-radius: var(--radius-md);
-  }
-  .home-boot-progress {
-    display: grid;
-    gap: var(--space-4);
   }
   .home-boot-progress-title {
     width: 10rem;

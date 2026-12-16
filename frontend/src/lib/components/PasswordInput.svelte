@@ -8,41 +8,22 @@
     placeholder?: string;
     autocomplete?: FullAutoFill;
     minlength?: number;
-    required?: boolean;
     showLabel: string;
     hideLabel: string;
   }
 
-  let {
-    id,
-    value = $bindable(''),
-    placeholder,
-    autocomplete,
-    minlength,
-    required = false,
-    showLabel,
-    hideLabel
-  }: Props = $props();
-
+  let { value = $bindable(''), showLabel, hideLabel, ...input }: Props = $props();
   let visible = $state(false);
 </script>
 
-<!-- Wraps a text input so the eye toggle can flip its `type` between `password`
-     and `text` without a second, separately-tracked field. The toggle button
-     must stay out of any wrapping `<label>` for the input — nesting it inside
-     one lets the accname algorithm fold the button's own label into the
-     input's accessible name (e.g. "Password Show password"). Callers should
-     pair this with an explicit `<label for={id}>` instead of wrapping it. -->
-<div class="password-field">
+<!-- Keep the toggle outside the input label so its accessible name stays separate. -->
+<div class="relative flex">
   <input
-    {id}
+    {...input}
     type={visible ? 'text' : 'password'}
     bind:value
     class="input password-input"
-    {placeholder}
-    {autocomplete}
-    {minlength}
-    {required}
+    required
   />
   <button
     type="button"
@@ -60,11 +41,6 @@
 </div>
 
 <style>
-  .password-field {
-    position: relative;
-    display: flex;
-  }
-
   .password-input {
     flex: 1;
     min-width: 0;

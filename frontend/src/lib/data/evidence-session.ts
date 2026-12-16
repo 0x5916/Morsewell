@@ -22,31 +22,28 @@ export function createEvidenceSessionRepositories(
   metadata: LearningSessionPlan,
   audio: EvidenceAudioEngine,
   resume?: {
-    session: TrainingSessionRecord;
+    sessionId: string;
     records: EvidenceRecord[];
-    attempts: AttemptEvent[];
     first?: { promptId: string; presentation: EvidencePresentation };
   }
 ): {
-  attemptRepo: AttemptRepository;
-  sessionRepo: SessionRepository;
+  attemptRepo: Pick<AttemptRepository, 'saveAttempt' | 'saveAttempts'>;
+  sessionRepo: Pick<SessionRepository, 'saveSession' | 'updateSessionProgress'>;
   captureFirst: (prompt: Prompt) => void;
   firstPresentation: (promptId: string) => EvidencePresentation | null;
   hasInterruptedFirstListen: () => boolean;
 } {
   const first = new Map<string, EvidencePresentation>();
   const frozen = new Map<string, EvidenceRecord>();
-  const attempts = new Map<string, AttemptEvent>();
-  let session: TrainingSessionRecord | null = resume?.session ?? null;
+  let sessionId = resume?.sessionId;
   const earlierInterruption = resume?.records.some(
     (record) =>
       record.kind === 'observation' &&
-      record.session_id === resume.session.id &&
+      record.session_id === resume.sessionId &&
       (record.interruption_invalidated === true || record.audio_valid === false)
   );
   if (resume) {
     for (const r of resume.records) frozen.set(r.id, r);
-    for (const a of resume.attempts) attempts.set(a.id, a);
     if (resume.first) first.set(resume.first.promptId, resume.first.presentation);
   }
   const envelope = (
@@ -97,8 +94,8 @@ export function createEvidenceSessionRepositories(
     });
   const persistAttempt = async (attempt: AttemptEvent) => {
     if (
-      !session ||
-      attempt.sessionId !== session.id ||
+      sessionId === undefined ||
+      attempt.sessionId !== sessionId ||
       !metadata.prompts.some((p) => p.id === attempt.promptId)
     )
       throw new Error('Unknown learning prompt');
@@ -133,11 +130,9 @@ export function createEvidenceSessionRepositories(
       frozen.set(attempt.id, record);
     }
     await repo.append([record]);
-    attempts.set(attempt.id, structuredClone(attempt));
   };
-  const finalize = async (status: string, endedAt?: string) => {
-    if (!session) throw new Error('Unknown learning session');
-    const key = `end_${session.id}`;
+  const finalize = async (id: string, status: string, endedAt?: string) => {
+    const key = `end_${id}`;
     let terminal = frozen.get(key);
     if (!terminal) {
       // Read rejections after records so a rejection committed during the read
@@ -147,10 +142,8 @@ export function createEvidenceSessionRepositories(
         activeRecords = excluded.size
           ? records.filter((record) => !excluded.has(record.id))
           : records,
-        observations = records.filter(
-          (r) => r.kind === 'observation' && r.session_id === session!.id
-        );
-      const plan = frozen.get(`plan_${session.id}`)!;
+        observations = records.filter((r) => r.kind === 'observation' && r.session_id === id);
+      const plan = frozen.get(`plan_${id}`)!;
       const check = metadata.purpose === 'mixed-check' ? checkPlanFromWire(plan, ownerKey) : null;
       // A local completed check must satisfy the same delivery and evidence rules
       // as the projection; raw audio_valid alone cannot support completion.
@@ -165,7 +158,7 @@ export function createEvidenceSessionRepositories(
               ).complete
             : false;
       terminal = envelope(key, 'terminal', {
-        session_id: session.id,
+        session_id: id,
         status: status === 'completed' && !complete ? 'incomplete' : status,
         ended_at: endedAt ?? null,
         observation_ids: observations.map((r) => r.id).sort()
@@ -175,7 +168,6 @@ export function createEvidenceSessionRepositories(
     await audio.flush();
     await repo.append([terminal]);
   };
-  const allAttempts = () => [...attempts.values()];
   return {
     hasInterruptedFirstListen: () =>
       Boolean(earlierInterruption) ||
@@ -189,16 +181,7 @@ export function createEvidenceSessionRepositories(
       saveAttempt: persistAttempt,
       saveAttempts: async (values) => {
         for (const value of values) await persistAttempt(value);
-      },
-      getAttempt: async (id) => attempts.get(id) ?? null,
-      getAttemptsBySession: async (id) => allAttempts().filter((a) => a.sessionId === id),
-      getAttemptsByCharacter: async (ch, limit) =>
-        allAttempts()
-          .filter((a) => a.targetCharacter === ch)
-          .slice(0, limit),
-      getAttemptsByTimeRange: async (start, end) =>
-        allAttempts().filter((a) => a.createdAt >= start && a.createdAt <= end),
-      countAttempts: async () => attempts.size
+      }
     },
     sessionRepo: {
       async saveSession(value) {
@@ -206,23 +189,12 @@ export function createEvidenceSessionRepositories(
         const record = frozen.get(key) ?? planRecord(value);
         frozen.set(key, record);
         await repo.append([record]);
-        session = structuredClone(value);
+        sessionId = value.id;
       },
-      getSession: async (id) => (session?.id === id ? session : null),
-      getLatestInProgressSession: async () => (session?.status === 'in-progress' ? session : null),
-      getSessions: async (_limit, status) =>
-        session && (!status || session.status === status) ? [session] : [],
-      getSessionsByTimeRange: async (start, end) =>
-        session && session.startedAt >= start && session.startedAt <= end ? [session] : [],
-      async updateSessionProgress(id, count, status, endedAt) {
-        if (!session || session.id !== id) throw new Error('Unknown learning session');
-        if (status && status !== 'in-progress') await finalize(status, endedAt);
-        session = {
-          ...session,
-          completedPromptCount: count,
-          status: status ?? session.status,
-          ...(endedAt ? { completedAt: endedAt } : {})
-        };
+      async updateSessionProgress(id, _count, status, endedAt) {
+        if (sessionId === undefined || sessionId !== id)
+          throw new Error('Unknown learning session');
+        if (status && status !== 'in-progress') await finalize(id, status, endedAt);
       }
     }
   };

@@ -65,16 +65,20 @@
     {onContinue}
   />
 {:else}
-  <div class="audio-prompt-container">
-    <div class="prompt-title">{m.lesson_prompt_question()}</div>
+  <div class="flex flex-col items-center gap-4 w-full mb-6">
+    <div class="type-lg font-semibold text-primary">{m.lesson_prompt_question()}</div>
 
-    <div class="audio-control-zone">
+    <div class="flex items-center justify-center min-h-[4.5rem]">
       {#if isPlaying}
-        <div class="pulse-indicator" role="status" aria-label={m.lesson_playing_audio()}>
+        <div
+          class="pulse-indicator flex flex-col items-center gap-2"
+          role="status"
+          aria-label={m.lesson_playing_audio()}
+        >
           <span class="pulse-icon">
             <Volume2 size={36} aria-hidden="true" />
           </span>
-          <span class="pulse-label">{m.lesson_listening()}</span>
+          <span class="type-sm font-medium">{m.lesson_listening()}</span>
         </div>
       {:else if canReplay}
         <button type="button" class="replay-button" onclick={onReplay} aria-keyshortcuts="Space">
@@ -89,7 +93,7 @@
       {/if}
     </div>
 
-    <div class="audio-meta">
+    <div class="flex flex-col items-center gap-2 min-h-[1.5rem]">
       {#if canReplay}
         <span class="meta-item">{m.lesson_hint_replay()}</span>
         {#if replayCount > 0}
@@ -119,43 +123,12 @@
 {/if}
 
 <style>
-  .audio-prompt-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    width: 100%;
-    margin-bottom: var(--space-6);
-  }
-
-  .prompt-title {
-    font-size: var(--text-lg);
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .audio-control-zone {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 4.5rem;
-  }
-
   .pulse-indicator {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
     color: var(--learning-current);
   }
 
   .pulse-icon {
     animation: pulse-glow 1.2s ease-in-out infinite;
-  }
-
-  .pulse-label {
-    font-size: var(--text-sm);
-    font-weight: 500;
   }
 
   .play-button,
@@ -199,14 +172,6 @@
   .replay-button:hover {
     background-color: var(--bg-inset);
     border-color: var(--accent);
-  }
-
-  .audio-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 1.5rem;
   }
 
   .meta-item {

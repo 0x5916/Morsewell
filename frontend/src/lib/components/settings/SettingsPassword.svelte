@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import { updatePassword } from '#lib/api.ts';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { localizeApiError } from '#lib/errorLocalization.ts';
@@ -9,60 +8,40 @@
   import * as m from '#lib/paraglide/messages.js';
 
   const sessionScope = createSessionScope();
-  const timers = new SvelteSet<ReturnType<typeof setTimeout>>();
-  onDestroy(() => {
-    sessionScope.dispose();
-    for (const timer of timers) clearTimeout(timer);
-  });
+  onDestroy(sessionScope.dispose);
 
-  function later(callback: () => void, delay: number): void {
-    const current = sessionScope.capture();
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      if (current()) callback();
-    }, delay);
-    timers.add(timer);
-  }
-
-  let currentPassword = $state('');
-  let newPassword = $state('');
-  let confirmPassword = $state('');
+  const fields = [
+    ['current', m.settings_current_password_label],
+    ['next', m.settings_new_password_label],
+    ['confirm', m.settings_confirm_new_password_label]
+  ] as const;
+  let passwords = $state({ current: '', next: '', confirm: '' });
   let passwordSaving = $state(false);
   let passwordError = $state('');
   let passwordSaved = $state(false);
 
-  const passwordDirty = $derived(
-    currentPassword.trim() !== '' || newPassword.trim() !== '' || confirmPassword.trim() !== ''
-  );
+  const passwordDirty = $derived(Object.values(passwords).some((value) => value.trim() !== ''));
 
   async function savePassword(e: SubmitEvent) {
-    const current = sessionScope.capture();
     e.preventDefault();
     if (!passwordDirty || passwordSaving) return;
-    passwordSaving = true;
-    passwordError = '';
     passwordSaved = false;
+    passwordError =
+      passwords.next.length < 8
+        ? m.settings_password_min_length()
+        : passwords.next !== passwords.confirm
+          ? m.register_error_mismatch()
+          : '';
+    if (passwordError) return;
 
-    if (newPassword.length < 8) {
-      passwordError = m.settings_password_min_length();
-      passwordSaving = false;
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      passwordError = m.register_error_mismatch();
-      passwordSaving = false;
-      return;
-    }
-
+    const current = sessionScope.capture();
+    passwordSaving = true;
     try {
-      await updatePassword(currentPassword, newPassword);
+      await updatePassword(passwords.current, passwords.next);
       if (!current()) return;
-      currentPassword = '';
-      newPassword = '';
-      confirmPassword = '';
+      passwords = { current: '', next: '', confirm: '' };
       passwordSaved = true;
-      later(() => (passwordSaved = false), 3000);
+      sessionScope.later(() => (passwordSaved = false), 3000);
     } catch (err) {
       if (!current()) return;
       passwordError = localizeApiError(err, () => m.settings_save_error());
@@ -74,64 +53,28 @@
 
 <details class="panel panel--ledger ui-disclosure">
   <summary>{m.settings_password_section()}</summary>
-  <form onsubmit={savePassword} class="settings-form">
-    <label class="field">
-      <span class="label-text">{m.settings_current_password_label()}</span>
-      <input
-        type="password"
-        bind:value={currentPassword}
-        disabled={passwordSaving}
-        class="input"
-        minlength="8"
-        autocomplete="current-password"
-        required
-      />
-    </label>
-    <label class="field">
-      <span class="label-text">{m.settings_new_password_label()}</span>
-      <input
-        type="password"
-        bind:value={newPassword}
-        disabled={passwordSaving}
-        class="input"
-        minlength="8"
-        autocomplete="new-password"
-        required
-      />
-    </label>
-    <label class="field">
-      <span class="label-text">{m.settings_confirm_new_password_label()}</span>
-      <input
-        type="password"
-        bind:value={confirmPassword}
-        disabled={passwordSaving}
-        class="input"
-        minlength="8"
-        autocomplete="new-password"
-        required
-      />
-    </label>
+  <form onsubmit={savePassword} class="settings-form flex flex-col gap-3 mt-2">
+    {#each fields as [key, label] (key)}
+      <label class="field">
+        <span class="label-text">{label()}</span>
+        <input
+          type="password"
+          bind:value={passwords[key]}
+          disabled={passwordSaving}
+          class="input"
+          minlength="8"
+          autocomplete={key === 'current' ? 'current-password' : 'new-password'}
+          required
+        />
+      </label>
+    {/each}
     {#if passwordError}
       <ErrorAlert message={passwordError} />
     {/if}
     {#if passwordDirty || passwordSaving || passwordSaved}
-      <div class="settings-action-row">
+      <div class="settings-action-row flex justify-end">
         <SaveButton saving={passwordSaving} saved={passwordSaved} />
       </div>
     {/if}
   </form>
 </details>
-
-<style>
-  .settings-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    margin-top: var(--space-2);
-  }
-
-  .settings-action-row {
-    display: flex;
-    justify-content: flex-end;
-  }
-</style>

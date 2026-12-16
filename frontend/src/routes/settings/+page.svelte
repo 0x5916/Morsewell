@@ -11,7 +11,6 @@
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
-  import { SvelteSet } from 'svelte/reactivity';
   import {
     assertAuthSessionCurrent,
     clearAuthSession,
@@ -140,20 +139,7 @@
     JSON.stringify([getAuthSession().generation, $user?.username ?? null])
   );
   const sessionScope = createSessionScope();
-  const timers = new SvelteSet<ReturnType<typeof setTimeout>>();
-  onDestroy(() => {
-    sessionScope.dispose();
-    for (const timer of timers) clearTimeout(timer);
-  });
-
-  function later(callback: () => void, delay: number): void {
-    const current = sessionScope.capture();
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      if (current()) callback();
-    }, delay);
-    timers.add(timer);
-  }
+  onDestroy(sessionScope.dispose);
 
   async function loadUnclaimedCount() {
     const owner = getTrainingOwner();
@@ -345,7 +331,7 @@
 
   function showSavedFlag(setter: (value: boolean) => void, durationMs: number = 3000) {
     setter(true);
-    later(() => setter(false), durationMs);
+    sessionScope.later(() => setter(false), durationMs);
   }
 
   async function resetProgress(signal: AbortSignal) {
@@ -415,8 +401,7 @@
     loadInFlightFor = requestedOwner;
     const current = sessionScope.begin();
     loadInFlightFence = current;
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
+    sessionScope.clearTimers();
     const ownerChanged = requestedOwner !== loadedOwner;
     loadError = '';
     if (ownerChanged) {
@@ -563,7 +548,7 @@
       if (!current()) return;
       if (emailDirty || initialEmail !== submittedEmail) return;
       verificationSent = true;
-      later(() => (verificationSent = false), 8000);
+      sessionScope.later(() => (verificationSent = false), 8000);
     } catch (err) {
       if (!current()) return;
       verificationSendError = localizeApiError(err, () => m.settings_save_error());
@@ -600,7 +585,7 @@
       verificationCode = '';
       verificationSent = false;
       verificationSuccess = true;
-      later(() => (verificationSuccess = false), 5000);
+      sessionScope.later(() => (verificationSuccess = false), 5000);
     } catch (err) {
       if (!current()) return;
       verificationCheckError = localizeApiError(err, () => m.settings_save_error());
@@ -755,7 +740,7 @@
       </label>
       <div class="field">
         <label class="label-text" for="settings-frequency">{m.trainer_label_freq()}</label>
-        <div class="settings-tone-action">
+        <div class="settings-tone-action grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-stretch">
           <input
             id="settings-frequency"
             type="number"
@@ -785,7 +770,7 @@
         <ErrorAlert message={cwError} />
       {/if}
       {#if cwDirty || cwSaving || cwSaved}
-        <div class="settings-action-row">
+        <div class="settings-action-row flex justify-end">
           <SaveButton saving={cwSaving} saved={cwSaved} />
         </div>
       {/if}
@@ -797,10 +782,7 @@
   {#key trainingSyncState.owner}
     <SettingsData
       {detail}
-      owner={trainingSyncState.owner}
-      pending={trainingSyncState.pending}
-      syncing={trainingSyncState.syncing}
-      synced={trainingSyncState.synced}
+      {...trainingSyncState}
       error={trainingSyncState.error ??
         (importError || unclaimedError ? m.history_sync_error() : null)}
       onSync={() => void syncTrainingNow({ force: true, reason: 'manual' })}
@@ -817,13 +799,7 @@
     <p class="body-text">{m.learning_guest_boundary()}</p>
     <TrainingSyncStatus
       expanded
-      owner={learningSyncState.owner}
-      pending={learningSyncState.pending}
-      rejected={learningSyncState.rejected}
-      blocked={learningSyncState.blocked}
-      syncing={learningSyncState.syncing}
-      synced={learningSyncState.synced}
-      error={learningSyncState.error}
+      {...learningSyncState}
       onSync={() => void syncLearningNow({ force: true, reason: 'manual' })}
     />
     {#if learningSyncState.owner !== 'unclaimed'}
@@ -832,7 +808,7 @@
         <p class="body-text">{m.learning_import_hint({ count: guestEvidence.count })}</p>
         {#if evidenceImport === 'confirm' || evidenceImport === 'busy'}
           <p class="body-text">{m.learning_import_confirm()}</p>
-          <div class="evidence-import-actions">
+          <div class="evidence-import-actions flex flex-wrap gap-2">
             <button
               type="button"
               class="btn-primary"
@@ -849,7 +825,7 @@
               onclick={() => (evidenceImport = 'idle')}>{m.learning_import_cancel()}</button
             >
           </div>
-        {:else}<div class="evidence-import-actions">
+        {:else}<div class="evidence-import-actions flex flex-wrap gap-2">
             <button type="button" class="btn-ghost" onclick={() => (evidenceImport = 'confirm')}
               >{m.learning_import_action()}</button
             >
@@ -1035,7 +1011,7 @@
       <ErrorAlert message={pageError} />
     {/if}
     {#if pageDirty || pageSaving || pageSaved}
-      <div class="settings-action-row">
+      <div class="settings-action-row flex justify-end">
         <SaveButton saving={pageSaving} saved={pageSaved} />
       </div>
     {/if}
@@ -1070,11 +1046,6 @@
 />
 
 <style>
-  .evidence-import-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
   .evidence-import-actions button {
     min-height: var(--answer-target-min);
     max-width: 100%;
@@ -1125,22 +1096,12 @@
     flex: 1;
     min-width: 0;
   }
-  .settings-tone-action {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-3);
-    align-items: stretch;
-  }
   .settings-tone-action .input {
     min-width: 0;
   }
   .settings-tone-action .btn-ghost {
     min-height: var(--answer-target-min);
     white-space: nowrap;
-  }
-  .settings-action-row {
-    display: flex;
-    justify-content: flex-end;
   }
 
   @media (max-width: 720px) {

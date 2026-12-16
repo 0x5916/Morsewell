@@ -110,7 +110,7 @@
       createdAt={message.created_at}
     />
     <section>
-      <div class="section-head">
+      <div class="section-head flex-wrap">
         <h3 class="card-title">{m.mail_recipients()}</h3>
         <button class="btn-ghost" onclick={load}
           ><RefreshCw size={16} aria-hidden="true" />{m.mail_refresh()}</button
@@ -119,12 +119,12 @@
       <ul class="row-list" role="list">
         {#each message.recipients as r (r.id)}
           {@const Icon = statusIcons[r.status]}
-          <li class="recipient">
+          <li class="recipient flex-wrap">
             <div>
               <strong>{r.username || m.mail_unavailable()}</strong>
               {#if r.email}<p class="body-text">{r.email}</p>{/if}
             </div>
-            <div class="outcome">
+            <div class="outcome type-sm text-secondary">
               <span class="meta-item" data-status={r.status}
                 ><Icon size={14} aria-hidden="true" />{statuses[r.status]()}</span
               >
@@ -146,7 +146,9 @@
             href={reportHref('sent', days, until, metric, undefined, item.id)}
           >
             <div>
-              <strong class="message-title">{item.subject}</strong>
+              <strong class="message-title block type-lg leading-snug font-semibold mb-2"
+                >{item.subject}</strong
+              >
               <p class="meta-row" id={'sent-meta-' + item.id}>
                 <span>{topicLabels[item.topic]()}</span>
                 <time datetime={item.created_at}>{formatDateTime(item.created_at)}</time>
@@ -195,10 +197,6 @@
     justify-content: space-between;
     gap: var(--space-3);
   }
-  .section-head,
-  .recipient {
-    flex-wrap: wrap;
-  }
   .section-head {
     margin-bottom: var(--space-2);
   }
@@ -211,10 +209,6 @@
   }
   .recipient + .recipient {
     border-top: 1px solid var(--border);
-  }
-  .outcome {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
   }
   .outcome :global(svg),
   .message-row :global(svg) {
@@ -229,13 +223,6 @@
   }
   .message-row :global(svg) {
     color: var(--text-muted);
-  }
-  .message-title {
-    display: block;
-    font-size: var(--text-lg);
-    line-height: var(--leading-snug);
-    font-weight: 600;
-    margin: 0 0 var(--space-2);
   }
   @media (max-width: 720px) {
     .message-title {

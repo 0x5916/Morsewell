@@ -248,7 +248,7 @@
 />
 
 <section class="panel">
-  <div class="profile-section-header">
+  <div class="flex items-center justify-between flex-wrap gap-3 mb-2">
     <h2 class="card-title">
       {dailyCounts.length === 0
         ? m.profile_heatmap_title()
@@ -289,7 +289,7 @@
     <p class="body-text">{m.profile_heatmap_empty_year()}</p>
   {:else}
     {#if showScrollHint}
-      <p class="profile-heatmap-scroll-hint" id={`${tooltipId}-scroll-hint`}>
+      <p class="mb-2 text-muted type-xs" id={`${tooltipId}-scroll-hint`}>
         {m.profile_heatmap_scroll_hint()}
       </p>
     {/if}
@@ -314,8 +314,7 @@
         >
           <div class="profile-heatmap-months-grid" aria-hidden="true">
             {#each heatmapWeeks as week, i (week.startMs)}
-              <span class="profile-heatmap-month" style={`grid-column:${i + 1}`}
-                >{week.monthLabel}</span
+              <span class="whitespace-nowrap" style={`grid-column:${i + 1}`}>{week.monthLabel}</span
               >
             {/each}
           </div>
@@ -460,11 +459,6 @@
     overflow-x: auto;
     scroll-padding-inline: var(--space-1);
   }
-  .profile-heatmap-scroll-hint {
-    margin: 0 0 var(--space-2);
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-  }
   .profile-heatmap-shell {
     width: max-content;
     padding: 0 var(--space-1) var(--space-1);
@@ -478,9 +472,6 @@
     font-size: var(--text-xs);
     color: var(--text-muted);
     line-height: 1;
-  }
-  .profile-heatmap-month {
-    white-space: nowrap;
   }
   .profile-heatmap-weekdays {
     display: grid;
@@ -553,15 +544,6 @@
     margin-top: var(--space-3);
     font-size: var(--text-xs);
     color: var(--text-muted);
-  }
-
-  .profile-section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    margin-bottom: var(--space-2);
   }
   .card-title,
   .body-text {

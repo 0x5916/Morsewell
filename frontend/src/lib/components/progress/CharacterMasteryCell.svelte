@@ -38,8 +38,8 @@
 
 <span class="mastery-cell status-{status}">
   <InfoTip label={accessibleLabel} text={accessibleLabel}>
-    <span class="cell-char" aria-hidden="true">{character}</span>
-    <span class="cell-status-icon" aria-hidden="true">
+    <span class="font-mono type-base font-bold text-primary" aria-hidden="true">{character}</span>
+    <span class="cell-status-icon inline-flex items-center justify-center" aria-hidden="true">
       {#if status === 'stable'}
         <CheckCircle2 size={12} />
       {:else if status === 'learning'}
@@ -61,19 +61,6 @@
     --tip-trigger-gap: 0.15rem;
     --tip-trigger-background: var(--bg-surface);
     --tip-trigger-border: 1px solid var(--cell-border, var(--border));
-  }
-
-  .cell-char {
-    font-family: var(--font-mono);
-    font-size: var(--text-base);
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
-  .cell-status-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   .status-stable .cell-status-icon {

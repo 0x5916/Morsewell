@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { buildReviewPlan, type ReviewPlan } from '../training/targeted-review';
-import type { AttemptEvent, TrainingSessionRecord } from '../training/v2/types';
-import {
-  createLearningPilotRepositories,
-  getLearningPilotHistory,
-  openLearningPilotDb
-} from './learning-pilot';
-import { openTrainingDb, reqToPromise } from './training-db';
+import type { AttemptEvent } from '../training/v2/types';
+import { getLearningPilotHistory, openLearningPilotDb } from './learning-pilot';
+import { openTrainingDb, reqToPromise, withTransaction } from './training-db';
 import { createTrainingSyncRepository } from './training-sync-repository';
 import { createSessionRepository } from './session-repository';
 
@@ -15,18 +11,6 @@ const owner = 'account:owner-a';
 const start = '2026-10-27T01:00:00.000Z';
 const end = '2026-10-27T01:05:00.000Z';
 const settings = { charWpm: 20, effWpm: 12, freqHz: 600 };
-function record(plan: ReviewPlan): TrainingSessionRecord {
-  return {
-    schemaVersion: 1,
-    id: 'review',
-    step: 3,
-    ...settings,
-    startedAt: start,
-    status: 'in-progress',
-    promptCount: plan.prompts.length,
-    completedPromptCount: 0
-  };
-}
 function answer(plan: ReviewPlan, index = 0): AttemptEvent {
   const prompt = plan.prompts[index];
   return {
@@ -68,10 +52,26 @@ describe('local learning pilot storage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps truthful local history isolated from other owners and the old upload database', async () => {
-    const repo = createLearningPilotRepositories(db, owner, plan);
-    await repo.sessionRepo.saveSession(record(plan));
-    await repo.attemptRepo.saveAttempt(answer(plan));
+  // Seed the on-disk format directly. New reviews are written to the evidence ledger.
+  async function seed(ownerKey = owner, overrides = {}, answers = [answer(plan)]) {
+    await withTransaction(db, ['sessions', 'attempts'], 'readwrite', async (stores) => {
+      await reqToPromise(
+        stores.sessions.add({
+          ownerKey,
+          id: 'review',
+          plan,
+          startedAt: start,
+          status: 'in-progress',
+          ...overrides
+        })
+      );
+      for (const attempt of answers)
+        await reqToPromise(stores.attempts.add({ ...attempt, ownerKey }));
+    });
+  }
+
+  it('keeps local history isolated from other owners and the old upload database', async () => {
+    await seed();
     const [history] = await getLearningPilotHistory(db, owner);
     expect(history).toMatchObject({
       purpose: 'coaching',
@@ -80,13 +80,10 @@ describe('local learning pilot storage', () => {
       completedPromptCount: 1,
       counts: { firstListen: 1, answered: 1 }
     });
+
+    expect(history.attempts).toEqual([answer(plan)]);
     expect(await getLearningPilotHistory(db, 'account:owner-b')).toEqual([]);
     expect(await getLearningPilotHistory(db, 'unclaimed')).toEqual([]);
-    const stored = await reqToPromise(
-      db.transaction('sessions').objectStore('sessions').get([owner, 'review'])
-    );
-    expect(stored.mode).toBeUndefined();
-    expect(stored.plan.purpose).toBe('coaching');
     const old = await openTrainingDb(factory);
     try {
       expect(await createSessionRepository(old, owner).getSessions()).toEqual([]);
@@ -96,121 +93,56 @@ describe('local learning pilot storage', () => {
     }
   });
 
-  it('freezes first responses and rejects another ID for the same prompt', async () => {
-    const repo = createLearningPilotRepositories(db, owner, plan);
-    await repo.sessionRepo.saveSession(record(plan));
-    const attempt = answer(plan);
-    await repo.attemptRepo.saveAttempt(attempt);
-    await repo.attemptRepo.saveAttempt(attempt);
-    await expect(repo.attemptRepo.saveAttempt({ ...attempt, replayCount: 1 })).rejects.toThrow(
-      'Immutable'
-    );
-    await expect(repo.attemptRepo.saveAttempt({ ...attempt, id: 'different-id' })).rejects.toThrow(
-      'first response'
-    );
-    expect(await repo.attemptRepo.countAttempts()).toBe(1);
-    expect((await repo.sessionRepo.getSession('review'))?.completedPromptCount).toBe(1);
+  it('keeps identical session and attempt IDs separate across owners', async () => {
+    await seed();
+    await seed('unclaimed', {}, [{ ...answer(plan), replayCount: 2 }]);
+    const [guest] = await getLearningPilotHistory(db, 'unclaimed');
+    expect(guest.counts.afterReplay).toBe(1);
+    expect((await getLearningPilotHistory(db, owner))[0].counts.afterReplay).toBe(0);
   });
 
-  it('rolls back the whole batch and count when one observation is invalid', async () => {
-    const repo = createLearningPilotRepositories(db, owner, plan);
-    await repo.sessionRepo.saveSession(record(plan));
+  it('rejects conflicting first responses and rolls back the transaction', async () => {
     await expect(
-      repo.attemptRepo.saveAttempts([
-        answer(plan),
-        { ...answer(plan, 1), classification: 'automatic' }
-      ])
-    ).rejects.toThrow('Invalid');
-    expect(await repo.attemptRepo.countAttempts()).toBe(0);
-    expect((await repo.sessionRepo.getSession('review'))?.completedPromptCount).toBe(0);
+      seed(owner, {}, [answer(plan), { ...answer(plan), id: 'different-id' }])
+    ).rejects.toMatchObject({ name: 'ConstraintError' });
+    expect(await getLearningPilotHistory(db, owner)).toEqual([]);
   });
 
-  it('requires a real saved plan and matching sound/target context', async () => {
-    const repo = createLearningPilotRepositories(db, owner, plan);
-    await expect(repo.attemptRepo.saveAttempt(answer(plan))).rejects.toThrow('Unknown');
-    await repo.sessionRepo.saveSession(record(plan));
-    await expect(repo.attemptRepo.saveAttempt({ ...answer(plan), charWpm: 25 })).rejects.toThrow(
-      'Invalid'
-    );
-    await expect(
-      repo.attemptRepo.saveAttempt({ ...answer(plan), targetCharacter: 'Z' })
-    ).rejects.toThrow('Invalid');
-    expect(await repo.attemptRepo.countAttempts()).toBe(0);
-  });
-
-  it('only finalizes complete response sets and keeps terminal history immutable', async () => {
-    const repo = createLearningPilotRepositories(db, owner, plan);
-    await repo.sessionRepo.saveSession(record(plan));
-    await expect(
-      repo.sessionRepo.updateSessionProgress('review', 12, 'completed', end)
-    ).rejects.toThrow('every planned');
-    await repo.attemptRepo.saveAttempts(plan.prompts.map((_, i) => answer(plan, i)));
-    await repo.sessionRepo.updateSessionProgress('review', 12, 'completed', end);
-    await repo.sessionRepo.updateSessionProgress('review', 12, 'completed', end);
-    await repo.attemptRepo.saveAttempt(answer(plan));
-    await expect(repo.attemptRepo.saveAttempt({ ...answer(plan), id: 'late' })).rejects.toThrow(
-      'finalized'
-    );
-    await expect(
-      repo.sessionRepo.updateSessionProgress('review', 12, 'abandoned', end)
-    ).rejects.toThrow('terminal');
-    expect((await getLearningPilotHistory(db, owner))[0]).toMatchObject({
-      status: 'completed',
-      completedAt: end,
-      completedPromptCount: 12
-    });
-  });
-
-  it('preserves partial abandoned records without inventing an ending or completed count', async () => {
-    const repo = createLearningPilotRepositories(db, owner, plan);
-    await repo.sessionRepo.saveSession(record(plan));
-    await repo.attemptRepo.saveAttempt(answer(plan));
-    await repo.sessionRepo.updateSessionProgress('review', 999, 'abandoned');
+  it('reads the stored plan after reopening, with the original targets and partial count', async () => {
+    await seed(owner, { status: 'abandoned', completedPromptCount: 999 });
+    plan.targets.reverse();
     db.close();
     db = await openLearningPilotDb(factory);
     expect((await getLearningPilotHistory(db, owner))[0]).toMatchObject({
       status: 'abandoned',
-      completedPromptCount: 1
+      targets: ['K', 'M'],
+      completedPromptCount: 1,
+      completedAt: undefined
     });
-    expect((await getLearningPilotHistory(db, owner))[0].completedAt).toBeUndefined();
   });
 
-  it('captures a plan copy and rejects a changed plan for an existing session', async () => {
-    const original = structuredClone(plan);
-    const repo = createLearningPilotRepositories(db, owner, plan);
-    plan.targets.reverse();
-    await repo.sessionRepo.saveSession(record(original));
-    await repo.attemptRepo.saveAttempt(answer(original));
-    expect((await getLearningPilotHistory(db, owner))[0].targets).toEqual(original.targets);
-    const changed = createLearningPilotRepositories(db, owner, plan);
-    await expect(changed.sessionRepo.saveSession(record(plan))).rejects.toThrow('plan conflict');
+  it('orders by completion or start and associates attempts only with their session', async () => {
+    await seed(owner, { status: 'completed', completedAt: end });
+    await seed(owner, { id: 'unfinished', startedAt: '2026-10-27T01:02:00.000Z' }, []);
+    const history = await getLearningPilotHistory(db, owner);
+    expect(history.map((s) => s.id)).toEqual(['review', 'unfinished']);
+    expect(history[1].attempts).toEqual([]);
   });
 
-  it('keeps correct after replay separate and returns the real screening purpose', async () => {
-    let n = 0;
-    const screening = buildReviewPlan(
+  it('preserves return screening and replay counts', async () => {
+    plan = buildReviewPlan(
       { purpose: 'return-screening', targets: ['K', 'M'] },
       ['K', 'M'],
-      settings,
-      () => 0.25,
-      () => `screen-${n++}`
+      settings
     );
-    const repo = createLearningPilotRepositories(db, owner, screening);
-    await repo.sessionRepo.saveSession(record(screening));
-    await repo.attemptRepo.saveAttempt({ ...answer(screening), replayCount: 2 });
+    await seed(owner, {}, [{ ...answer(plan), replayCount: 2 }]);
     expect((await getLearningPilotHistory(db, owner))[0]).toMatchObject({
       purpose: 'return-screening',
       counts: { answered: 1, firstListen: 0, afterReplay: 1, notCorrect: 0 }
     });
   });
 
-  it('rejects unsupported scored plans and browserless opening', async () => {
-    expect(() =>
-      createLearningPilotRepositories(db, owner, {
-        ...plan,
-        prompts: plan.prompts.map((p) => ({ ...p, isScored: true }))
-      })
-    ).toThrow('unscored');
+  it('rejects browserless opening', async () => {
     vi.stubGlobal('window', undefined);
     await expect(openLearningPilotDb()).rejects.toThrow('unavailable');
   });

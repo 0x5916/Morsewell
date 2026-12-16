@@ -164,8 +164,8 @@
   }
 </script>
 
-<div class="answer-response">
-  <div class="answer-input-container" class:phone-answer={keyboard.available}>
+<div class="flex flex-col items-center w-full">
+  <div class="flex flex-col items-center gap-3 w-full" class:phone-answer={keyboard.available}>
     <div class="answer-line">
       <!-- Switching keyboards replaces the editable node so iOS re-opens the right one. -->
       {#key keyboard.active}
@@ -211,7 +211,7 @@
     </div>
     <div
       class:sr-only={inputLength === 1 && !keyboard.available}
-      class="input-instruction"
+      class="input-instruction type-xs text-muted"
       class:listening
       id={`${inputId}-instruction`}
       hidden={disabled}
@@ -232,21 +232,6 @@
 <TrainingDock mode={keyboard} {lessonCharacters} {field} onEdit={edit} controls {disabled} />
 
 <style>
-  .answer-response {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-  }
-
-  .answer-input-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-  }
-
   .phone-answer {
     gap: var(--space-2);
   }
@@ -307,11 +292,6 @@
   }
   .answer-replay.listening {
     visibility: hidden;
-  }
-
-  .input-instruction {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
   }
   .input-instruction.listening {
     visibility: hidden;

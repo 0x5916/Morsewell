@@ -1,6 +1,20 @@
 @import 'tailwindcss';
 @import './lib/styles/layout.css';
 
+/* Component utilities use the active theme and keep font size independent of leading. */
+@theme inline {
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-status-good: var(--status-good);
+  --color-status-bad: var(--status-bad);
+}
+
+@utility type-* {
+  font-size: --value(--text-*);
+}
+
 /* Explicit appearance takes precedence over the system scheme. */
 @custom-variant dark-mode {
   &[data-theme='dark'] {

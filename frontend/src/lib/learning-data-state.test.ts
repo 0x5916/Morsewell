@@ -213,10 +213,9 @@ describe('cold and warm initialization', () => {
     const first = state.learningData.snapshot;
     const projections = state.learningDataDiagnostics().projections;
 
-    // Internal navigation only subscribes; it must not start another lifecycle.
-    const unsubscribe = state.subscribeLearningData(() => {});
+    // Returning to a route reads the same reactive snapshot.
+    expect(await state.learningSnapshotForOwner(OWNER_A)).toBe(first);
     await state.ensureLearningData();
-    unsubscribe();
     expect(state.learningData.snapshot).toBe(first);
     expect(state.learningDataDiagnostics().projections).toBe(projections);
     expect(state.learningDataDiagnostics().initializations).toBe(1);

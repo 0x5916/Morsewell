@@ -82,14 +82,14 @@
     }}
   >
     <label class="label-text" for="user-search">{m.admin_search_label()}</label>
-    <div class="actions">
+    <div class="actions flex flex-wrap gap-2 items-center">
       <input class="input" id="user-search" type="search" maxlength="254" bind:value={draft} />
       <button class="btn-primary"><Search size={16} aria-hidden="true" />{m.admin_search()}</button>
       {#if draft || search}<button type="button" class="btn-ghost" onclick={() => submit('')}
           >{m.admin_clear()}</button
         >{/if}
     </div>
-    {#if metric !== 'all'}<div class="actions filter">
+    {#if metric !== 'all'}<div class="actions filter flex flex-wrap gap-2 items-center">
         <span class="chip">{metricLabels[metric]()}</span>
         <a class="link" href={reportHref('users', days, until)}>{m.admin_clear()}</a>
       </div>{/if}
@@ -115,7 +115,7 @@
       {#each accounts as account (account.id)}
         {@const selected = mail.draft.recipients.some((r) => r.id === account.id)}
         <li>
-          <label class="pick"
+          <label class="pick grid place-items-center min-h-(--answer-target-min) cursor-pointer"
             ><input
               type="checkbox"
               aria-label={m.mail_select({ name: account.username })}
@@ -132,7 +132,7 @@
             href={reportHref('users', days, until, metric, account.id)}
           >
             <div>
-              <div class="identity">
+              <div class="identity flex flex-wrap gap-2 items-center">
                 <strong id={'name-' + account.id}>{account.username}</strong>
                 {#if account.call_sign}<span class="callsign">{account.call_sign}</span>{/if}
               </div>
@@ -143,7 +143,7 @@
                   : m.profile_email_status_not_verified()}
               </div>
             </div>
-            <div class="facts" id={'facts-' + account.id}>
+            <div class="facts grid gap-1" id={'facts-' + account.id}>
               {#if metric === 'sessions' || metric === 'learners'}
                 <p>{m.admin_sessions()} · <strong>{account.sessions}</strong></p>
               {:else if metric === 'duration_ms'}
@@ -158,7 +158,7 @@
     </ul>
   {/if}
   {#if loadState === 'ready' && (cursors.length || next)}
-    <div class="actions">
+    <div class="actions flex flex-wrap gap-2 items-center">
       <button
         class="btn-ghost"
         disabled={!cursors.length}
@@ -180,13 +180,6 @@
 </section>
 
 <style>
-  .actions,
-  .identity {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    align-items: center;
-  }
   .actions .input {
     flex: 1 1 14rem;
     min-width: 0;
@@ -200,12 +193,6 @@
     grid-template-columns: var(--answer-target-min) minmax(0, 1fr);
     align-items: center;
     border-top: 1px solid var(--border);
-  }
-  .pick {
-    display: grid;
-    place-items: center;
-    min-height: var(--answer-target-min);
-    cursor: pointer;
   }
   .pick input {
     width: 18px;
@@ -222,10 +209,6 @@
   .callsign,
   .facts {
     font-size: var(--text-sm);
-  }
-  .facts {
-    display: grid;
-    gap: var(--space-1);
   }
   .account :global(svg) {
     color: var(--text-muted);

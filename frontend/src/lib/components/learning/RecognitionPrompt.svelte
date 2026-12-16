@@ -110,7 +110,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#snippet answerMeta()}
-  <div class="answer-meta">
+  <div class="flex flex-col items-center gap-2 w-full">
     {#if assessment}
       <p class="replay-note" id={replayNoteId}>
         {replayed ? m.check_credit_used() : m.check_replay_cost()}
@@ -147,7 +147,7 @@
 >
   {#if feedback}
     <div class="recognition-main">
-      <header>
+      <header class="min-h-0">
         <h1 tabindex="-1" class:correct={isCorrect} {@attach focusHeading}>
           {#if isCorrect}<Check size={24} aria-hidden="true" />
           {:else}<CircleAlert size={24} aria-hidden="true" />{/if}
@@ -182,7 +182,7 @@
                     : label}
               </span>
             </button>
-          {:else}<span class="unplayable">{label}</span>{/if}
+          {:else}<span class="self-center wrap-anywhere">{label}</span>{/if}
         {/each}
         {#if !isCorrect}<span hidden id={`${promptId}-hear-sound`}>{m.lesson_play_sound()}</span
           >{/if}
@@ -208,7 +208,7 @@
             : m.lesson_listening()}
         </h1>
       {:else}
-        <header>
+        <header class="min-h-0">
           <h1
             tabindex="-1"
             {@attach (heading) => {
@@ -246,7 +246,7 @@
           {@render answerField(phase === 'answering')}
         {:else}
           <CharacterGrid {options} large {onSelect} />
-          <div class="grid-controls">
+          <div class="flex flex-wrap items-center justify-center gap-y-2 gap-x-4 w-full">
             <ReplayButton
               onReplay={play}
               describedBy={assessment ? replayNoteId : undefined}
@@ -335,9 +335,6 @@
   .recognition.phone-dock {
     padding-bottom: calc(var(--training-dock-height, 0px) + var(--space-2));
   }
-  header {
-    min-height: 0;
-  }
   h1 {
     display: flex;
     align-items: center;
@@ -377,10 +374,6 @@
   }
   .sounds button span {
     text-wrap: balance;
-  }
-  .unplayable {
-    align-self: center;
-    overflow-wrap: anywhere;
   }
   button :global(svg) {
     flex-shrink: 0;
@@ -424,27 +417,12 @@
     font-size: var(--text-sm);
     color: var(--text-muted);
   }
-  .grid-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2) var(--space-4);
-    width: 100%;
-  }
   .skip {
     width: auto;
     min-width: min(7rem, 100%);
     min-height: 44px;
     padding-inline: var(--space-4);
     font-size: var(--text-sm);
-  }
-  .answer-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-2);
-    width: 100%;
   }
   .replay-note {
     font-size: var(--text-xs);

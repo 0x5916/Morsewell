@@ -79,15 +79,18 @@
 </script>
 
 {#if isDocked}
-  <div class="training-dock" class:docked {@attach trackDock}>
+  <div class="training-dock w-full flex flex-col gap-2" class:docked {@attach trackDock}>
     {#if actions}
-      <div class="dock-actions">{@render actions()}</div>
+      <div class="dock-actions flex flex-wrap gap-2">{@render actions()}</div>
     {/if}
     {#if controls}
-      <div class="dock-bar" class:reserved={disabled}>
+      <div
+        class="dock-bar flex flex-wrap items-center gap-y-1 gap-x-3 min-h-[44px]"
+        class:reserved={disabled}
+      >
         <button type="button" class="dock-switch" {disabled} onclick={switchMode}>
           <Keyboard size={16} aria-hidden="true" />
-          <span class="switch-label">
+          <span class="switch-label grid text-start">
             <span class:reserved={disabled || !mode.active}>{m.training_use_system()}</span>
             <span class:reserved={disabled || mode.active}>{m.training_use_app()}</span>
           </span>
@@ -106,16 +109,10 @@
     {/if}
   </div>
 {:else if actions}
-  <div class="dock-actions flow">{@render actions()}</div>
+  <div class="dock-actions flex flex-wrap gap-2">{@render actions()}</div>
 {/if}
 
 <style>
-  .training-dock {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
   .training-dock.docked {
     position: fixed;
     z-index: 60;
@@ -140,11 +137,6 @@
     width: 100%;
     max-width: var(--session-max-width, 42rem);
     margin-inline: auto;
-  }
-  .dock-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
   }
   .dock-actions > :global(.btn-primary),
   .dock-actions > :global(.btn-ghost) {
@@ -174,13 +166,6 @@
     font-size: var(--text-xs);
     opacity: 0.8;
   }
-  .dock-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-    min-height: 44px;
-  }
   .dock-bar .dock-switch {
     margin-inline-start: auto;
   }
@@ -199,10 +184,6 @@
   }
   .dock-switch :global(svg) {
     flex: none;
-  }
-  .switch-label {
-    display: grid;
-    text-align: start;
   }
   .switch-label span {
     grid-area: 1 / 1;
