@@ -127,6 +127,8 @@
 
   .ledger-head {
     display: flex;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
@@ -142,7 +144,7 @@
   .ledger-period {
     font-size: var(--text-xs);
     color: var(--text-muted);
-    flex-shrink: 0;
+    max-width: 100%;
   }
 
   .ledger-metrics {

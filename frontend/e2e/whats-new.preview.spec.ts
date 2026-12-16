@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { release } from '../scripts/release';
 
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
 
@@ -33,10 +34,18 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await expect(modal).toHaveCount(0);
     await page.goto('/en/settings');
     const open = page.getByRole('button', { name: /What’s new/ });
+    await expect(open).toContainText(`Morsewell ${release}`);
     await open.click();
     await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
     await page.keyboard.press('Escape');
     await expect(open).toBeFocused();
+    const version = page
+      .getByRole('contentinfo')
+      .getByRole('button', { name: `Morsewell ${release}` });
+    await version.click();
+    await expect(modal).toContainText(release);
+    await page.keyboard.press('Escape');
+    await expect(version).toBeFocused();
     await page.goto('/en/forum', { waitUntil: 'networkidle' });
     if (invite) await expect(link).toHaveAttribute('href', invite);
     else await expect(link).toHaveCount(0);

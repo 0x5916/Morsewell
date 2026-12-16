@@ -39,7 +39,10 @@ test('rapid replay and navigation leave no open audio context', async ({ page })
     await page.waitForTimeout(80);
   }
 
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await page.getByRole('button', { name: 'Discard and leave' }).click();
   await expect(page).toHaveURL(/\/en\/morse\/progress$/);
 

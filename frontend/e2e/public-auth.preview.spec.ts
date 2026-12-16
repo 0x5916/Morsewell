@@ -59,10 +59,9 @@ for (const path of ['login', 'register']) {
       ).toHaveAccessibleDescription(signupNotice);
       await expect(page.getByRole('checkbox')).toHaveCount(0);
     } else await expect(emailNotice).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
-      'href',
-      '/en/privacy'
-    );
+    await expect(
+      page.getByRole('main').getByRole('link', { name: 'Privacy policy' })
+    ).toHaveAttribute('href', '/en/privacy');
 
     if (!googleEnabled) {
       await expect(page.getByRole('group', { name: 'Google sign-in' })).toHaveCount(0);
@@ -88,10 +87,9 @@ for (const path of ['login', 'register']) {
     await expect(
       page.getByRole('button', { name: 'Create account', exact: true })
     ).toHaveAccessibleDescription(signupNotice);
-    await expect(page.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
-      'href',
-      '/en/privacy'
-    );
+    await expect(
+      page.getByRole('main').getByRole('link', { name: 'Privacy policy' })
+    ).toHaveAttribute('href', '/en/privacy');
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(name).toHaveCount(0);
     await expect(password).toHaveCount(0);

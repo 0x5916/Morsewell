@@ -189,8 +189,6 @@
   --page-bottom: 3.5rem;
   --section-gap: 2.5rem;
   --block-gap: 1.5rem;
-  /* Height of the phone tab bar, reserved as bottom clearance by `.page-content`. */
-  --bottom-nav-clearance: 4.25rem;
 
   /* Type scale: size + unitless leading pairs. Unitless so the ratio survives
      the responsive size changes (rem leading broke when a heading resized).
@@ -1289,21 +1287,13 @@ summary:focus-visible,
   margin-bottom: var(--space-3);
 }
 
-/* Landing content keeps its approved hero width and spacing. */
 .page-content:has(.welcome) {
-  max-width: 80rem;
-  padding: 1.5rem 2rem 2rem;
+  max-width: var(--max-width-wide);
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 @media (max-width: 799px) {
   .page-content:has(.welcome) {
-    padding: 1rem 1.5rem 1rem;
-  }
-}
-
-/* The landing view has no fixed tabs; its full footer owns the safe-area inset. */
-@media (width < 960px) {
-  .page-content--home:has(.welcome) {
-    padding-bottom: var(--space-4);
+    padding: var(--space-2) var(--space-4) var(--space-4);
   }
 }
 

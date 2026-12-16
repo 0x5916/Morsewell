@@ -205,8 +205,8 @@
   <div class="home-boot-links">
     <span class="skeleton home-boot-card"></span>
     <span class="skeleton home-boot-card"></span>
+    <span class="skeleton home-boot-card"></span>
   </div>
-  <span class="skeleton home-boot-reference"></span>
   <div class="home-boot-progress">
     <span class="skeleton home-boot-progress-title"></span>
     <span class="skeleton home-boot-progress-body"></span>
@@ -246,19 +246,21 @@
               <ChevronRight size={18} aria-hidden="true" />
             </a>
           </li>{/if}
+        <li>
+          <a class="training-link" href={href('/morse')}>
+            <MorseTableIcon size={24} aria-hidden="true" />
+            <strong class="training-title">{m.morse_title()}</strong>
+            <ChevronRight size={18} aria-hidden="true" />
+          </a>
+        </li>
       </ul>
-      <a class="reference-link" href={href('/morse')}>
-        <MorseTableIcon size={20} aria-hidden="true" />
-        <span>
-          <strong>{m.morse_title()}</strong>
-        </span>
-        <ChevronRight size={18} aria-hidden="true" />
-      </a>
     </nav>
     <section class="home-progress" aria-labelledby="home-progress-title">
       <div class="progress-heading">
         <h2 id="home-progress-title">{m.nav_progress()}</h2>
-        <a class="link" href={href('/morse/progress')}>{m.home_view_progress()}</a>
+        <a class="link" href={href('/morse/progress')}
+          >{m.home_view_progress()}<ArrowRight size={16} aria-hidden="true" /></a
+        >
       </div>
       {#if loading}
         <div class="skeleton progress-skeleton" role="status">
@@ -304,14 +306,16 @@
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-3);
   }
-  .browse-lessons {
+  .browse-lessons,
+  .progress-heading a {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
     min-height: var(--answer-target-min);
     font-size: var(--text-sm);
   }
-  .training-links {
+  .training-links,
+  .home-boot-links {
     display: grid;
     gap: var(--space-3);
     margin: 0;
@@ -333,8 +337,7 @@
   .training-link.training-link--recommended .lesson-hint {
     color: var(--on-accent);
   }
-  .training-link,
-  .reference-link {
+  .training-link {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -342,25 +345,24 @@
     min-height: var(--answer-target-min);
     color: var(--text-primary);
     text-decoration: none;
-  }
-  .training-link {
-    padding: var(--space-5);
+    overflow-wrap: anywhere;
+    padding: var(--space-4);
     border: 1px solid var(--border-card);
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     height: 100%;
   }
-  .reference-link {
-    padding: var(--space-4);
-    margin-top: var(--space-2);
-  }
-  .training-link:hover,
-  .reference-link:hover {
+  .training-link:hover {
     background: var(--bg-inset);
   }
-  .training-link :global(svg),
-  .reference-link :global(svg) {
+  .training-link :global(svg) {
     color: var(--accent);
+  }
+  .training-link--recommended {
+    padding: var(--space-6) var(--space-4);
+  }
+  .training-link--recommended .training-title {
+    font-size: var(--text-xl);
   }
   .training-title {
     font-size: var(--text-lg);
@@ -375,9 +377,16 @@
   }
   .home-progress {
     display: grid;
-    gap: var(--space-4);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
   }
   .progress-heading {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-2);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -388,11 +397,6 @@
     margin: 0;
     font-size: var(--text-xl);
     font-weight: 600;
-  }
-  .progress-heading a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--answer-target-min);
   }
   .progress-skeleton {
     min-height: 8rem;
@@ -424,18 +428,10 @@
     width: 7rem;
     height: 1.25rem;
   }
-  .home-boot-links {
-    display: grid;
-    gap: var(--space-3);
-  }
+
   .home-boot-card {
     display: block;
     min-height: 5.5rem;
-    border-radius: var(--radius-md);
-  }
-  .home-boot-reference {
-    display: block;
-    min-height: 3.25rem;
     border-radius: var(--radius-md);
   }
   .home-boot-progress {
@@ -451,14 +447,18 @@
     min-height: 8rem;
     border-radius: var(--radius-md);
   }
-  @media (min-width: 600px) {
+  @media (min-width: 36rem) {
+    .training-links,
     .home-boot-links {
-      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-  }
-  @media (min-width: 600px) {
-    .training-links {
-      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    .training-links li:first-child,
+    .training-links li:nth-child(2):last-child,
+    .home-boot-card:first-child {
+      grid-column: 1/-1;
+    }
+    .home-progress {
+      padding: var(--space-5);
     }
   }
 </style>

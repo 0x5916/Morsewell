@@ -51,26 +51,26 @@
   .welcome-hero {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    min-height: calc(100svh - var(--navbar-min-height) - var(--space-6));
+    max-width: var(--max-width-container);
+    margin-inline: auto;
     align-content: center;
     align-items: center;
-    gap: 6rem;
+    gap: clamp(var(--space-6), 5vw, 5rem);
     padding-block: var(--space-8);
   }
   .welcome-art {
     width: 100%;
-    max-width: 30rem;
-    align-self: start;
-    margin-top: var(--space-6);
+    max-width: 27rem;
     justify-self: center;
   }
   .welcome-copy {
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   h1 {
     max-width: 20ch;
     margin: 0;
-    font-size: clamp(2rem, 3.6vw, 3.25rem);
+    font-size: clamp(2rem, 3.6vw, 3rem);
     font-weight: 700;
     line-height: 1.15;
     letter-spacing: -0.025em;
@@ -80,15 +80,15 @@
   .welcome-lede {
     max-width: 36ch;
     white-space: pre-line;
-    margin: var(--space-6) 0 var(--space-10);
+    margin: var(--space-4) 0 var(--space-6);
     font-size: var(--text-lg);
     line-height: 1.4;
     color: var(--text-secondary);
   }
   .welcome-actions {
     display: grid;
-    gap: var(--space-3);
-    max-width: 24.5rem;
+    gap: var(--space-2);
+    max-width: 25rem;
     text-align: center;
   }
   .welcome-actions .btn-cta {
@@ -106,7 +106,7 @@
     flex-shrink: 0;
   }
   .reassurance {
-    max-width: 30ch;
+    text-wrap: balance;
     justify-self: center;
     margin: 0;
     font-size: var(--text-sm);
@@ -114,26 +114,30 @@
     color: var(--text-muted);
   }
   .lesson-preview {
-    display: grid;
-    grid-template-columns: fit-content(17rem) minmax(0, 30rem);
-    justify-content: center;
-    column-gap: clamp(var(--space-6), 6vw, 6rem);
+    container-type: inline-size;
+    overflow-wrap: anywhere;
+    max-width: var(--max-width-container);
+    margin-inline: auto;
     border-top: 1px solid var(--border);
     padding-block: var(--space-8);
   }
+  .lesson-preview h2 {
+    margin: 0 0 var(--space-5);
+  }
   .lesson-preview ol {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: var(--space-4);
-    margin: 0;
-    padding: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
     list-style: none;
+    padding: 0;
+    margin: 0;
   }
   .lesson-preview li {
     display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
+    align-content: start;
+    gap: var(--space-1);
+    border-inline-start: 2px solid var(--accent);
+    padding-inline-start: var(--space-4);
     color: var(--text-secondary);
   }
   .lesson-preview strong {
@@ -150,7 +154,7 @@
     }
     .welcome-art {
       max-width: 16.875rem;
-      margin-top: 0;
+      margin-block: calc(-1 * var(--space-3));
     }
     .welcome-copy,
     .welcome-actions {
@@ -160,24 +164,30 @@
     }
     h1 {
       margin-inline: auto;
-      font-size: 2.25rem;
+      font-size: clamp(1.75rem, 9vw, 2.25rem);
     }
     .welcome-lede {
       margin: var(--space-4) auto var(--space-5);
       font-size: var(--text-base);
     }
     .lesson-preview {
-      grid-template-columns: minmax(0, 32rem);
+      max-width: 26rem;
+      margin-top: var(--space-4);
       padding-block: var(--space-6);
     }
-  }
-  @media (max-width: 479px) {
-    .lesson-preview ol,
-    .lesson-preview li {
+    .lesson-preview ol {
       grid-template-columns: 1fr;
+      gap: var(--space-4);
     }
     .lesson-preview li {
-      row-gap: var(--space-1);
+      grid-template-columns: minmax(5rem, 32%) 1fr;
+      gap: var(--space-2);
+      padding-inline-start: var(--space-3);
+    }
+  }
+  @container (width < 17rem) {
+    .lesson-preview li {
+      grid-template-columns: 1fr;
     }
   }
   @media (max-width: 799px) and (max-height: 700px) {

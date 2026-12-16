@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { release } from './scripts/release.ts';
 
 const acceptance = {
   command: 'npm run acceptance',
@@ -30,7 +31,7 @@ export default defineConfig({
       cookies: [],
       origins: [acceptance.url, preview.url].map((url) => ({
         origin: new URL(url).origin,
-        localStorage: [{ name: 'morsewell.whats-new', value: 'v0.1.0' }]
+        localStorage: [{ name: 'morsewell.whats-new', value: release }]
       }))
     },
     trace: 'retain-on-failure',

@@ -8,9 +8,10 @@
   import { hasPendingLocaleCanonicalization } from '#lib/i18n.svelte.ts';
   import DiscordInvite from './DiscordInvite.svelte';
   import ReleaseArt from './ReleaseArt.svelte';
+  import { SITE_NAME } from '#lib/seo.ts';
 
-  let { automatic = false }: { automatic?: boolean } = $props();
-  const release = 'v0.1.0';
+  let { automatic = false, compact = false }: { automatic?: boolean; compact?: boolean } = $props();
+  const release = import.meta.env.RELEASE;
   const pages = [
     ['lessons', m.news_lessons, m.news_lessons_body],
     ['keys', m.news_keys, m.news_keys_body],
@@ -57,8 +58,14 @@
 </script>
 
 {#if !automatic}
-  <button type="button" class="btn-ghost" onclick={() => (visible = true)} aria-haspopup="dialog"
-    >{m.news_title()} · {release}</button
+  <button
+    type="button"
+    class={compact ? 'release' : 'btn-ghost'}
+    title={m.news_title()}
+    onclick={() => (visible = true)}
+    aria-haspopup="dialog"
+    >{#if compact}<span class="sr-only">{SITE_NAME} </span>{release}{:else}{SITE_NAME}
+      {release} · {m.news_title()}{/if}</button
   >
 {/if}
 
@@ -139,7 +146,16 @@
     margin: -0.5rem -0.5rem var(--space-2) var(--space-1);
     font-size: var(--text-sm);
   }
-  span {
+  .release {
+    font: 600 var(--text-xs) var(--font-mono);
+    color: var(--accent);
+    min-height: var(--space-8);
+    cursor: pointer;
+  }
+  .release:hover {
+    text-decoration: underline;
+  }
+  header span {
     color: var(--accent);
     margin-left: var(--space-2);
     font-family: var(--font-mono);

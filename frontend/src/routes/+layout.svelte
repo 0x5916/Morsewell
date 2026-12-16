@@ -276,7 +276,7 @@
   {/each}
 </svelte:head>
 
-<div class="page-wrapper">
+<div class="page-wrapper" style:--bottom-nav-height={`${bottomNavHeight}px`}>
   {#if !isTrainingSession}
     <a class="skip-link" href="#main-content">{m.nav_skip_to_content()}</a>
     <nav class="navbar" aria-label={m.nav_primary()}>
@@ -385,7 +385,6 @@
 
   <main
     class="page-content"
-    style:--bottom-nav-height={`${bottomNavHeight}px`}
     class:page-content--session={isTrainingSession}
     class:page-content--home={isHome}
     id="main-content"
@@ -404,7 +403,7 @@
   </main>
 
   {#if !isTrainingSession}
-    <SiteFooter variant={isHome ? 'full' : 'minimal'} primaryLinks={PRIMARY_NAV} />
+    <SiteFooter primaryLinks={PRIMARY_NAV} />
 
     <!-- The compact shell uses bottom tabs for internal views, including the Home dashboard. -->
     <nav class="bottom-nav" aria-label={m.nav_primary()} bind:offsetHeight={bottomNavHeight}>

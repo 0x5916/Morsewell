@@ -68,7 +68,7 @@ test('Profile, Progress and Morse table keep their destination icons across navi
   await expectDestination(profileItem, '/profile', 'user');
 });
 
-test('the full footer follows the landing view on the same Home URL', async ({ page }) => {
+test('the footer stays available across both Home views', async ({ page }) => {
   await page.setViewportSize({ width: 959, height: 844 });
   await resetToHome(page);
   await expect(page.locator('.welcome')).toBeVisible();
@@ -78,7 +78,7 @@ test('the full footer follows the landing view on the same Home URL', async ({ p
 
   await resetToHome(page, 'Returning learner / populated history');
   await expect(page.locator('.home-dashboard')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  await expect(page.getByRole('contentinfo')).toBeVisible();
   await expect(page.locator('.navbar')).toBeHidden();
   const tabs = page.locator('.bottom-nav');
   await expect(tabs.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
@@ -99,7 +99,7 @@ test('the full footer follows the landing view on the same Home URL', async ({ p
 
   await page.goto('/de');
   await expect(page.locator('.home-dashboard')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  await expect(page.getByRole('contentinfo')).toBeVisible();
 });
 
 test('signing out from More updates the navigation on an open Home tab', async ({
@@ -113,6 +113,10 @@ test('signing out from More updates the navigation on an open Home tab', async (
   await home.goto('/en');
   await expect(home.locator('.home-dashboard')).toBeVisible();
   await expect(home.locator('.bottom-nav')).toBeVisible();
+  const footer = home.getByRole('contentinfo');
+  await footer.getByRole('button', { name: /Morsewell v/ }).click();
+  await expect(home.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+  await home.keyboard.press('Escape');
   await page.locator('.bottom-nav').getByRole('link', { name: 'More' }).click();
   await page.getByRole('button', { name: 'Logout' }).click();
   for (const tab of [page, home]) {
@@ -141,4 +145,22 @@ test('an unknown session-like URL uses the normal error navigation', async ({
   await page.setViewportSize({ width: 960, height: 844 });
   await expect(page.locator('.navbar-desktop')).toBeVisible();
   await expect(page.locator('.bottom-nav')).toBeHidden();
+});
+
+test('Home lesson rows and activity fit at 200% text on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  for (const [scenario, selector] of [
+    ['New learner / empty history', '.lesson-preview li'],
+    ['Returning learner / populated history', '.ledger-period']
+  ] as const) {
+    await resetToHome(page, scenario);
+    await page.goto('/de');
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    const items = page.locator(selector);
+    await expect(items.first()).toBeVisible();
+    for (const item of await items.all()) {
+      const box = (await item.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+    }
+  }
 });

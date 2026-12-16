@@ -72,6 +72,8 @@ npx --no-install @sveltejs/mcp svelte-autofixer ./src/lib/components/learning/Au
 
 The autofixer reports issues and suggestions without editing source. Review both lists and rerun after fixes; exit code 0 alone does not mean the analysis is clean. The installed CLI fetches official documentation from `svelte.dev` at startup, so it still requires network access. This manual review runs separately from `npm run verify`.
 
+The footer, Settings and What’s New use the release in [VERSION](../VERSION). The isolated Docker build uses the frontend package version. When bumping the release, run `npm version --no-git-tag-version "$(cat ../VERSION)"` from `frontend/` to keep both in sync. The checkout build checks that they match.
+
 [Dockerfile](Dockerfile) runs verification before building. To build and serve the image:
 
 ```sh

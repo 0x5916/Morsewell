@@ -44,7 +44,7 @@ test('bottom destinations keep their full localized labels and clear the page at
     }
     const bar = await tabs.boundingBox();
     const clearance = await page
-      .locator('#main-content')
+      .locator('.footer-inner')
       .evaluate((main) => parseFloat(getComputedStyle(main).paddingBottom));
     expect(clearance).toBeGreaterThanOrEqual(bar!.height);
     await links.nth(2).click();
@@ -86,17 +86,17 @@ const internalRoutes = [
 ];
 for (const theme of ['light', 'dark'] as const)
   for (const width of [320, 375, 390, 768, 1280, 1440]) {
-    test(`${width}px ${theme} internal navigation and footer variants`, async ({ page }) => {
+    test(`${width}px ${theme} internal navigation and shared footer`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
       for (const path of internalRoutes) {
         await page.goto(`/en${path}`, { waitUntil: 'networkidle' });
         await expect(page.locator('.navbar-mobile')).toHaveCount(0);
-        await expect(page.locator('.site-footer--full')).toHaveCount(0);
-        const footer = page.locator('.site-footer--minimal');
+        const footer = page.getByRole('contentinfo');
+        await expect(footer).toBeVisible();
+        await expect(footer.getByRole('link', { name: 'GitHub' })).toBeVisible();
         if (width < 960) {
           await expect(page.locator('.navbar')).toBeHidden();
-          await expect(footer).toBeHidden();
           const bottom = page.locator('.bottom-nav');
           await expect(bottom).toBeVisible();
           await expect(bottom.getByRole('link')).toHaveText([
@@ -108,26 +108,12 @@ for (const theme of ['light', 'dark'] as const)
           await page.evaluate(() =>
             window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
           );
-          // Routes can end with an unmounted/hidden dialog shell. Measure rendered content.
-          const contentBottom = await page.locator('main').evaluate((main) =>
-            Math.max(
-              ...Array.from(main.querySelectorAll('*'))
-                .filter((element) =>
-                  element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-                )
-                .map((element) => element.getBoundingClientRect())
-                .filter((rect) => rect.width > 0 && rect.height > 0)
-                .map((rect) => rect.bottom)
-            )
-          );
+          const choices = await footer.getByRole('group', { name: 'Language' }).boundingBox();
           const bar = await bottom.boundingBox();
-          expect(contentBottom, `${path} content clears bottom bar`).toBeLessThanOrEqual(
-            bar!.y + 1
-          );
+          expect(choices!.y + choices!.height, path).toBeLessThanOrEqual(bar!.y + 1);
         } else {
           await expect(page.locator('.navbar-brand')).toBeVisible();
           await expect(footer).toBeVisible();
-          await expect(footer.getByRole('link')).toHaveText(['About', 'GitHub']);
           await expect(footer).not.toContainText('Learn Morse code the smart way');
           await expect(page.locator('.bottom-nav')).toBeHidden();
           if (path === '/login') {
@@ -149,7 +135,7 @@ test('localized Home routes update the shell during client navigation', async ({
     await page.goto(`/${locale}`, { waitUntil: 'networkidle' });
     await expect(page.locator('.navbar-mobile button')).toBeVisible();
     await expect(page.locator('.bottom-nav')).toBeHidden();
-    const footer = page.locator('.site-footer--full');
+    const footer = page.getByRole('contentinfo');
     for (const path of [
       '/morse/learn',
       '/morse/practice',
@@ -164,7 +150,7 @@ test('localized Home routes update the shell during client navigation', async ({
     await footer.locator(`a[href="/${locale}/morse/practice"]`).click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/morse/practice$`));
     await expect(page.locator('.navbar-mobile')).toHaveCount(0);
-    await expect(page.locator('.site-footer--full')).toHaveCount(0);
+    await expect(footer).toBeVisible();
     const home = page.locator(`.bottom-nav a[href="/${locale}"]`);
     await expect(home).toBeVisible();
     await home.click();
@@ -174,7 +160,7 @@ test('localized Home routes update the shell during client navigation', async ({
   }
   await page.goto('/', { waitUntil: 'networkidle' });
   await expect(page.locator('.navbar-mobile button')).toBeVisible();
-  await expect(page.locator('.site-footer--full')).toBeVisible();
+  await expect(page.getByRole('contentinfo')).toBeVisible();
 });
 
 test('internal More navigation still reaches Learn, Forum and account settings', async ({

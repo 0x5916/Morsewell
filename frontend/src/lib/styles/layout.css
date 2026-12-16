@@ -33,19 +33,6 @@
   margin-right: auto;
 }
 
-/* The root route can also render the dashboard, including for returning guests. */
-.page-content--home:not(:has(.welcome)) + .site-footer--full {
-  display: none;
-}
-
-/* Only the landing view reserves the first viewport before its footer. */
-@media screen {
-  .page-content--home:has(.welcome) {
-    flex: 1 0 auto;
-    min-height: calc(100dvh - var(--navbar-min-height));
-  }
-}
-
 /* Vertical rhythm for a page's own children. Width-free on purpose: pair it
    with whichever width fits the content (`.page-narrow` or the default
    container) instead of taking the rhythm as a side effect of the width. */
@@ -356,13 +343,10 @@
     display: flex;
   }
 
-  /* Internal views start below the device inset and scroll clear of the tabs. */
+  /* Internal views start below the device inset and the footer clears the tabs. */
   .page-content {
     padding-top: calc(env(safe-area-inset-top) + var(--page-top-phone));
-    padding-bottom: max(
-      calc(env(safe-area-inset-bottom) + var(--bottom-nav-clearance)),
-      calc(var(--bottom-nav-height, 0px) + var(--space-2))
-    );
+    padding-bottom: var(--space-6);
   }
 
   /* Hide the bar while the soft keyboard or the training keyboard tray is open */
@@ -600,10 +584,6 @@ html[data-home-hint='history'] .page-content:has(.welcome) {
   min-height: 0;
   flex: 1 1 0;
 }
-html[data-auth-hint='present'] .page-content--home:has(.welcome) + .site-footer--full,
-html[data-home-hint='history'] .page-content--home:has(.welcome) + .site-footer--full {
-  display: none;
-}
 @media (width < 960px) {
   html[data-auth-hint='present'] .page-wrapper:has(> .page-content--home .welcome) > .navbar,
   html[data-home-hint='history'] .page-wrapper:has(> .page-content--home .welcome) > .navbar {
@@ -616,10 +596,7 @@ html[data-home-hint='history'] .page-content--home:has(.welcome) + .site-footer-
   html[data-auth-hint='present'] .page-content:has(.welcome),
   html[data-home-hint='history'] .page-content:has(.welcome) {
     padding-top: calc(env(safe-area-inset-top) + var(--page-top-phone));
-    padding-bottom: max(
-      calc(env(safe-area-inset-bottom) + var(--bottom-nav-clearance)),
-      calc(var(--bottom-nav-height, 0px) + var(--space-2))
-    );
+    padding-bottom: var(--space-6);
   }
 }
 

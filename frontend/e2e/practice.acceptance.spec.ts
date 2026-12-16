@@ -91,7 +91,10 @@ test('persists, resumes, and discards a practice checkpoint', async ({ page }) =
   await page.getByRole('button', { name: 'Continue saved passage' }).click();
   await expect(page.getByRole('textbox', { name: 'Your copy' })).toHaveValue('KM');
 
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
   await page.getByRole('button', { name: 'Discard and leave' }).click();
   await expect(page).toHaveURL(/\/en\/morse\/progress$/);
@@ -161,7 +164,10 @@ test('saving on the way to another page stays in Practice until the latest draft
     };
   });
   await answer.fill('KMMK');
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   const dialog = page.getByRole('alertdialog');
   const save = dialog.getByRole('button', { name: 'Save and continue' });
   await save.click();
@@ -208,7 +214,10 @@ test('a stale card cannot resurrect a checkpoint discarded in another tab', asyn
 
   await page.getByRole('button', { name: 'Continue saved passage' }).click();
   await expect(page.getByRole('textbox', { name: 'Your copy' })).toHaveValue('KM');
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await page.getByRole('button', { name: 'Discard and leave' }).click();
   await expect(page.getByRole('heading', { name: 'Progress', level: 1 })).toBeVisible();
   await expect.poll(async () => readCopyCheckpoint(page)).toBeNull();
@@ -650,7 +659,10 @@ test('context choices preserve the groups lesson and checked playback stays list
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByText('Scored passage replay paused')).toBeVisible();
   await expect.poll(() => readCopyCheckpoint(page)).toBeNull();
-  await page.getByRole('link', { name: 'Progress', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress', exact: true })
+    .click();
   await page.goto('/en/morse/progress?view=history');
   await expect(page.getByText('Words', { exact: true })).toBeVisible();
 });
@@ -678,9 +690,15 @@ test('browser Back keeps the draft or saves it and follows the original destinat
   await resetToHome(page);
   await page.goto('/morse/practice', { waitUntil: 'networkidle' });
   await waitForClientRouting(page);
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await page.waitForURL(/\/en\/morse\/progress$/);
-  await page.getByRole('link', { name: 'Practice', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Practice', exact: true })
+    .click();
   await page.waitForURL(/\/en\/morse\/practice$/);
   await startAndType(page);
   await expect.poll(async () => (await readCopyCheckpoint(page)) !== null).toBe(true);
@@ -723,10 +741,16 @@ test('volume preserves playback and the draft; saved passages can be kept or exp
         settings: { volume: 0.05 }
       }
     });
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page).toHaveURL(/\/en\/morse\/progress$/);
-  await page.getByRole('link', { name: 'Practice', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Practice', exact: true })
+    .click();
   const discard = page.getByRole('button', { name: 'Discard saved session', exact: true });
   await discard.click();
   const dialog = page.getByRole('alertdialog');

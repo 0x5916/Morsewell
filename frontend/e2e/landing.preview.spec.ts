@@ -26,14 +26,14 @@ for (const theme of ['light', 'dark'] as const)
       const rows = preview.getByRole('list').getByRole('listitem');
       await expect(rows.locator('strong')).toHaveText(['Lesson 1', 'Lesson 2', 'Lesson 3']);
       await expect(rows.locator('span')).toHaveText(['Start with K and M.', 'Add R.', 'Add S.']);
-      const footer = page.locator('.site-footer--full');
+      const footer = page.getByRole('contentinfo');
       await expect(footer).toBeVisible();
       await expect(
         footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
       ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
       await expect(
         footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
-      ).toHaveText(['About', 'Resources & settings', 'Privacy policy']);
+      ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
       await expect(page.locator('.welcome').getByRole('link', { name: 'Sign in' })).toHaveCount(0);
       const languages = footer.getByRole('group', { name: 'Language' });
       await expect(languages.getByRole('button')).toHaveText([
@@ -110,7 +110,7 @@ for (const theme of ['light', 'dark'] as const)
         await page.goto('/en');
         if (signedIn) {
           await expect(page.locator('.home-dashboard')).toBeVisible();
-          await expect(page.getByRole('contentinfo')).toHaveCount(0);
+          await expect(page.getByRole('contentinfo')).toBeVisible();
           await expect(page.locator('.navbar')).toBeHidden();
           const tabs = page.locator('.bottom-nav');
           await expect(tabs.getByRole('link', { name: 'Home' })).toHaveAttribute(
@@ -229,7 +229,7 @@ test('footer controls share rows when translated links wrap', async ({ page }) =
   const project = columns.last();
   const rowItems = await project.getByRole('link').all();
   await expect(explore).toHaveCount(4);
-  expect(rowItems).toHaveLength(3);
+  expect(rowItems).toHaveLength(4);
   for (const [row, item] of rowItems.entries()) {
     const left = await explore.nth(row).boundingBox();
     const right = await item.boundingBox();
@@ -242,7 +242,10 @@ test('Home footer is reachable after the lesson preview', async ({ page }) => {
   await page.goto('/en');
   await expect(page.locator('.migration-banner')).toBeVisible();
   const footer = page.getByRole('contentinfo');
-  await expect(footer).not.toBeInViewport();
+  const preview = page.locator('.lesson-preview');
+  expect((await footer.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await preview.boundingBox())!.y + (await preview.boundingBox())!.height
+  );
   await page.keyboard.press('End');
   // At the document end, scroll offsets round to a pixel while the footer can end on a fraction.
   await expect(footer).toBeInViewport({ ratio: 0.99 });
@@ -254,7 +257,7 @@ test('Home footer is reachable after the lesson preview', async ({ page }) => {
     expect((await choices.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
   }
   await page.keyboard.press('Home');
-  await expect(footer).not.toBeInViewport();
+  await expect(page.locator('.welcome-hero')).toBeInViewport();
 });
 
 test('footer language choices persist and the lesson button fits in every locale', async ({
