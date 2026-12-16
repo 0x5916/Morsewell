@@ -36,6 +36,9 @@
   // marketing landing; guests keep the landing until local activity proves a
   // dashboard is the right shell. Internal navigation reuses the shared
   // projection, so a known learner never repaints the landing.
+  // Reference playback counts as heard. Keep the demo mounted through its own
+  // evidence refresh, then use the usual dashboard rules on the next visit.
+  let previewing = $state(false);
   let dashboardChosen = $state(false);
   let loading = $state(true);
   let loadError = $state(false);
@@ -46,7 +49,7 @@
       dashboardChosen,
       dashboardLoaded: dashboard !== null,
       hasLearningEvidence: Boolean(
-        snapshot?.hasProspectiveEvidence || snapshot?.knownCharacters.length
+        snapshot?.hasProspectiveEvidence || (!previewing && snapshot?.knownCharacters.length)
       )
     })
   );
@@ -283,7 +286,7 @@
     </section>
   </div>
 {:else if homeView === 'landing'}
-  <HomeLanding />
+  <HomeLanding onListen={() => (previewing = true)} />
 {/if}
 
 <style>

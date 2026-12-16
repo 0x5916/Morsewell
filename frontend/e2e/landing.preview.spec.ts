@@ -21,11 +21,21 @@ for (const theme of ['light', 'dark'] as const)
       await expect(
         page.getByRole('link', { name: 'Already know Morse? Practice' })
       ).toHaveAttribute('href', '/en/morse/practice');
-      await expect(page.locator('.welcome-demo')).toHaveCount(0);
       const preview = page.getByRole('region', { name: 'How the lessons build' });
       const rows = preview.getByRole('list').getByRole('listitem');
       await expect(rows.locator('strong')).toHaveText(['Lesson 1', 'Lesson 2', 'Lesson 3']);
       await expect(rows.locator('span')).toHaveText(['Start with K and M.', 'Add R.', 'Add S.']);
+      await expect(rows.getByRole('button')).toHaveText([
+        'K',
+        'M',
+        'K',
+        'M',
+        'R',
+        'K',
+        'M',
+        'R',
+        'S'
+      ]);
       const footer = page.getByRole('contentinfo');
       await expect(page.locator('.welcome').getByRole('link', { name: 'Sign in' })).toHaveCount(0);
       if (width < 960) await expect(footer).toBeHidden();
@@ -293,4 +303,33 @@ test('footer language choices persist and the lesson button fits in every locale
       false
     );
   }
+});
+
+test('guest can sample a lesson and try unscored recognition before entering lesson one', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/en', { waitUntil: 'networkidle' });
+  const sample = page.getByRole('button', { name: 'Hear R' }).first();
+  await sample.tap();
+  await expect(sample).toHaveClass(/playing/);
+  await expect(sample).not.toHaveClass(/playing/);
+  const warmup = page.getByRole('region', { name: 'What did you hear?' });
+  const k = warmup.getByRole('button', { name: 'K', exact: true });
+  await expect(k).toBeDisabled();
+  await warmup.getByRole('button', { name: 'Play sound' }).tap();
+  await expect(k).toBeEnabled();
+  await page.keyboard.press('Space');
+  await expect(k).toBeDisabled();
+  await expect(k).toBeEnabled();
+  await page.keyboard.press('k');
+  await expect(warmup.getByRole('status')).toHaveText(/^(Correct · K|That was M\.)$/);
+  const next = warmup.getByRole('button', { name: 'Play next sound' });
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(k).toBeEnabled();
+  await k.tap();
+  await expect(next).toBeFocused();
+  await warmup.getByRole('link', { name: 'Start lesson 1' }).tap();
+  await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
 });
