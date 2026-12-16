@@ -25,6 +25,14 @@ export default defineConfig({
   expect: { timeout: process.env.CI ? 15_000 : 7_000 },
   reporter: 'list',
   use: {
+    // Most flows start after the release tour. Its own suite uses fresh storage.
+    storageState: {
+      cookies: [],
+      origins: [acceptance.url, preview.url].map((url) => ({
+        origin: new URL(url).origin,
+        localStorage: [{ name: 'morsewell.whats-new', value: 'v0.1.0' }]
+      }))
+    },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },

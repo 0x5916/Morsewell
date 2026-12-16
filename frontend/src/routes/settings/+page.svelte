@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WhatsNew from '#lib/components/WhatsNew.svelte';
   import TemperatureSlider from '#lib/components/settings/TemperatureSlider.svelte';
   import {
     learningSyncState,
@@ -728,6 +729,7 @@
           {/each}
         </select>
       </label>
+      <WhatsNew />
     </div>
   </section>
 {/snippet}

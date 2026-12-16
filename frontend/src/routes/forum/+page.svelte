@@ -22,6 +22,7 @@
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
   import LoadingSpinner from '#lib/components/LoadingSpinner.svelte';
+  import DiscordInvite from '#lib/components/DiscordInvite.svelte';
   import { Plus } from '@lucide/svelte';
   import { SITE_NAME } from '#lib/seo.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -232,6 +233,7 @@
     <div class="masthead-row">
       <div class="masthead-text">
         <h1 class="page-title">{m.forum_title()}</h1>
+        <DiscordInvite />
       </div>
       {#if !composerOpen}
         <button

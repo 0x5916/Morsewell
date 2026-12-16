@@ -112,6 +112,7 @@ if [[ ${MORSEWELL_EXPECT_ENV:-} == production ]]; then
 fi
 # Run exactly the container's allowlist, without writing any runtime files.
 if ! public_errors=$(PUBLIC_API_BASE="$api_base" \
+    PUBLIC_DISCORD_INVITE_URL="$(value_of PUBLIC_DISCORD_INVITE_URL)" \
     PUBLIC_GOOGLE_CLIENT_ID="$(value_of PUBLIC_GOOGLE_CLIENT_ID)" \
     PUBLIC_TEST_ENVIRONMENT="$(value_of PUBLIC_TEST_ENVIRONMENT)" \
     PUBLIC_OFFICIAL_URL="$(value_of PUBLIC_OFFICIAL_URL)" \

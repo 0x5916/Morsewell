@@ -13,6 +13,7 @@ export const CW_STORAGE_KEYS = {
 } as const;
 
 export const UI_STORAGE_KEYS = {
+  whatsNew: 'morsewell.whats-new',
   theme: 'theme',
   palette: 'palette',
   trainingKeyboard: 'training.keyboard'

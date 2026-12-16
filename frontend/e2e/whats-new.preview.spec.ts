@@ -1,0 +1,85 @@
+import { expect, test, type Page } from '@playwright/test';
+
+test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
+
+async function configureInvite(page: Page, invite: string) {
+  await page.route('**/runtime-config.js', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `globalThis.__morsewell = ${JSON.stringify({ PUBLIC_API_BASE: '/v1', PUBLIC_DISCORD_INVITE_URL: invite })}`
+    })
+  );
+}
+
+for (const invite of ['', 'https://discord.gg/fixture']) {
+  test(`release tour and forum share the ${invite ? 'configured' : 'empty'} invite`, async ({
+    page
+  }) => {
+    await configureInvite(page, invite);
+    await page.goto('/en');
+    const modal = page.getByRole('dialog', { name: 'What’s new' });
+    await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
+    await page.keyboard.press('ArrowRight');
+    await expect(modal.getByRole('heading')).toHaveText(/keyboard/);
+    await modal.getByRole('button', { name: 'Previous' }).click();
+    await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
+    const link = page.getByRole('link', { name: 'Join us on Discord' });
+    for (let i = 1; i < (invite ? 6 : 5); i++)
+      await modal.getByRole('button', { name: 'Next' }).click();
+    if (invite) await expect(link).toHaveAttribute('href', invite);
+    else await expect(modal.getByRole('heading')).toHaveText('Forgot your password?');
+    await modal.getByRole('button', { name: 'Done' }).click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(modal).toHaveCount(0);
+    await page.goto('/en/settings');
+    const open = page.getByRole('button', { name: /What’s new/ });
+    await open.click();
+    await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
+    await page.keyboard.press('Escape');
+    await expect(open).toBeFocused();
+    await page.goto('/en/forum', { waitUntil: 'networkidle' });
+    if (invite) await expect(link).toHaveAttribute('href', invite);
+    else await expect(link).toHaveCount(0);
+  });
+}
+
+test('a new release opens at phone width with reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+  await page.addInitScript(() => localStorage.setItem('morsewell.whats-new', 'v0.0.9'));
+  await page.goto('/de');
+  const modal = page.getByRole('dialog', { name: 'Was ist neu?' });
+  await modal.getByRole('button', { name: 'Deep Jade' }).click();
+  await expect(modal.getByRole('heading')).toHaveText('Deep Jade');
+  expect(
+    await modal.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth &&
+        !el.querySelector('svg.stage')?.getAnimations({ subtree: true }).length
+    )
+  ).toBe(true);
+  await modal.getByRole('button', { name: 'Schließen' }).click();
+  await expect(modal).toHaveCount(0);
+});
+
+for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
+  test(`all tour pages fit a narrow screen in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await configureInvite(page, 'https://discord.gg/fixture');
+    await page.goto('/' + locale);
+    const modal = page.getByRole('dialog');
+    await expect(modal).toBeVisible();
+    for (let i = 0; i < 6; i++) {
+      await expect(modal.getByRole('heading')).not.toHaveText('');
+      expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await modal.locator('footer .btn-primary').click();
+    }
+    await expect(modal).toHaveCount(0);
+  });
+}
+
+test('the bare home redirect leaves the tour for the localized document', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForURL('**/en');
+  await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+});
