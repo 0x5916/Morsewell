@@ -22,6 +22,7 @@
   ] as const;
   const count = PUBLIC_DISCORD_INVITE_URL ? pages.length : pages.length - 1;
   let dialog: HTMLDialogElement;
+  let opener: HTMLElement | null = null;
   let index = $state(0);
   let visible = $state(false);
   const last = $derived(index === count - 1);
@@ -62,7 +63,10 @@
     type="button"
     class={compact ? 'release' : 'btn-ghost'}
     title={m.news_title()}
-    onclick={() => (visible = true)}
+    onclick={(event) => {
+      opener = event.currentTarget;
+      visible = true;
+    }}
     aria-haspopup="dialog"
     >{#if compact}<span class="sr-only">{SITE_NAME} </span>{release}{:else}{SITE_NAME}
       {release} · {m.news_title()}{/if}</button
@@ -76,8 +80,11 @@
     aria-label={m.news_title()}
     onkeydown={navigate}
     onclose={() => {
+      const target = opener;
+      opener = null;
       visible = false;
       index = 0;
+      if (target?.isConnected) target.focus({ preventScroll: true });
     }}
   >
     <header>

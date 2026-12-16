@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('public privacy policy', () => {
-  test.use({ javaScriptEnabled: false });
+  // Playwright Firefox cannot seed the shared tour storage in a context with
+  // JavaScript disabled; these no-script checks do not need the tour state.
+  test.use({ javaScriptEnabled: false, storageState: { cookies: [], origins: [] } });
 
   for (const [locale, title] of Object.entries({
     en: 'Privacy policy',
