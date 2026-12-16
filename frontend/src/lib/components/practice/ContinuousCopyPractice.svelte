@@ -3,7 +3,7 @@
   import { browser } from '$app/env';
   import { onDestroy, tick, untrack } from 'svelte';
   import type { PracticeContext } from '../../training/contextual-practice';
-  import { getLessonChars, LESSONS } from '../../training/sequence';
+  import { getLessonCharacterSet, LESSONS } from '../../training/sequence';
   import { canCheck } from '../../training/session';
   import {
     createCopyAttempt,
@@ -112,7 +112,7 @@
     untrack(() => onCheckpoint?.(current, draft));
   });
 
-  let currentLessonChars = $derived(getLessonChars(activeLesson).split(''));
+  let currentLessonChars = $derived(getLessonCharacterSet(activeLesson));
 
   /** Keep the learner's copy field above the pinned keyboard tray. */
   function keepCopyAboveDock() {
@@ -479,7 +479,6 @@
           lessonCharacters={context === 'groups' ? currentLessonChars : undefined}
           multiline
           controls
-          lessonFilter
           actions={answerActions}
         />
       {/if}

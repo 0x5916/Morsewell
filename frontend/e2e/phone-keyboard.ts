@@ -28,11 +28,6 @@ export function answerBoxAppearance(field: Locator) {
   });
 }
 
-/**
- * A phone keyboard is one layer: a digit strip, the three QWERTY letter rows and
- * one utility row holding the supported punctuation, Space and Backspace. Keys
- * keep a fixed slot and size so nothing moves between exercises or input modes.
- */
 export async function expectPhoneQwerty(page: Page) {
   const keyboard = page.locator('.training-keyboard');
   await expect(keyboard.locator('.key-row')).toHaveCount(5);
@@ -44,13 +39,13 @@ export async function expectPhoneQwerty(page: Page) {
       })
     )
   );
-  expect(rows.slice(0, 4).map((row) => row.map((key) => key.label).join(''))).toEqual([
+  expect(rows.map((row) => row.map((key) => key.label).join(''))).toEqual([
     '1234567890',
     'QWERTYUIOP',
     'ASDFGHJKL',
-    'ZXCVBNM'
+    'ZXCVBNM,./',
+    '?'
   ]);
-  expect(rows[4].map((key) => key.label).join('')).toBe('.,/?');
 
   const first = rows[0][0];
   const viewport = page.viewportSize()!;
@@ -59,11 +54,12 @@ export async function expectPhoneQwerty(page: Page) {
   expect(rows[0][9].x + rows[0][9].width).toBeLessThanOrEqual(viewport.width + 0.5);
 
   // Fixed slots: equal key widths, shared row tops, QWERTY stagger and 44px targets.
-  for (const [index, row] of rows.slice(0, 4).entries()) {
-    const stagger = [0, 0, 0.5, 1.5][index];
+  for (const [index, row] of rows.entries()) {
+    const stagger = [0, 0, 0.5, 0, 0][index];
     for (const [column, key] of row.entries()) {
       expect(Math.abs(key.x - first.x - (column + stagger) * first.width)).toBeLessThan(1);
       expect(Math.abs(key.width - first.width)).toBeLessThan(1);
+      expect(key.height).toBe(first.height);
       expect(key.y).toBe(row[0].y);
       expect(key.height).toBeGreaterThanOrEqual(44);
     }
@@ -76,6 +72,8 @@ export async function expectPhoneQwerty(page: Page) {
   const space = keyboard.locator('.space');
   const backspace = keyboard.locator('.backspace');
   await expect(space).toBeVisible();
+  expect((await space.boundingBox())!.width).toBeGreaterThanOrEqual(7 * first.width);
+  expect((await backspace.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   await expect(backspace).toBeVisible();
   expect((await space.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect((await backspace.boundingBox())!.height).toBeGreaterThanOrEqual(44);

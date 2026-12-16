@@ -16,7 +16,6 @@
     multiline = false,
     disabled = false,
     controls = false,
-    lessonFilter = false,
     docked = true,
     actions
   }: {
@@ -26,9 +25,6 @@
     lessonCharacters?: readonly string[];
     multiline?: boolean;
     disabled?: boolean;
-    /** Offer the stored "Lesson keys only" preference as a visible filter. */
-    lessonFilter?: boolean;
-    /** Show the keyboard-switch row and the on-screen deck. */
     controls?: boolean;
     /** Pin the tray above the keyboard; false keeps the actions in normal flow. */
     docked?: boolean;
@@ -89,12 +85,6 @@
     {/if}
     {#if controls}
       <div class="dock-bar" class:reserved={disabled}>
-        {#if lessonCharacters && lessonFilter && mode.active}
-          <label class="lesson-filter" inert={disabled}>
-            <input type="checkbox" bind:checked={mode.lessonKeysOnly} {disabled} />
-            {m.training_lesson_keys_only()}
-          </label>
-        {/if}
         <button type="button" class="dock-switch" {disabled} onclick={switchMode}>
           <Keyboard size={16} aria-hidden="true" />
           <span class="switch-label">
@@ -109,7 +99,6 @@
           {field}
           onEdit={onEdit ?? (() => {})}
           {lessonCharacters}
-          restrictToLesson={lessonCharacters ? (lessonFilter ? mode.lessonKeysOnly : true) : false}
           {multiline}
           {disabled}
         />
@@ -195,18 +184,6 @@
   .dock-bar .dock-switch {
     margin-inline-start: auto;
   }
-  .lesson-filter {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 44px;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-  .lesson-filter input {
-    accent-color: var(--accent);
-  }
   .dock-switch {
     display: inline-flex;
     align-items: center;
@@ -233,13 +210,11 @@
   .reserved {
     visibility: hidden;
   }
-  .dock-switch:focus-visible,
-  .lesson-filter input:focus-visible {
+  .dock-switch:focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
   }
-  .dock-switch:disabled,
-  .lesson-filter[inert] {
+  .dock-switch:disabled {
     cursor: default;
     color: var(--text-muted);
   }

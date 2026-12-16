@@ -13,6 +13,7 @@
 
   interface Props {
     phase: GuidedSessionPhase;
+    lessonCharacters?: readonly string[];
     typed?: boolean;
     onSkip?: () => void;
     scored: boolean;
@@ -41,6 +42,7 @@
 
   let {
     phase,
+    lessonCharacters,
     typed = false,
     onSkip,
     scored,
@@ -122,6 +124,7 @@
 
 {#snippet answerField(withMeta: boolean)}
   <AnswerInput
+    {lessonCharacters}
     {keyboard}
     bind:value={draft}
     expectedLength={expected.length}

@@ -8,6 +8,7 @@
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
+    lessonCharacters?: readonly string[];
     keyboard: ReturnType<typeof phoneKeyboard>;
     listening: boolean;
     onNativeFocusChange: (focused: boolean) => void;
@@ -23,6 +24,7 @@
   }
 
   let {
+    lessonCharacters,
     keyboard,
     listening,
     onNativeFocusChange,
@@ -227,7 +229,7 @@
 
 {#if meta}{@render meta()}{/if}
 
-<TrainingDock mode={keyboard} {field} onEdit={edit} controls {disabled} />
+<TrainingDock mode={keyboard} {lessonCharacters} {field} onEdit={edit} controls {disabled} />
 
 <style>
   .answer-response {

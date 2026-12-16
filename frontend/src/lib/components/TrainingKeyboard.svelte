@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Delete } from '@lucide/svelte';
   import type { phoneKeyboard } from './phone-keyboard.svelte';
-  import { availableCharacters, KEY_ROWS, UTILITY_KEYS } from './keyboard-layout';
+  import { availableCharacters, KEY_ROWS } from './keyboard-layout';
   import * as m from '#lib/paraglide/messages.js';
 
   type KeySource = 'keyboard' | 'full-alphabet' | 'touch';
@@ -11,7 +11,6 @@
     field,
     onEdit,
     lessonCharacters,
-    restrictToLesson = false,
     multiline = false,
     disabled = false
   }: {
@@ -19,13 +18,11 @@
     field: HTMLInputElement | HTMLTextAreaElement | null;
     onEdit: (value: string, source: KeySource) => void;
     lessonCharacters?: readonly string[];
-    /** Disable characters the current curriculum has not taught yet. */
-    restrictToLesson?: boolean;
     multiline?: boolean;
     disabled?: boolean;
   } = $props();
 
-  const available = $derived(availableCharacters(restrictToLesson ? lessonCharacters : undefined));
+  const available = $derived(availableCharacters(lessonCharacters));
   const symbolNames: Record<string, () => string> = {
     '.': m.training_key_period,
     ',': m.training_key_comma,
@@ -109,36 +106,27 @@
               onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
             >
           {/each}
+          {#if row.id === 'utility'}
+            <button
+              type="button"
+              class="key space"
+              disabled={!multiline}
+              aria-label={m.lesson_key_space()}
+              onclick={(event) => press(event, ' ')}
+            >
+              <span class="cap">{m.lesson_key_space()}</span>
+            </button>
+            <button
+              type="button"
+              class="key backspace"
+              aria-label={m.training_key_backspace()}
+              onclick={(event) => press(event, 'Backspace')}
+            >
+              <span class="cap"><Delete size={20} aria-hidden="true" /></span>
+            </button>
+          {/if}
         </div>
       {/each}
-      <div class="key-row" data-row="utility">
-        {#each UTILITY_KEYS as key (key)}
-          <button
-            type="button"
-            class="key character punctuation"
-            disabled={!available.has(key)}
-            aria-label={symbolNames[key]?.()}
-            onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
-          >
-        {/each}
-        <button
-          type="button"
-          class="key space"
-          disabled={!multiline}
-          aria-label={m.lesson_key_space()}
-          onclick={(event) => press(event, ' ')}
-        >
-          <span class="cap">{m.lesson_key_space()}</span>
-        </button>
-        <button
-          type="button"
-          class="key backspace"
-          aria-label={m.training_key_backspace()}
-          onclick={(event) => press(event, 'Backspace')}
-        >
-          <span class="cap"><Delete size={20} aria-hidden="true" /></span>
-        </button>
-      </div>
     </div>
   </div>
 {/if}
@@ -158,17 +146,11 @@
   }
   .key-row {
     display: flex;
-  }
-  /* Stagger the short letter rows at the same key width as the full rows. */
-  .key-row[data-row='home'] {
-    margin-inline: 5%;
-  }
-  .key-row[data-row='bottom'] {
-    margin-inline: 15%;
+    justify-content: center;
   }
   .key {
     display: grid;
-    flex: 1 1 0;
+    flex: 0 0 10%;
     min-width: 0;
     /* The visual gutter belongs to the button, so taps between caps still register. */
     padding: var(--key-gap);
@@ -189,17 +171,11 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
   }
-  .key-row[data-row='utility'] {
-    gap: var(--key-gap);
+  .space {
+    flex: 1;
   }
-  .key-row[data-row='utility'] .punctuation {
-    flex: 0 0 9%;
-  }
-  .key-row[data-row='utility'] .space {
-    flex: 1 1 auto;
-  }
-  .key-row[data-row='utility'] .backspace {
-    flex: 0 0 14%;
+  .backspace {
+    flex-basis: 15%;
   }
   .space,
   .backspace {
@@ -223,6 +199,7 @@
     cursor: default;
   }
   .key:disabled .cap {
+    opacity: 0.6;
     background: var(--control-disabled-bg);
     color: var(--control-disabled-fg);
     border-color: var(--border);

@@ -431,21 +431,19 @@ test.describe('passage setup on a phone', () => {
     await resetToHome(page);
     await page.goto('/en/morse/practice');
     const button = (name: string) => page.getByRole('button', { name, exact: true });
-    const filter = page.getByRole('checkbox', { name: 'Lesson keys only' });
     const characters = page.locator('.keys .character');
     const enabled = page.locator('.keys .character:enabled');
     const setup = page.locator('.setup-details > summary');
     const play = button('Play passage');
     const replace = button('Discard and start new passage');
     await play.tap();
-    await expect(filter).toBeChecked();
     await expectPhoneQwerty(page);
     await expect(characters).toHaveCount(40);
     await expect(enabled).toHaveText(['K', 'M']);
     await expect(button('Space')).toBeEnabled();
     await expect(button('Backspace')).toBeEnabled();
 
-    // Toggling availability never moves a key: the deck is one fixed layer.
+    // Changing lessons never moves a key: the deck is one fixed layer.
     const keyPositions = () =>
       page.locator('.training-keyboard .character').evaluateAll((keys) =>
         keys.map((key) => {
@@ -459,16 +457,10 @@ test.describe('passage setup on a phone', () => {
         })
       );
     const letterPositions = await keyPositions();
-    await filter.uncheck();
-    await expect(button('Z')).toBeEnabled();
-    expect(await keyPositions()).toEqual(letterPositions);
-    await filter.check();
-
     await setup.tap();
     await page.getByLabel('Use characters through lesson').selectOption('18');
     await replace.tap();
     await play.tap();
-    await expect(filter).toBeChecked();
     await expectPhoneQwerty(page);
     await expect(button('R')).toBeEnabled();
     await expect(button('Y')).toBeEnabled();
@@ -478,12 +470,14 @@ test.describe('passage setup on a phone', () => {
     await expect(button('Period')).toBeEnabled();
     await expect(button('Comma')).toBeDisabled();
     await expect(enabled).toHaveCount(19);
+    expect(await keyPositions()).toEqual(letterPositions);
     await setup.tap();
     await page.getByLabel('Practice content').selectOption('words');
     await replace.tap();
     await play.tap();
-    await expect(filter).toHaveCount(0);
-    await expect(enabled).toHaveText([...'1234567890', ...'QWERTYUIOPASDFGHJKLZXCVBNM', ...'.,/?']);
+    await expect(enabled).toHaveText([...'1234567890QWERTYUIOPASDFGHJKLZXCVBNM,./?']);
+    for (const name of ['Comma', 'Period', 'Slash', 'Question mark']) await button(name).tap();
+    await expect(page.getByRole('textbox', { name: 'Your copy' })).toHaveValue(',./?');
   });
 
   test('the app keyboard preserves physical word deletion and undo in a passage', async ({
@@ -511,7 +505,6 @@ test.describe('passage setup on a phone', () => {
     await page.goto('/en/morse/practice');
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     await button('Play passage').tap();
-    const filter = page.getByRole('checkbox', { name: 'Lesson keys only' });
     const copy = page.getByRole('textbox', { name: 'Your copy' });
     await copy.pressSequentially('KM');
     await page.keyboard.down('M');
@@ -522,30 +515,25 @@ test.describe('passage setup on a phone', () => {
     await page.keyboard.down('Backspace');
     await page.keyboard.up('Backspace');
     await expect(copy).toHaveValue('KM');
-    await filter.uncheck();
-    await expect(copy).toHaveValue('KM');
     await copy.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 1));
-    await button('5').tap();
+    await button('M').tap();
     await expect(copy).toBeFocused();
-    await button('Slash').tap();
-    await expect(copy).toHaveValue('5/M');
+    await button('Space').tap();
+    await expect(copy).toHaveValue('M M');
     await button('Backspace').tap();
-    await expect(copy).toHaveValue('5M');
+    await expect(copy).toHaveValue('MM');
     const appBox = await answerBoxAppearance(copy);
     await button('Use system keyboard').tap();
-    await expect(filter).toHaveCount(0);
     await expect(copy).toBeEditable();
     await expect(copy).toBeFocused();
     expect(await answerBoxAppearance(copy)).toEqual(appBox);
-    await expect(copy).toHaveValue('5M');
+    await expect(copy).toHaveValue('MM');
     await saveAndLeave(page);
     await page.goto('/en/morse/practice?resume=copy');
-    await expect(copy).toHaveValue('5M');
+    await expect(copy).toHaveValue('MM');
     await expect(copy).toBeEditable();
     await button('Use app keyboard').tap();
-    await expect(filter).not.toBeChecked();
-    await expect(button('Z')).toBeEnabled();
-    await filter.check();
+    await expect(button('Z')).toBeDisabled();
     await button('Use system keyboard').tap();
     await saveAndLeave(page);
     await installDeterministicAudioClock(page);
@@ -566,7 +554,6 @@ test.describe('passage setup on a phone', () => {
     expect(appSurface).toEqual(nativeSurface);
     expect(Math.abs(appY - nativeY)).toBeLessThanOrEqual(160);
     await expect(answer).toBeInViewport({ ratio: 1 });
-    await expect(filter).toHaveCount(0);
     // A first-listen check is unrestricted, so the whole supported set is available.
     await expect(page.locator('.keys .character:enabled')).toHaveCount(40);
     await expect(button('Backspace')).toBeVisible();

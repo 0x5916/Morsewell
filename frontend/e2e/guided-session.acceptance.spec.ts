@@ -93,8 +93,8 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     if (touch) {
       await expect(input).toHaveAttribute('inputmode', 'none');
       await expect(prompt.getByRole('checkbox', { name: 'Lesson keys only' })).toHaveCount(0);
-      // Guided recall keeps every supported character available: no answer set is implied.
-      await expect(prompt.locator('.keys .character:enabled')).toHaveCount(40);
+      // Both lesson keys remain enabled across prompts, independent of the answer.
+      await expect(prompt.locator('.keys .character:enabled')).toHaveText(['K', 'M']);
       await expect(prompt.locator('header')).not.toContainText(decoded);
     } else {
       await expect(prompt).not.toContainText(decoded);
@@ -338,6 +338,8 @@ test.describe('guided playback on a phone', () => {
       if (spec.kind === 'recall') {
         const answer = page.getByRole('textbox', { name: 'Type your answer' });
         await expect(answer).toBeEnabled();
+        await expect(button('Comma')).toBeDisabled();
+        await expect(button('N')).toBeEnabled();
         // Punctuation is directly accessible on the single-layer deck.
         await button('Period').tap();
         if (spec.expectedText !== '.') {

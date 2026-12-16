@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getLessonCharacterSet } from '#lib/training/sequence.ts';
   import { armCheckStart, consumeCheckStart } from '#lib/check-start-intent.ts';
   import { mixedGapText } from '#lib/components/learning/recommendation-copy.ts';
   import {
@@ -1157,7 +1158,11 @@
       {#if checkInterrupted}<p class="save-status" role="status">{m.check_practice_only()}</p>{/if}
       <!-- A mixed check keeps one editor between sounds. Completing the check removes it. -->
       {#each controller.currentPrompt ? [controller.currentPrompt] : [] as prompt (mixedPlan?.plan.id ?? prompt.id)}
+        <!-- Reviews and checks require unrestricted recall. Guided keys follow the whole lesson. -->
         <RecognitionPrompt
+          lessonCharacters={reviewPlan || mixedPlan
+            ? undefined
+            : getLessonCharacterSet(controller.state.step)}
           phase={controller.phase}
           typed={['recall', 'short-group'].includes(prompt.spec.kind)}
           onSkip={mixedPlan ? () => handleSubmitAnswer('', 'keyboard') : undefined}

@@ -3,7 +3,6 @@ import { MediaQuery } from 'svelte/reactivity';
 import { UI_STORAGE_KEYS } from '../storageKeys';
 
 let choice = $state<'app' | 'system'>();
-let lessonKeysOnly = $state(true);
 
 function remember(key: string, value: string) {
   try {
@@ -19,7 +18,6 @@ export function phoneKeyboard() {
     try {
       choice =
         localStorage.getItem(UI_STORAGE_KEYS.trainingKeyboard) === 'system' ? 'system' : 'app';
-      lessonKeysOnly = localStorage.getItem(UI_STORAGE_KEYS.lessonKeysOnly) !== 'false';
     } catch {
       choice = 'app';
     }
@@ -30,13 +28,6 @@ export function phoneKeyboard() {
     },
     get active() {
       return this.available && choice === 'app';
-    },
-    get lessonKeysOnly() {
-      return lessonKeysOnly;
-    },
-    set lessonKeysOnly(enabled: boolean) {
-      lessonKeysOnly = enabled;
-      remember(UI_STORAGE_KEYS.lessonKeysOnly, String(enabled));
     },
     switchMode() {
       choice = choice === 'system' ? 'app' : 'system';
