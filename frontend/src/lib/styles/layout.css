@@ -226,6 +226,8 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
 .navbar-tools {
   margin-inline-start: auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;

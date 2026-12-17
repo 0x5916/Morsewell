@@ -134,6 +134,11 @@
 <style>
   .training-keyboard {
     container-type: inline-size;
+    /*
+     * Ten-column QWERTY is wider than 44px per key on phones below 440px.
+     * Keep every key at the full 10% column width (32px at 320px) and a
+     * 48px hit height; PRODUCT.md documents the narrow-screen exception.
+     */
     --key-gap: 2px;
     --key-height: 44px;
     display: grid;
@@ -207,11 +212,6 @@
   @media (prefers-contrast: more) {
     .key:enabled .cap {
       border-color: var(--border-control);
-    }
-  }
-  @media (max-width: 359px) {
-    .training-keyboard {
-      --key-gap: 1px;
     }
   }
 </style>

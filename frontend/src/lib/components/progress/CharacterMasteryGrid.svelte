@@ -51,7 +51,7 @@
         <div class="flex flex-col gap-3">
           <div class="flex items-center gap-2">
             <span class="status-dot dot-{group.status}" aria-hidden="true"></span>
-            <h3 class="m-0 type-sm font-bold text-primary">
+            <h3 class="m-0 type-sm font-semibold text-primary">
               {m.progress_group_count({ status: group.label, count: group.characters.length })}
             </h3>
           </div>

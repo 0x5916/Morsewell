@@ -210,8 +210,8 @@
      font size. */
   --font-ui:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans',
-    sans-serif;
-  --font-home: 'Avenir Next', Avenir, 'Trebuchet MS', var(--font-ui);
+    'Noto Sans CJK JP', 'Noto Sans CJK SC', 'Noto Sans CJK TC', 'Hiragino Sans', 'Hiragino Sans GB',
+    'Yu Gothic UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   /* Morse text, timers, WPM/Hz readouts, lesson numbers, call signs. */
   --font-mono:
     ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'Courier New',
@@ -327,6 +327,27 @@ body {
   transition:
     background-color var(--transition-base),
     color var(--transition-base);
+}
+
+/* Headings share one semibold weight across routes and languages. 700 stays
+   reserved for functional monospace glyphs and answer fields. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 600;
+}
+strong,
+b {
+  font-weight: 600;
+}
+
+/* Negative display tracking belongs to Latin; CJK glyphs keep their natural fit. */
+:is(h1, h2, h3, h4, h5, h6):lang(ja),
+:is(h1, h2, h3, h4, h5, h6):lang(zh) {
+  letter-spacing: normal;
 }
 
 /* One visual primitive, two semantic names:
@@ -564,6 +585,7 @@ body {
   color: var(--text-secondary);
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
 }
 
 /* Long-form reading (about, home prose): the one place body copy steps up to

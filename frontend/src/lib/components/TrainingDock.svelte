@@ -37,9 +37,22 @@
   function trackDock(node: HTMLElement) {
     const root = document.documentElement;
     let frame = 0;
+    const keepFieldClear = () => {
+      const target = field;
+      if (!target || !mode.active || !target.isConnected) return;
+      const overlap = target.getBoundingClientRect().bottom + 12 - node.getBoundingClientRect().top;
+      if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
+    };
     const measure = () => {
       frame = 0;
       root.style.setProperty('--training-dock-height', `${node.getBoundingClientRect().height}px`);
+      // WebKit keeps the old scroll offset when the page gets shorter. Clamp it
+      // first so fixed controls stay hit-testable and the field can be observed.
+      const maxScroll = Math.max(0, root.scrollHeight - window.innerHeight);
+      if (window.scrollY > maxScroll) window.scrollTo({ top: maxScroll, behavior: 'instant' });
+      // The dock owns the bottom edge; after a height change (keyboard switch)
+      // reflow the page and then keep the answer field above it.
+      keepFieldClear();
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -66,8 +79,8 @@
     field?.focus({ preventScroll: true });
     if (start != null && end != null) field?.setSelectionRange(start, end);
     if (event.detail) field?.focus({ preventScroll: true });
-    // A different keyboard changes the dock height; keep the field at the same
-    // place in the visual viewport instead of letting the page scroll clamp move it.
+    // Keep the field's place across the swap when the page can scroll that far.
+    // trackDock corrects any remaining overlap once the new dock height lands.
     if (topBefore !== undefined) {
       requestAnimationFrame(() => {
         if (!field) return;

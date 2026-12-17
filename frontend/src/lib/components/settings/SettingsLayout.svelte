@@ -5,6 +5,7 @@
   import { ArrowLeft, ChevronRight } from '@lucide/svelte';
   import { onMount, type Snippet } from 'svelte';
   import * as m from '#lib/paraglide/messages.js';
+  import WhatsNew from '../WhatsNew.svelte';
 
   type SectionBody = Snippet<[detail: boolean]>;
   let {
@@ -247,6 +248,7 @@
     {/each}
   </div>
   {#if !loaded}<div class="directory-status">{@render status()}</div>{/if}
+  <div class="settings-release"><WhatsNew /></div>
 </div>
 
 <style>
@@ -279,6 +281,12 @@
   }
   .directory-status {
     gap: var(--space-3);
+  }
+  .settings-release {
+    grid-column: 2;
+    margin-block-start: var(--space-8);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border);
   }
   .settings-content > :global(*) {
     margin-block: 0;

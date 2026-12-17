@@ -52,6 +52,10 @@
 </details>
 
 <style>
+  .check-character {
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
   .unlock-checks summary {
     min-height: var(--answer-target-min);
     padding-block: var(--space-3);

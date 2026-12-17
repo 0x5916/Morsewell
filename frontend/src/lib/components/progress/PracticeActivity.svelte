@@ -31,7 +31,9 @@
   aria-label={m.progress_activity_label()}
 >
   <div class="ledger-head flex flex-wrap items-center justify-between gap-3 wrap-anywhere">
-    <p class="ledger-title m-0 type-base font-bold text-primary">{m.progress_activity_title()}</p>
+    <p class="ledger-title m-0 type-base font-semibold text-primary">
+      {m.progress_activity_title()}
+    </p>
     <span class="ledger-period type-xs text-muted max-w-full">{m.progress_activity_period()}</span>
   </div>
   <div class="ledger-metrics">

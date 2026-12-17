@@ -43,27 +43,32 @@ export async function expectPhoneQwerty(page: Page) {
     '1234567890',
     'QWERTYUIOP',
     'ASDFGHJKL',
-    'ZXCVBNM,./',
-    '?'
+    'ZXCVBNM,',
+    './?'
   ]);
 
   const first = rows[0][0];
   const viewport = page.viewportSize()!;
+  // Narrow phones use the documented 10%-column exception: maximize every
+  // key to the available column width without reducing the 48px hit height.
   expect(first.width).toBeGreaterThanOrEqual(Math.min(44, viewport.width / 10) - 0.1);
   expect(first.x).toBeGreaterThanOrEqual(0);
   expect(rows[0][9].x + rows[0][9].width).toBeLessThanOrEqual(viewport.width + 0.5);
 
-  // Fixed slots: equal key widths, shared row tops, QWERTY stagger and 44px targets.
+  // Fixed slots: equal key widths, shared row tops, centered QWERTY rows and 48px targets.
   for (const [index, row] of rows.entries()) {
-    const stagger = [0, 0, 0.5, 0, 0][index];
+    const stagger = index < 4 ? (10 - row.length) / 2 : 0;
     for (const [column, key] of row.entries()) {
       expect(Math.abs(key.x - first.x - (column + stagger) * first.width)).toBeLessThan(1);
       expect(Math.abs(key.width - first.width)).toBeLessThan(1);
       expect(key.height).toBe(first.height);
       expect(key.y).toBe(row[0].y);
-      expect(key.height).toBeGreaterThanOrEqual(44);
+      expect(key.height).toBeGreaterThanOrEqual(48);
     }
   }
+  // The home row is centered over ten columns; the shorter bottom row steps
+  // further right, so Z sits to the right of A.
+  expect(rows[3][0].x).toBeGreaterThan(rows[2][0].x);
   for (const [index, row] of rows.entries()) {
     if (index > 0) expect(row[0].y).toBeGreaterThanOrEqual(rows[index - 1][0].y + 43.5);
   }
@@ -72,7 +77,7 @@ export async function expectPhoneQwerty(page: Page) {
   const space = keyboard.locator('.space');
   const backspace = keyboard.locator('.backspace');
   await expect(space).toBeVisible();
-  expect((await space.boundingBox())!.width).toBeGreaterThanOrEqual(7 * first.width);
+  expect((await space.boundingBox())!.width).toBeGreaterThanOrEqual(5 * first.width);
   expect((await backspace.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   await expect(backspace).toBeVisible();
   expect((await space.boundingBox())!.height).toBeGreaterThanOrEqual(44);

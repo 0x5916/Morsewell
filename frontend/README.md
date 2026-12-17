@@ -81,6 +81,20 @@ docker build -t morsewell-frontend .
 docker run -e PUBLIC_API_BASE=http://localhost:8080/v1 -p 3000:80 morsewell-frontend
 ```
 
+## Typography and narrow-screen keyboard
+
+Rendered text uses one UI stack (`--font-ui`) with explicit Latin, CJK and
+`sans-serif` fallbacks. Headings share the 600 semibold weight and CJK headings
+use normal tracking. `--font-mono` is reserved for functional reading and input:
+Morse text, character keys, call signs, timers, counts, WPM/Hz readouts and
+keyboard shortcuts. Checked computed styles across every route and locale must
+resolve only to these two stacks.
+
+The ten-column in-app phone keyboard is the documented narrow-screen touch
+target exception in [PRODUCT.md](../PRODUCT.md): below 440px, keys use the full
+viewport-derived column width (32px at 320px) and a 48px hit height instead of
+44px width. Do not change key geometry between training modes or lessons.
+
 ## Documentation and source ownership
 
 - [AGENTS.md](AGENTS.md): implementation boundaries and required verification evidence.

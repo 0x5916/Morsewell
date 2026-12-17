@@ -70,7 +70,7 @@
 <div class="welcome">
   <section class="welcome-hero" aria-labelledby="home-title">
     <div>
-      <h1 id="home-title">{m.home_hero_title().replace(/[、，]/, '$&\n')}</h1>
+      <h1 id="home-title">{m.home_hero_title()}</h1>
       <p class="welcome-lede">{m.home_hero_subtitle()}</p>
       <div class="welcome-actions flex flex-wrap items-center gap-x-6 gap-y-2">
         <a href={href('/morse/learn/session?step=1')} class="btn-cta">
@@ -208,7 +208,7 @@
   h2 {
     margin: 0;
     font-size: clamp(2.25rem, 5vw, 3.75rem);
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.1;
     letter-spacing: -0.04em;
     text-wrap: balance;
@@ -218,6 +218,7 @@
   h1:lang(ja) {
     font-size: clamp(1.75rem, 9vw, 3.25rem);
     line-height: 1.25;
+    letter-spacing: normal;
   }
   h1::first-line {
     color: var(--accent);
@@ -225,6 +226,10 @@
   h2 {
     font-size: clamp(1.75rem, 3vw, 2.25rem);
     letter-spacing: -0.03em;
+  }
+  h2:lang(zh),
+  h2:lang(ja) {
+    letter-spacing: normal;
   }
   p {
     max-width: 36ch;

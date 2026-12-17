@@ -210,7 +210,7 @@
 
   .hero-eyebrow {
     font-size: var(--text-xs);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--learning-current);
   }
 
@@ -225,7 +225,7 @@
   .hero-title {
     margin: 0;
     font-size: var(--text-xl);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-primary);
     line-height: var(--leading-tight);
   }

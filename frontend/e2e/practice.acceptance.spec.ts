@@ -411,6 +411,37 @@ test.describe('passage setup on a phone', () => {
     await expect(page.getByRole('dialog', { name: 'Practice results' })).toBeVisible();
   });
 
+  test('returning from the system keyboard keeps the copy field above the app dock', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await resetToHome(page);
+    await page.goto('/en/morse/practice');
+    await page.getByRole('button', { name: 'Play passage' }).tap();
+    await page.getByRole('button', { name: 'Use system keyboard' }).tap();
+    await page.getByRole('textbox', { name: 'Your copy' }).waitFor();
+    await page.getByRole('button', { name: 'Use app keyboard' }).tap();
+    await expect(page.getByRole('group', { name: 'Training keyboard' })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const field = document.querySelector<HTMLTextAreaElement>('.copy-textarea')!;
+          const dock = document.querySelector<HTMLElement>('.training-dock.docked')!;
+          const rect = field.getBoundingClientRect();
+          const dockRect = dock.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2
+          );
+          return {
+            clear: rect.top >= 0 && rect.bottom <= dockRect.top,
+            hittable: hit === field || field.contains(hit)
+          };
+        })
+      )
+      .toEqual({ clear: true, hittable: true });
+  });
+
   test('previews the generated duration, then keeps editing and scoring reachable', async ({
     page
   }) => {

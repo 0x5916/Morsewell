@@ -120,4 +120,11 @@ Accessibility is a fundamental design requirement, particularly because Morse tr
 - Maintain usable layouts across mobile and desktop devices.
 - Avoid introducing visual assistance that compromises auditory assessment.
 
+**Narrow-screen keyboard exception.** The in-app training keyboard has ten equal
+columns so QWERTY positions stay fixed across modes. Below 440 CSS px those
+columns cannot all be 44px wide (32px at 320px). This is the only accepted
+touch-target exception: every key fills its full column, retains its 48px hit
+height and spacing, and meets 44 × 44 CSS px from 440px upward. All other
+primary controls keep the 44 × 44 CSS px target.
+
 Real-device and screen-reader validation remain open work. No formal WCAG conformance level has been established; do not claim certification or verified compliance.

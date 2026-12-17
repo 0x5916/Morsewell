@@ -448,7 +448,7 @@
     color: var(--text-primary);
     background: var(--status-ok-tint);
     text-decoration: underline;
-    font-weight: 700;
+    font-weight: 600;
   }
   .word-space {
     font: var(--text-xs) var(--font-ui);

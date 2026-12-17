@@ -114,7 +114,7 @@
     background: var(--bg-base);
     color: var(--accent);
     border-radius: var(--radius-md);
-    font: 600 14px var(--font-mono);
+    font: 600 var(--text-sm) var(--font-mono);
   }
   @media (prefers-reduced-motion: no-preference) {
     .pop,

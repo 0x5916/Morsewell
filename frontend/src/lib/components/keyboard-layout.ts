@@ -18,8 +18,8 @@ export const KEY_ROWS: readonly KeyRow[] = [
   { id: 'digits', keys: [...'1234567890'] },
   { id: 'qwerty', keys: [...'QWERTYUIOP'] },
   { id: 'home', keys: [...'ASDFGHJKL'] },
-  { id: 'bottom', keys: [...'ZXCVBNM,./'] },
-  { id: 'utility', keys: ['?'] }
+  { id: 'bottom', keys: [...'ZXCVBNM,'] },
+  { id: 'utility', keys: ['.', '/', '?'] }
 ];
 
 export function isSupportedCharacter(character: string): boolean {

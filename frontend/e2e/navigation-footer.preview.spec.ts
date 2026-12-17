@@ -75,6 +75,70 @@ test('desktop account and theme controls have separate hit targets at 200% text'
   }
 });
 
+test('Home header and the About email stay usable at 320px with 200% text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/en');
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const account = page.locator('.navbar-account .navbar-user-btn');
+  const theme = page.locator('.theme-icon-btn');
+  const [accountBox, themeBox] = await Promise.all([account.boundingBox(), theme.boundingBox()]);
+  if (!accountBox || !themeBox) throw new Error('Missing header control');
+  expect(
+    accountBox.x + accountBox.width <= themeBox.x ||
+      themeBox.x + themeBox.width <= accountBox.x ||
+      accountBox.y + accountBox.height <= themeBox.y ||
+      themeBox.y + themeBox.height <= accountBox.y
+  ).toBe(true);
+  expect(themeBox.x + themeBox.width).toBeLessThanOrEqual(320);
+  expect(
+    await account.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return hit !== null && element.contains(hit);
+    })
+  ).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await page.goto('/en/about');
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const email = page.locator('a[href="mailto:contact@morsewell.com"]');
+  const fragments = await email.evaluate((element) =>
+    Array.from(element.getClientRects(), (rect) => ({ left: rect.left, right: rect.right }))
+  );
+  expect(fragments.length).toBeGreaterThan(0);
+  for (const rect of fragments) {
+    expect(rect.left).toBeGreaterThanOrEqual(0);
+    expect(rect.right).toBeLessThanOrEqual(320);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('release metadata is quiet and sits at the end of the footer and Settings', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/en');
+  const footer = page.getByRole('contentinfo');
+  const footerMeta = footer.locator('.footer-meta .release-info');
+  await expect(footerMeta).toBeVisible();
+  await expect(footer.locator('.project .release-info')).toHaveCount(0);
+  const [languageBox, metaBox] = await Promise.all([
+    footer.locator('.footer-language').boundingBox(),
+    footerMeta.boundingBox()
+  ]);
+  expect(metaBox!.y).toBeGreaterThanOrEqual(languageBox!.y + languageBox!.height);
+  await expect(footerMeta.locator('.release-version')).toHaveCSS('font-size', '12px');
+
+  await page.goto('/en/settings');
+  const settingsRelease = page.locator('.settings-layout > .settings-release');
+  await expect(settingsRelease).toBeVisible();
+  await expect(settingsRelease.locator('.release-version')).toHaveCSS('font-size', '12px');
+  const isLast = await settingsRelease.evaluate(
+    (element) => element === element.parentElement?.lastElementChild
+  );
+  expect(isLast).toBe(true);
+});
+
 const internalRoutes = [
   '/login',
   '/register',
@@ -220,8 +284,10 @@ test('mobile Settings keeps release notes and language available', async ({ page
     .getByRole('navigation', { name: 'Settings', exact: true })
     .getByRole('link', { name: 'Appearance & language', exact: true })
     .click();
-  const release = page.getByRole('button', { name: /What’s new/ });
-  await expect(release).toContainText('Morsewell v');
+  const releaseInfo = page.locator('.settings-release');
+  await expect(releaseInfo.locator('.release-version')).toContainText('v');
+  const release = releaseInfo.getByRole('button', { name: /What’s new/ });
+  await expect(release).toContainText('What’s new');
   await release.click();
   await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
   await page.keyboard.press('Escape');

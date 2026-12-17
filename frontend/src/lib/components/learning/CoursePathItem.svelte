@@ -138,7 +138,7 @@
   }
 
   .char-label {
-    font-family: inherit;
+    font-family: var(--font-mono);
     font-size: var(--text-lg);
     font-weight: 700;
     color: var(--text-primary);

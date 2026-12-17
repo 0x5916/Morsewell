@@ -67,17 +67,21 @@
 </script>
 
 {#if !automatic}
-  <button
-    type="button"
-    class={compact ? 'release' : 'btn-ghost'}
-    title={m.news_title()}
-    onclick={(event) => {
-      opener = event.currentTarget;
-      visible = true;
-    }}
-    aria-haspopup="dialog"
-    ><span class:sr-only={compact}>{SITE_NAME}</span> {release} · {m.news_title()}</button
-  >
+  <span class="release-info" class:compact>
+    <span class="release-version">{release}</span>
+    <span aria-hidden="true">·</span>
+    <button
+      type="button"
+      class="release-link"
+      title={m.news_title()}
+      aria-label={`${SITE_NAME} ${release} · ${m.news_title()}`}
+      onclick={(event) => {
+        opener = event.currentTarget;
+        visible = true;
+      }}
+      aria-haspopup="dialog">{m.news_title()}</button
+    >
+  </span>
 {/if}
 
 {#if visible}
@@ -160,19 +164,45 @@
     margin: -0.5rem -0.5rem var(--space-2) var(--space-1);
     font-size: var(--text-sm);
   }
-  .release {
-    font: 600 var(--text-xs) var(--font-mono);
-    color: var(--accent);
-    min-height: var(--space-8);
-    cursor: pointer;
-  }
-  .release:hover {
-    text-decoration: underline;
-  }
   header span {
     color: var(--accent);
     margin-left: var(--space-2);
     font-family: var(--font-mono);
+  }
+  .release-info {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    line-height: var(--leading-snug);
+    white-space: nowrap;
+  }
+  .release-version {
+    font-variant-numeric: tabular-nums;
+  }
+  .release-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    cursor: pointer;
+  }
+  .release-info.compact .release-link {
+    min-height: var(--space-8);
+  }
+  .release-link:hover {
+    color: var(--accent);
+  }
+  .release-link:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 2px;
   }
   .btn-icon,
   footer .btn-ghost {
@@ -187,7 +217,7 @@
   }
   h2 {
     font-size: var(--text-xl);
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.2;
   }
   p {

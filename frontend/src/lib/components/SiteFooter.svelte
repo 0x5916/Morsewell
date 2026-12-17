@@ -37,7 +37,6 @@
         <nav aria-labelledby="footer-project-title">
           <div class="project">
             <h2 id="footer-project-title">{SITE_NAME}</h2>
-            <WhatsNew compact />
           </div>
           <ul class="footer-links">
             <li><a href={href('/about')}>{m.nav_about()}</a></li>
@@ -68,12 +67,14 @@
           {/each}
         </div>
       </div>
+      <div class="footer-meta"><WhatsNew compact /></div>
     {:else}
-      <div class="project"><span>{SITE_NAME}</span><WhatsNew compact /></div>
+      <div class="project"><span>{SITE_NAME}</span></div>
       <div class="footer-minimal-links">
         <a href={href('/about')}>{m.nav_about()}</a>
         <a href={GITHUB_URL} rel="noopener noreferrer" target="_blank">{m.footer_link_github()}</a>
       </div>
+      <WhatsNew compact />
     {/if}
   </div>
 </footer>
@@ -156,6 +157,11 @@
     padding-block-start: var(--space-2);
     border-block-start: 1px solid var(--border);
   }
+  .footer-meta {
+    display: flex;
+    justify-content: center;
+    margin-block-start: var(--space-1);
+  }
   .language-options {
     flex-wrap: wrap;
     justify-content: center;
@@ -198,6 +204,9 @@
     max-width: var(--max-width-container);
     padding: var(--space-2) var(--space-4);
     justify-content: space-between;
+  }
+  .site-footer--minimal .footer-inner > :global(.release-info) {
+    margin-inline-start: auto;
   }
   @media (min-width: 960px) and (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
     .site-footer--minimal {

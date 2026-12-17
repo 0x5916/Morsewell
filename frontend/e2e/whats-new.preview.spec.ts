@@ -37,8 +37,10 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await page.reload({ waitUntil: 'networkidle' });
     await expect(modal).toHaveCount(0);
     await page.goto('/en/settings');
-    const open = page.locator('#preferences').getByRole('button', { name: /What’s new/ });
-    await expect(open).toContainText(`Morsewell ${release}`);
+    const releaseInfo = page.locator('.settings-release');
+    await expect(releaseInfo.locator('.release-version')).toHaveText(release);
+    const open = releaseInfo.getByRole('button', { name: /What’s new/ });
+    await expect(open).toContainText('What’s new');
     await open.click();
     await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
     await page.keyboard.press('Escape');
@@ -46,6 +48,7 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     const version = page
       .getByRole('contentinfo')
       .getByRole('button', { name: `Morsewell ${release} · What’s new` });
+    await expect(version).toContainText('What’s new');
     await version.click();
     await expect(modal).toContainText(release);
     await page.keyboard.press('Escape');
