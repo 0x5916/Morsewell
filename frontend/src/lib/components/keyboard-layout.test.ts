@@ -30,8 +30,12 @@ describe('single-layer keyboard layout', () => {
     expect(KEY_ROWS[0].keys.join('')).toBe('1234567890');
     expect(KEY_ROWS[1].keys.join('')).toBe('QWERTYUIOP');
     expect(KEY_ROWS[2].keys.join('')).toBe('ASDFGHJKL');
-    expect(KEY_ROWS[3].keys.join('')).toBe('ZXCVBNM,');
-    expect(KEY_ROWS[4].keys).toEqual(['.', '/', '?']);
+    expect(KEY_ROWS[3].keys.join('')).toBe('ZXCVBNM');
+    expect(KEY_ROWS[4].keys).toEqual(['?', '/', ',', '.']);
+  });
+
+  it('uses the final fixed staggered rows', () => {
+    expect(KEY_ROWS.map((row) => row.offset)).toEqual([0, 0, 0.5, 1, 0]);
   });
 
   it('accepts every supported character and rejects unsupported ones', () => {

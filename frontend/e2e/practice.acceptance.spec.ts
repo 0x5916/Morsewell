@@ -535,7 +535,7 @@ test.describe('passage setup on a phone', () => {
     await page.getByLabel('Practice content').selectOption('words');
     await replace.tap();
     await play.tap();
-    await expect(enabled).toHaveText([...'1234567890QWERTYUIOPASDFGHJKLZXCVBNM,./?']);
+    await expect(enabled).toHaveText([...'1234567890QWERTYUIOPASDFGHJKLZXCVBNM?/,.']);
     for (const name of ['Comma', 'Period', 'Slash', 'Question mark']) await button(name).tap();
     await expect(page.getByRole('textbox', { name: 'Your copy' })).toHaveValue(',./?');
   });

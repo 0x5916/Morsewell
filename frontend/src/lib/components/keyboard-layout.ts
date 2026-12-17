@@ -8,6 +8,8 @@ export interface KeyRow {
   id: 'digits' | 'qwerty' | 'home' | 'bottom' | 'utility';
   /** Characters rendered on this row, left to right. */
   keys: readonly string[];
+  /** Leading inset in key units, used for the fixed QWERTY stagger. */
+  offset: number;
 }
 
 /**
@@ -15,11 +17,11 @@ export interface KeyRow {
  * or viewports, which is what lets muscle memory carry across sessions.
  */
 export const KEY_ROWS: readonly KeyRow[] = [
-  { id: 'digits', keys: [...'1234567890'] },
-  { id: 'qwerty', keys: [...'QWERTYUIOP'] },
-  { id: 'home', keys: [...'ASDFGHJKL'] },
-  { id: 'bottom', keys: [...'ZXCVBNM,'] },
-  { id: 'utility', keys: ['.', '/', '?'] }
+  { id: 'digits', keys: [...'1234567890'], offset: 0 },
+  { id: 'qwerty', keys: [...'QWERTYUIOP'], offset: 0 },
+  { id: 'home', keys: [...'ASDFGHJKL'], offset: 0.5 },
+  { id: 'bottom', keys: [...'ZXCVBNM'], offset: 1 },
+  { id: 'utility', keys: ['?', '/', ',', '.'], offset: 0 }
 ];
 
 export function isSupportedCharacter(character: string): boolean {

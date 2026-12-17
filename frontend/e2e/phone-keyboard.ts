@@ -43,8 +43,8 @@ export async function expectPhoneQwerty(page: Page) {
     '1234567890',
     'QWERTYUIOP',
     'ASDFGHJKL',
-    'ZXCVBNM,',
-    './?'
+    'ZXCVBNM',
+    '?/,.'
   ]);
 
   const first = rows[0][0];
@@ -55,19 +55,30 @@ export async function expectPhoneQwerty(page: Page) {
   expect(first.x).toBeGreaterThanOrEqual(0);
   expect(rows[0][9].x + rows[0][9].width).toBeLessThanOrEqual(viewport.width + 0.5);
 
-  // Fixed slots: equal key widths, shared row tops, centered QWERTY rows and 48px targets.
+  const slots = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    [0, 1, 2, 3, 4, 5, 6],
+    [0, 1, 8, 9]
+  ];
+  const offsets = [0, 0, 0.5, 1, 0];
+
+  // Fixed slots: half-key stagger on the home row, one-key stagger on the
+  // bottom row, and equal 10%-column character keys at every width.
   for (const [index, row] of rows.entries()) {
-    const stagger = index < 4 ? (10 - row.length) / 2 : 0;
     for (const [column, key] of row.entries()) {
-      expect(Math.abs(key.x - first.x - (column + stagger) * first.width)).toBeLessThan(1);
+      expect(
+        Math.abs(key.x - first.x - (slots[index][column] + offsets[index]) * first.width)
+      ).toBeLessThan(1);
       expect(Math.abs(key.width - first.width)).toBeLessThan(1);
       expect(key.height).toBe(first.height);
       expect(key.y).toBe(row[0].y);
       expect(key.height).toBeGreaterThanOrEqual(48);
     }
   }
-  // The home row is centered over ten columns; the shorter bottom row steps
-  // further right, so Z sits to the right of A.
+  // The home row is inset half a key; the bottom row is inset one key, so Z
+  // sits to the right of A.
   expect(rows[3][0].x).toBeGreaterThan(rows[2][0].x);
   for (const [index, row] of rows.entries()) {
     if (index > 0) expect(row[0].y).toBeGreaterThanOrEqual(rows[index - 1][0].y + 43.5);
@@ -77,11 +88,17 @@ export async function expectPhoneQwerty(page: Page) {
   const space = keyboard.locator('.space');
   const backspace = keyboard.locator('.backspace');
   await expect(space).toBeVisible();
-  expect((await space.boundingBox())!.width).toBeGreaterThanOrEqual(5 * first.width);
-  expect((await backspace.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   await expect(backspace).toBeVisible();
-  expect((await space.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  expect((await backspace.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const spaceBox = (await space.boundingBox())!;
+  const backspaceBox = (await backspace.boundingBox())!;
+  expect(Math.abs(spaceBox.width - 6 * first.width)).toBeLessThan(1);
+  expect(Math.abs(backspaceBox.width - 2 * first.width)).toBeLessThan(1);
+  expect(Math.abs(spaceBox.x - (first.x + 2 * first.width))).toBeLessThan(1);
+  expect(Math.abs(backspaceBox.x - (first.x + 8 * first.width))).toBeLessThan(1);
+  expect(Math.abs(spaceBox.y - rows[4][0].y)).toBeLessThan(1);
+  expect(Math.abs(backspaceBox.y - rows[3][0].y)).toBeLessThan(1);
+  expect(spaceBox.height).toBeGreaterThanOrEqual(48);
+  expect(backspaceBox.height).toBeGreaterThanOrEqual(48);
 
   // One layer: no number/letter layer switch can change the deck's geometry.
   await expect(keyboard.locator('.layer')).toHaveCount(0);

@@ -90,10 +90,13 @@ Morse text, character keys, call signs, timers, counts, WPM/Hz readouts and
 keyboard shortcuts. Checked computed styles across every route and locale must
 resolve only to these two stacks.
 
-The ten-column in-app phone keyboard is the documented narrow-screen touch
-target exception in [PRODUCT.md](../PRODUCT.md): below 440px, keys use the full
-viewport-derived column width (32px at 320px) and a 48px hit height instead of
-44px width. Do not change key geometry between training modes or lessons.
+The in-app phone keyboard is the documented exception to the 44 × 44 touch
+target and 8px spacing rule in [PRODUCT.md](../PRODUCT.md). Its fixed ten-unit
+layout uses equal one-unit character keys, a two-unit Backspace, a six-unit
+Space, a half-unit inset for the A row and a one-unit inset for the Z row.
+Below 440px a one-unit key is narrower than 44px (32px at 320px) and adjacent
+hit areas touch; every key is 48px high and multi-unit keys exceed 44px. Do not
+change key geometry between training modes or lessons.
 
 ## Documentation and source ownership
 

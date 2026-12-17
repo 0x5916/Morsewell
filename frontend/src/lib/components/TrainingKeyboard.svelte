@@ -96,17 +96,21 @@
   >
     <div class="keys">
       {#each KEY_ROWS as row (row.id)}
-        <div class="key-row flex" data-row={row.id}>
-          {#each row.keys as key (key)}
-            <button
-              type="button"
-              class="key character"
-              disabled={!available.has(key)}
-              aria-label={symbolNames[key]?.()}
-              onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
-            >
-          {/each}
+        <div class="key-row" data-row={row.id}>
+          {#if row.offset > 0}
+            <span class="key-spacer" style="grid-column: span {row.offset * 2}" aria-hidden="true"
+            ></span>
+          {/if}
           {#if row.id === 'utility'}
+            {#each row.keys.slice(0, 2) as key (key)}
+              <button
+                type="button"
+                class="key character"
+                disabled={!available.has(key)}
+                aria-label={symbolNames[key]?.()}
+                onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+              >
+            {/each}
             <button
               type="button"
               class="key space"
@@ -116,6 +120,27 @@
             >
               <span class="cap">{m.lesson_key_space()}</span>
             </button>
+            {#each row.keys.slice(2) as key (key)}
+              <button
+                type="button"
+                class="key character"
+                disabled={!available.has(key)}
+                aria-label={symbolNames[key]?.()}
+                onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+              >
+            {/each}
+          {:else}
+            {#each row.keys as key (key)}
+              <button
+                type="button"
+                class="key character"
+                disabled={!available.has(key)}
+                aria-label={symbolNames[key]?.()}
+                onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+              >
+            {/each}
+          {/if}
+          {#if row.id === 'bottom'}
             <button
               type="button"
               class="key backspace"
@@ -135,9 +160,10 @@
   .training-keyboard {
     container-type: inline-size;
     /*
-     * Ten-column QWERTY is wider than 44px per key on phones below 440px.
-     * Keep every key at the full 10% column width (32px at 320px) and a
-     * 48px hit height; PRODUCT.md documents the narrow-screen exception.
+     * The fixed ten-unit keyboard has equal one-unit character keys, a
+     * two-unit Backspace and a six-unit Space. Below 440px a unit is narrower
+     * than 44px; keys still fill their unit and keep a 48px hit height.
+     * PRODUCT.md documents the narrow-screen exception.
      */
     --key-gap: 2px;
     --key-height: 44px;
@@ -150,12 +176,16 @@
     scroll-margin-block-end: calc(var(--bottom-nav-height, 0px) + var(--space-2));
   }
   .key-row {
-    display: flex;
-    justify-content: center;
+    display: grid;
+    grid-template-columns: repeat(20, minmax(0, 1fr));
+  }
+  .key-spacer {
+    visibility: hidden;
+    pointer-events: none;
   }
   .key {
     display: grid;
-    flex: 0 0 10%;
+    grid-column: span 2;
     min-width: 0;
     /* The visual gutter belongs to the button, so taps between caps still register. */
     padding: var(--key-gap);
@@ -177,10 +207,10 @@
     background: var(--bg-surface);
   }
   .space {
-    flex: 1;
+    grid-column: span 12;
   }
   .backspace {
-    flex-basis: 15%;
+    grid-column: span 4;
   }
   .space,
   .backspace {
