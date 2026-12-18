@@ -499,7 +499,7 @@
   "settings_data_title": "账号历史记录缓存",
   "settings_data_description": "清除此浏览器中已下载的账号历史记录。设备本地历史记录、导入记录和待上传的数据将保留。",
   "settings_data_clear": "清除账号历史记录缓存",
-  "settings_data_cleared": "账号历史记录缓存已清除。",
+  "settings_data_cleared": "账号历史记录缓存已清除。下次同步此账号时将重新下载。",
   "settings_data_confirm": "清除此浏览器中已下载的账号历史记录？已保存的历史记录仍可从服务器获取。",
   "settings_data_delete": "确认清除",
   "settings_data_error": "无法清除本地训练数据。请重试。",

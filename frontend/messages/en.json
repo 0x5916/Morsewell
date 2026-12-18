@@ -499,7 +499,7 @@
   "settings_data_title": "Account history cache",
   "settings_data_description": "Clear downloaded account history from this browser. Device-only history, import records, and pending uploads are preserved.",
   "settings_data_clear": "Clear account history cache",
-  "settings_data_cleared": "Account history cache cleared.",
+  "settings_data_cleared": "Account history cache cleared. It will download again the next time this account syncs.",
   "settings_data_confirm": "Clear downloaded account history from this browser? Your saved history remains available from the server.",
   "settings_data_delete": "Confirm clearing",
   "settings_data_error": "Local training data could not be cleared. Try again.",

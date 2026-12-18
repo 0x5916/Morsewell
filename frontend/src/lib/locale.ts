@@ -5,6 +5,16 @@ export type LocalePreference = Locale | 'auto';
 
 export const LOCALE_PREFERENCE_STORAGE_KEY = 'PARAGLIDE_LOCALE_PREF';
 
+/**
+ * Guests keep the legacy device key. Signed-in account generations get their
+ * own language preference so one account (or a guest) never changes another's.
+ */
+export function localePreferenceStorageKey(owner: string): string {
+  return owner === 'unclaimed'
+    ? LOCALE_PREFERENCE_STORAGE_KEY
+    : `${LOCALE_PREFERENCE_STORAGE_KEY}.${owner}`;
+}
+
 /** Keep localized Home links aligned with SvelteKit's trailingSlash: 'never'. */
 export function localizeAppHref(path: string, locale: Locale): string {
   const href = localizeHref(path, { locale });

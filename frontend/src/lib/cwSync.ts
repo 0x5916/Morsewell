@@ -10,7 +10,7 @@ import {
 } from '#lib/api.ts';
 import { isLocale } from '#lib/paraglide/runtime.js';
 import {
-  LOCALE_PREFERENCE_STORAGE_KEY,
+  localePreferenceStorageKey,
   normalizeLocalePreference,
   type LocalePreference
 } from '#lib/locale.ts';
@@ -178,8 +178,14 @@ export function readClientPageSettings(
   maxLesson: number,
   fallbackLanguagePreference: LocalePreference
 ): PageSettings {
-  const localLang = storageGet(LOCALE_PREFERENCE_STORAGE_KEY);
-  const language = normalizeLocalePreference(localLang ?? fallbackLanguagePreference);
+  const owner = getTrainingOwner();
+  const localLang = storageGet(localePreferenceStorageKey(owner));
+  // A device-wide fallback may describe a guest or a previous account; only a
+  // guest may inherit it. Signed-in accounts without their own stored
+  // preference start from the language their server settings define.
+  const language = normalizeLocalePreference(
+    localLang ?? (owner === 'unclaimed' ? fallbackLanguagePreference : null)
+  );
 
   return {
     language,
@@ -191,20 +197,20 @@ export function applyClientPageSettings(
   page: PageSettings,
   maxLesson: number,
   onLocale: (preference: LocalePreference, options?: { navigate?: boolean }) => void,
-  options: { applyLanguage?: boolean; navigate?: boolean } = {}
+  options: { applyLanguage?: boolean; navigate?: boolean; stampPreferred?: boolean } = {}
 ): number {
   const lesson = normalizeLesson(page.cur_lesson, maxLesson);
   const language = normalizeLocalePreference(page.language);
   const applyLanguage = options.applyLanguage ?? true;
 
   storageSet(pageStorageKey(CW_STORAGE_KEYS.lesson), String(lesson));
-  if (applyLanguage) storageSet(LOCALE_PREFERENCE_STORAGE_KEY, language);
+  if (applyLanguage) storageSet(localePreferenceStorageKey(getTrainingOwner()), language);
 
   if (applyLanguage && (language === 'auto' || isLocale(language))) {
     onLocale(language, { navigate: options.navigate });
   }
 
-  touchLocalPageSettingsUpdatedAt();
+  if (options.stampPreferred !== false) touchLocalPageSettingsUpdatedAt();
 
   return lesson;
 }
@@ -261,12 +267,18 @@ export async function reconcileSettingsWithServer(args: {
   const localPageUpdatedAt = readLocalUpdatedAt(
     pageStorageKey(PAGE_SETTINGS_UPDATED_AT_STORAGE_KEY)
   );
+  const hasLocalLanguage = storageGet(localePreferenceStorageKey(owner)) !== null;
 
   if (localPageUpdatedAt > serverPageUpdatedAt) {
     await savePageSettings(localPage);
     assertAuthSessionCurrent(session);
-  } else if (serverPageUpdatedAt > localPageUpdatedAt) {
-    applyClientPageSettings(serverPage, args.maxLesson, args.onLocale, { navigate: false });
+  } else if (serverPageUpdatedAt > localPageUpdatedAt || !hasLocalLanguage) {
+    // A new account/device adopts its account language explicitly; a passive
+    // refresh keeps the current URL while the stored preference is updated.
+    applyClientPageSettings(serverPage, args.maxLesson, args.onLocale, {
+      navigate: !hasLocalLanguage,
+      stampPreferred: false
+    });
     if (settings.page_settings.updated_at && serverPageUpdatedAt > 0) {
       touchLocalPageSettingsUpdatedAt(settings.page_settings.updated_at);
     }

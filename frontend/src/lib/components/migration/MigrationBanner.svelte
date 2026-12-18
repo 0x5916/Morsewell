@@ -25,6 +25,7 @@
     trainingSyncState
   } from '#lib/training-sync.svelte.ts';
   import { tryGetTrainingOwner } from '#lib/training-owner.ts';
+  import { user } from '#lib/auth.ts';
 
   let { children }: { children: Snippet } = $props();
   let mounted = $state(false);
@@ -35,8 +36,15 @@
   let locallyDismissed = $state<string | null>(null);
   let dismissalNonce = $state(0);
   let retrying = $state(false);
+  let authUser = $state<string | null>(null);
 
   const input = $derived.by<MigrationBannerInput>(() => {
+    // The owner is read from storage, so subscribe to the auth store and sync
+    // owners explicitly: a cross-tab logout or login must invalidate the cached
+    // context even when every sync counter was already neutral.
+    void authUser;
+    void trainingSyncState.owner;
+    void learningSyncState.owner;
     const resolved = tryGetTrainingOwner();
     const owner = resolved.ok ? resolved.owner : '';
     // A context read for a previous owner must never render for the new one.
@@ -227,12 +235,16 @@
     mounted = true;
     window.addEventListener('keydown', onCriticalKeydown);
     void refresh();
+    const stopAuth = user.subscribe((current) => {
+      authUser = current?.username ?? null;
+    });
     const stopTraining = subscribeTrainingSync(scheduleRefresh);
     const stopLearning = subscribeLearningSync(scheduleRefresh);
     return () => {
       alive = false;
       window.removeEventListener('keydown', onCriticalKeydown);
       clearTimeout(refreshTimer);
+      stopAuth();
       stopTraining();
       stopLearning();
     };
@@ -367,12 +379,25 @@
     inset-inline: 0;
     /* Clear the sticky navbar so the account controls stay usable. */
     top: calc(env(safe-area-inset-top) + var(--navbar-min-height) + var(--space-3));
-    z-index: 80;
-    width: min(calc(100vw - 2 * var(--space-4)), 46rem);
+    /* Below the sticky navbar (z-index 50) so its opened account menu stays clickable. */
+    z-index: 40;
+    /* Leave the right-hand account menu column clear at desktop widths. */
+    inset-inline-start: var(--space-4);
+    width: min(calc(100vw - 2 * var(--space-4)), 46rem, calc(100vw - 21rem));
     max-height: min(70dvh, 40rem);
     overflow: auto;
-    margin-inline: auto;
+    margin-inline: 0;
     box-shadow: var(--shadow-overlay);
+  }
+  @media (max-width: 959px) {
+    .critical {
+      width: calc(100vw - 2 * var(--space-4));
+    }
+  }
+  /* The opened account menu is a foreground layer; never draw the alert
+     behind or through its items while it is open. */
+  :global(body:has(.user-dropdown)) .critical {
+    display: none;
   }
   .compact {
     margin: var(--space-6) 0 0;

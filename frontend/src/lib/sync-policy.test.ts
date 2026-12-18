@@ -38,4 +38,32 @@ describe('wake coalescing', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('does not let an offline focus consume the coalescing window and keeps hidden reconnect', () => {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      const calls: string[] = [];
+      const coalesced: number[] = [];
+      const stop = listenForWake(
+        (reason) => calls.push(reason),
+        () => coalesced.push(1)
+      );
+      win.dispatchEvent(new Event('focus'));
+      expect(calls).toEqual(['wake']);
+      // Still offline: returning to the document within the window is real wake work.
+      doc.dispatchEvent(new Event('visibilitychange'));
+      expect(calls).toEqual(['wake', 'wake']);
+      // Reconnecting while hidden must not be dropped.
+      doc.visibilityState = 'hidden';
+      win.dispatchEvent(new Event('online'));
+      expect(calls).toEqual(['wake', 'wake', 'online']);
+      stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

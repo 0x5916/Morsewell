@@ -499,7 +499,7 @@
   "settings_data_title": "Verlaufscache des Kontos",
   "settings_data_description": "Entferne heruntergeladenen Kontoverlauf aus diesem Browser. Geräteverlauf, Importdaten und ausstehende Uploads bleiben erhalten.",
   "settings_data_clear": "Verlaufscache leeren",
-  "settings_data_cleared": "Verlaufscache geleert.",
+  "settings_data_cleared": "Verlaufscache geleert. Er wird beim nächsten Synchronisieren dieses Kontos erneut heruntergeladen.",
   "settings_data_confirm": "Heruntergeladenen Kontoverlauf aus diesem Browser entfernen? Dein gespeicherter Verlauf bleibt auf dem Server verfügbar.",
   "settings_data_delete": "Leeren bestätigen",
   "settings_data_error": "Die lokalen Trainingsdaten konnten nicht gelöscht werden. Versuche es erneut.",

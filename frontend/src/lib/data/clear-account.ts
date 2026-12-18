@@ -10,7 +10,12 @@ import {
 
 // The training, pilot and evidence databases all use compound owner-first keys.
 // Guest and other account ranges must never be included in an account erasure.
-export async function clearLearningPartition(owner: string, deleting = false, nextOwner?: string) {
+export async function clearLearningPartition(
+  owner: string,
+  deleting = false,
+  nextOwner?: string,
+  carryAfter?: number
+) {
   if (!/^account:[\da-f-]{36}(:[1-9]\d*)?$/i.test(owner)) throw new Error('Invalid account owner');
   const base = owner.split(':').slice(0, 2).join(':');
   const keys = deleting
@@ -28,10 +33,21 @@ export async function clearLearningPartition(owner: string, deleting = false, ne
     try {
       const stores = journal === 'history' ? [...names, OWNED_STORES.imports] : names;
       await withTransaction(db, stores, 'readwrite', async (s) => {
-        // A generation adoption fences pre-reset history, but local work that
-        // was never uploaded is still the learner's data. Carry pending records
-        // (and the attempts their manifest needs) into the new generation.
-        const carried = new Map<string, { store: string; value: Record<string, unknown> }>();
+        // A generation adoption fences the retired generation. Work recorded
+        // after the reset boundary is still the learner's recoverable offline
+        // work and is re-keyed into the new generation; records from before
+        // the reset are intentionally discarded with the retired history.
+        const boundary = carryAfter ?? Number.POSITIVE_INFINITY;
+        const carried = new Map<
+          string,
+          {
+            kind: 'attempt' | 'session';
+            store: string;
+            value: Record<string, unknown>;
+            original?: FrozenOutboxRecord;
+            enqueue: boolean;
+          }
+        >();
         if (journal === 'history' && nextOwner) {
           const journalRows = await reqToPromise<
             { installationId: string; kind: string; id: string; ownerKey: string }[]
@@ -39,32 +55,98 @@ export async function clearLearningPartition(owner: string, deleting = false, ne
           const imported = new Set(
             journalRows.filter((row) => belongs(row.ownerKey)).map((row) => `${row.kind}:${row.id}`)
           );
+          const keep = (kind: string, id: string) => !imported.has(`${kind}:${id}`);
           const queued = await reqToPromise<FrozenOutboxRecord[]>(
             s[OWNED_STORES.outbox].index('ownerKey').getAll(owner)
           );
-          const queuedById = new Map(
+          const queuedByKey = new Map(
             queued.map((record) => [`${record.kind}:${record.id}`, record])
           );
-          const keep = (kind: string, id: string) => !imported.has(`${kind}:${id}`);
-          const carry = async (kind: string, id: string) => {
-            if (carried.has(`${kind}:${id}`) || !keep(kind, id)) return;
-            const store = kind === 'session' ? OWNED_STORES.sessions : OWNED_STORES.attempts;
-            const row = await reqToPromise<Record<string, unknown> | undefined>(
-              s[store].get([owner, id])
-            );
-            const fallback = queuedById.get(`${kind}:${id}`)?.payload as
-              Record<string, unknown> | undefined;
-            const value = row ?? fallback;
-            if (value) carried.set(`${kind}:${id}`, { store, value });
+          const localSessions = await reqToPromise<
+            { id: string; status?: string; [key: string]: unknown }[]
+          >(s[OWNED_STORES.sessions].index('ownerKey').getAll(owner));
+          const localAttempts = await reqToPromise<
+            { id: string; sessionId?: string; [key: string]: unknown }[]
+          >(s[OWNED_STORES.attempts].index('ownerKey').getAll(owner));
+          const time = (value: unknown) => {
+            if (!value || typeof value !== 'object') return 0;
+            for (const field of ['completedAt', 'occurredAt', 'startedAt', 'createdAt']) {
+              const parsed = Date.parse(String((value as Record<string, unknown>)[field] ?? ''));
+              if (Number.isFinite(parsed)) return parsed;
+            }
+            return 0;
           };
-          for (const record of queued) {
-            if (record.permanentError) continue;
-            await carry(record.kind, record.id);
-          }
-          for (const record of queued) {
-            if (record.permanentError || record.kind !== 'session' || !record.payload) continue;
-            const eventIds = 'eventIds' in record.payload ? record.payload.eventIds : undefined;
-            for (const id of eventIds ?? []) await carry('attempt', id);
+          const attemptsBySession = new Map<
+            string,
+            { id: string; sessionId?: string; [key: string]: unknown }[]
+          >();
+          const addAttempt = (attempt: {
+            id: string;
+            sessionId?: string;
+            [key: string]: unknown;
+          }) => {
+            const sessionId = typeof attempt.sessionId === 'string' ? attempt.sessionId : '';
+            if (!sessionId) return;
+            const list = attemptsBySession.get(sessionId);
+            if (list) list.push(attempt);
+            else attemptsBySession.set(sessionId, [attempt]);
+          };
+          for (const attempt of localAttempts) addAttempt(attempt);
+          for (const record of queued)
+            if (record.kind === 'attempt' && record.payload)
+              addAttempt(
+                record.payload as unknown as {
+                  id: string;
+                  sessionId?: string;
+                  [key: string]: unknown;
+                }
+              );
+          const sessionCandidates = new Map<string, Record<string, unknown>>();
+          for (const session of localSessions) sessionCandidates.set(session.id, session);
+          for (const record of queued)
+            if (record.kind === 'session' && record.payload && !sessionCandidates.has(record.id))
+              sessionCandidates.set(
+                record.id,
+                record.payload as unknown as Record<string, unknown>
+              );
+          for (const [id, session] of sessionCandidates) {
+            const sessionAttempts = attemptsBySession.get(id) ?? [];
+            const inProgress = session.status === 'in-progress';
+            const active = inProgress
+              ? time(session) > boundary ||
+                sessionAttempts.some((attempt) => time(attempt) > boundary)
+              : time(session) > boundary;
+            if (!active || !keep('session', id)) continue;
+            carried.set(`session:${id}`, {
+              kind: 'session',
+              store: OWNED_STORES.sessions,
+              value: session,
+              original: queuedByKey.get(`session:${id}`),
+              enqueue: !inProgress
+            });
+            const attemptIds = new Set<string>();
+            for (const attempt of sessionAttempts) attemptIds.add(attempt.id);
+            if (Array.isArray(session.eventIds))
+              for (const eventId of session.eventIds)
+                if (typeof eventId === 'string') attemptIds.add(eventId);
+            for (const attemptId of attemptIds) {
+              if (!keep('attempt', attemptId)) continue;
+              const original = queuedByKey.get(`attempt:${attemptId}`);
+              const value =
+                localAttempts.find((attempt) => attempt.id === attemptId) ??
+                (original?.payload as unknown as Record<string, unknown> | undefined);
+              if (!value) continue;
+              carried.set(`attempt:${attemptId}`, {
+                kind: 'attempt',
+                store: OWNED_STORES.attempts,
+                value,
+                original,
+                // Every event the carried session manifest references must be
+                // resubmitted under the new generation, even if the old one had
+                // already acknowledged it before the reset.
+                enqueue: true
+              });
+            }
           }
         }
 
@@ -93,20 +175,28 @@ export async function clearLearningPartition(owner: string, deleting = false, ne
             void _oldOwner;
             void _legacyOwner;
             await reqToPromise(s[store].put({ ...record, ownerKey: nextOwner }));
-            const kind =
-              store === OWNED_STORES.sessions ? ('session' as const) : ('attempt' as const);
-            const id = String(record.id);
-            await reqToPromise(
-              s[OWNED_STORES.outbox].put({
-                ownerKey: nextOwner,
-                kind,
-                id,
-                payload: record,
-                payloadKey: stablePayloadKey(record),
-                createdAt: new Date().toISOString(),
-                retryCount: 0
-              })
-            );
+          }
+          for (const { kind, value, original, enqueue } of carried.values()) {
+            if (!enqueue) continue;
+            const { ownerKey: _oldOwner, owner: _legacyOwner, ...record } = value;
+            void _oldOwner;
+            void _legacyOwner;
+            const next = {
+              ownerKey: nextOwner,
+              kind,
+              id: String(record.id),
+              payload: record,
+              payloadKey: stablePayloadKey(record),
+              createdAt: original?.createdAt ?? new Date().toISOString(),
+              retryCount: original?.permanentError ? (original.retryCount ?? 0) : 0,
+              ...(original?.permanentError
+                ? {
+                    permanentError: original.permanentError,
+                    ...(original.lastError ? { lastError: original.lastError } : {})
+                  }
+                : {})
+            };
+            await reqToPromise(s[OWNED_STORES.outbox].put(next));
           }
           await bumpTrainingContentRevision(s, nextOwner);
         }

@@ -52,14 +52,16 @@ async function readStatus(owner: string) {
 }
 async function refreshStatus(owner: string, generation: number) {
   const { pending, rejected, error, lastSyncedAt } = await readStatus(owner);
-  if (mounted && getAuthSession().generation === generation && getTrainingOwner() === owner)
+  if (mounted && getAuthSession().generation === generation && getTrainingOwner() === owner) {
+    const effectiveError = error ?? trainingSyncState.error;
     publish({
       pending,
       rejected,
-      error: error ?? trainingSyncState.error,
+      error: effectiveError,
       lastSyncedAt,
-      ...(pending > 0 ? { synced: false } : {})
+      ...(pending > 0 || rejected > 0 || effectiveError !== null ? { synced: false } : {})
     });
+  }
 }
 
 function currentOwner(): string | null {
@@ -212,9 +214,16 @@ export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promis
       syncing: false
     });
     // A local save that arrived while this round was in flight is its own
-    // trigger; the previous round's outcome must not drop it.
-    if (entry.rerun && !inFlight && current())
-      void syncTrainingNow({ force: options.force || entry.rerunForce, reason: 'rerun' });
+    // trigger; the previous round's outcome must not drop it. A subscriber may
+    // have started the next round synchronously from publish(), in which case
+    // hand the queued rerun to that round instead of starting a third one.
+    if (entry.rerun && current()) {
+      const active = inFlight as typeof entry | null;
+      if (active) {
+        active.rerun = true;
+        active.rerunForce ||= options.force === true || entry.rerunForce;
+      } else void syncTrainingNow({ force: options.force || entry.rerunForce, reason: 'rerun' });
+    }
   });
   inFlight = entry;
   clearTimeout(timer);

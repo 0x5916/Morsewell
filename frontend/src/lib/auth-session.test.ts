@@ -292,6 +292,82 @@ describe('auth session transitions', () => {
   });
 });
 
+describe('access token rejection recovery', () => {
+  it('refreshes a locally unexpired token rejected by the server and retries the request', async () => {
+    setSession('alice');
+    const bad = localStorage.getItem(AUTH_STORAGE_KEYS.accessToken);
+    const renewed = token('alice-renewed');
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          access_token: renewed,
+          refresh_token: 'renewed-alice'
+        })
+      )
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    const response = await auth.apiFetch('/user/me');
+    expect(response.status).toBe(200);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining('/user/me'),
+      expect.stringContaining('/auth/refresh'),
+      expect.stringContaining('/user/me')
+    ]);
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBe(renewed);
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).not.toBe(bad);
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('renewed-alice');
+  });
+
+  it('reuses a pair another tab rotated while this caller waited for the lock', async () => {
+    setSession('alice', true);
+    const stale = localStorage.getItem(AUTH_STORAGE_KEYS.accessToken);
+    const other = token('alice-other-tab');
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, _options: unknown, callback: () => Promise<boolean>) => {
+          localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, other);
+          localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, 'refresh-alice-other-tab');
+          return callback();
+        }
+      }
+    });
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+    const response = await auth.apiFetch('/user/me');
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/user/me');
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBe(other);
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).not.toBe(stale);
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('refresh-alice-other-tab');
+  });
+
+  it('waits for another tab lease before refreshing without Web Locks', async () => {
+    setSession('alice', true);
+    localStorage.setItem('morsewell:auth-refresh-lease', `${Date.now() + 5000}|other-tab`);
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({
+          access_token: token('alice'),
+          refresh_token: 'renewed-alice'
+        })
+      )
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    const pending = auth.apiFetch('/user/me');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(fetchMock).not.toHaveBeenCalled();
+    localStorage.removeItem('morsewell:auth-refresh-lease');
+    const response = await pending;
+    expect(response.status).toBe(200);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining('/auth/refresh'),
+      expect.stringContaining('/user/me')
+    ]);
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('renewed-alice');
+    expect(localStorage.getItem('morsewell:auth-refresh-lease')).toBeNull();
+  });
+});
+
 describe('API request coalescing', () => {
   it('deduplicates GETs within a session and separates a later account', async () => {
     const api = await import('#lib/api.ts');

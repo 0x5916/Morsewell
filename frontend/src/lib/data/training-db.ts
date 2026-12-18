@@ -171,8 +171,10 @@ export async function clearTrainingCache(db: IDBDatabase): Promise<void> {
     if (outbox.some((row) => !row.permanentError)) {
       throw new Error('Pending training uploads must be synchronized before clearing history');
     }
+    // Permanently rejected uploads remain until explicitly discarded so cache
+    // clearing never silently acknowledges them on the learner's behalf.
     for (const row of outbox)
-      if (row.ownerKey.startsWith('account:'))
+      if (row.ownerKey.startsWith('account:') && !row.permanentError)
         await reqToPromise(stores[OWNED_STORES.outbox].delete([row.ownerKey, row.kind, row.id]));
     const sessions = await reqToPromise<{ ownerKey: string; status: string }[]>(
       stores[OWNED_STORES.sessions].getAll()

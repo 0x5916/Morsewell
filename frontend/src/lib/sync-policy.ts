@@ -36,13 +36,14 @@ export function listenForWake(
 ) {
   let lastWakeAt = 0;
   const wake = (event: Event) => {
-    if (document.visibilityState === 'hidden') return;
     const online = event.type === 'online';
+    // Reconnecting is a distinct transition that may run while hidden, and an
+    // offline wake was a no-op: neither may consume the coalescing window.
+    if (!online && document.visibilityState === 'hidden') return;
     const now = Date.now();
-    // Reconnecting is a distinct transition: an offline focus may have been a
-    // no-op, so never let it swallow the following online event.
-    if (!online && now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) return onCoalesced?.();
-    lastWakeAt = now;
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!online && !offline && now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) return onCoalesced?.();
+    if (online || !offline) lastWakeAt = now;
     onWake(online ? 'online' : 'wake');
   };
   window.addEventListener('online', wake);

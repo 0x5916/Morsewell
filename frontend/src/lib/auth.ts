@@ -252,11 +252,14 @@ async function postCredentials(
   user.set({ username: resolvedUsername });
 }
 
-async function refreshTokens(session: AuthSession): Promise<boolean> {
+async function refreshTokens(session: AuthSession, rejectedToken?: string): Promise<boolean> {
   assertAuthSessionCurrent(session);
   if (refreshInFlight?.generation === session.generation) return refreshInFlight.promise;
 
-  const request = { generation: session.generation, promise: runTokenRefresh(session) };
+  const request = {
+    generation: session.generation,
+    promise: runTokenRefresh(session, rejectedToken)
+  };
   refreshInFlight = request;
   try {
     return await request.promise;
@@ -265,17 +268,22 @@ async function refreshTokens(session: AuthSession): Promise<boolean> {
   }
 }
 
-async function runTokenRefresh(session: AuthSession): Promise<boolean> {
+async function runTokenRefresh(session: AuthSession, rejectedToken?: string): Promise<boolean> {
   const attempt = async (): Promise<boolean> => {
     assertAuthSessionCurrent(session);
     // Another tab may have rotated the token while this one waited for the
-    // cross-tab lock. Reuse that pair instead of rotating it again.
+    // cross-tab lock. Reuse that pair instead of rotating it again. A token the
+    // server just rejected must still be refreshed even when it looks unexpired
+    // locally (for example a restarted signer or a different server clock).
     const refreshToken = readAuth(AUTH_STORAGE_KEYS.refreshToken);
     if (!refreshToken) {
       await logout();
       return false;
     }
-    if (!isTokenExpired(readAuth(AUTH_STORAGE_KEYS.accessToken) ?? '')) return true;
+    const currentAccess = readAuth(AUTH_STORAGE_KEYS.accessToken) ?? '';
+    if (rejectedToken && currentAccess !== rejectedToken && !isTokenExpired(currentAccess))
+      return true;
+    if (!rejectedToken && !isTokenExpired(currentAccess)) return true;
 
     let response: Response;
     try {
@@ -320,7 +328,63 @@ async function runTokenRefresh(session: AuthSession): Promise<boolean> {
       { signal: sessionController.signal },
       attempt
     ) as Promise<boolean>;
-  return attempt();
+  return withStorageRefreshLease(session, attempt);
+}
+
+/**
+ * Serialise refresh rotation across tabs when Web Locks are unavailable. A
+ * short-lived localStorage lease is confirmed by reading it back and expires
+ * if its holder crashes, so one tab's 401 cannot clear a pair another tab is
+ * rotating. Storage that cannot hold a lease falls back to the guarded attempt.
+ */
+async function withStorageRefreshLease(
+  session: AuthSession,
+  attempt: () => Promise<boolean>
+): Promise<boolean> {
+  const key = 'morsewell:auth-refresh-lease';
+  const owner = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const leaseMs = 20_000;
+  const deadline = Date.now() + leaseMs + 500;
+  const read = () => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+  const parse = (value: string | null) => {
+    if (!value) return null;
+    const separator = value.indexOf('|');
+    const expires = Number(value.slice(0, separator));
+    return Number.isFinite(expires) ? { expires, owner: value.slice(separator + 1) } : null;
+  };
+  for (;;) {
+    assertAuthSessionCurrent(session);
+    const held = parse(read());
+    const now = Date.now();
+    if (!held || held.expires <= now) {
+      try {
+        localStorage.setItem(key, `${now + leaseMs}|${owner}`);
+      } catch {
+        return attempt();
+      }
+      if (parse(read())?.owner === owner) {
+        try {
+          return await attempt();
+        } finally {
+          if (parse(read())?.owner === owner) {
+            try {
+              localStorage.removeItem(key);
+            } catch {
+              // The lease expires on its own if storage cannot remove it.
+            }
+          }
+        }
+      }
+    }
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
 }
 
 /** Decode a JWT's payload claim set, or null when the token is malformed. */
@@ -379,7 +443,7 @@ export async function apiFetch(
 
   try {
     if (token && isTokenExpired(token)) {
-      const refreshed = await refreshTokens(session);
+      const refreshed = await refreshTokens(session, token);
       assertAuthSessionCurrent(session);
       token = refreshed ? readAuth(AUTH_STORAGE_KEYS.accessToken) : null;
     }
@@ -393,7 +457,7 @@ export async function apiFetch(
     assertAuthSessionCurrent(session);
 
     if (response.status === 401 && options.retryUnauthorized !== false) {
-      const refreshed = await refreshTokens(session);
+      const refreshed = await refreshTokens(session, token ?? undefined);
       assertAuthSessionCurrent(session);
       if (refreshed) {
         const renewedToken = readAuth(AUTH_STORAGE_KEYS.accessToken);

@@ -499,7 +499,7 @@
   "settings_data_title": "帳號歷史紀錄快取",
   "settings_data_description": "清除此瀏覽器中已下載的帳號歷史紀錄。裝置本機歷史紀錄、匯入紀錄和待上傳的資料將保留。",
   "settings_data_clear": "清除帳號歷史紀錄快取",
-  "settings_data_cleared": "帳號歷史紀錄快取已清除。",
+  "settings_data_cleared": "帳號歷史紀錄快取已清除。下次同步此帳號時將重新下載。",
   "settings_data_confirm": "清除此瀏覽器中已下載的帳號歷史紀錄？已儲存的歷史紀錄仍可從伺服器取得。",
   "settings_data_delete": "確認清除",
   "settings_data_error": "無法清除本機訓練資料。請重試。",

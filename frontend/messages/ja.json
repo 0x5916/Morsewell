@@ -499,7 +499,7 @@
   "settings_data_title": "アカウント履歴のキャッシュ",
   "settings_data_description": "このブラウザーにダウンロードしたアカウント履歴を消去します。端末のみの履歴、取り込み記録、同期待ちのアップロードは保持されます。",
   "settings_data_clear": "履歴キャッシュを消去",
-  "settings_data_cleared": "履歴キャッシュを消去しました。",
+  "settings_data_cleared": "履歴キャッシュを消去しました。次回このアカウントを同期したときに再ダウンロードされます。",
   "settings_data_confirm": "ダウンロードしたアカウント履歴をこのブラウザーから消去しますか？保存済みの履歴はサーバーに残ります。",
   "settings_data_delete": "消去を確認",
   "settings_data_error": "ローカルの練習データを削除できませんでした。もう一度お試しください。",

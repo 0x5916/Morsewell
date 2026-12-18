@@ -105,14 +105,13 @@ describe('migration banner state', () => {
     });
   });
 
-  it('warns signed-in users about unimported device history and guest checkpoints', () => {
+  it('warns signed-in users about unimported device history', () => {
     expect(
       resolveMigrationBanner(
         input({
           signedIn: true,
           owner: 'account:a',
-          hasUnimportedDeviceData: true,
-          hasUnclaimedCheckpoints: true
+          hasUnimportedDeviceData: true
         })
       )
     ).toMatchObject({
@@ -120,6 +119,18 @@ describe('migration banner state', () => {
       critical: true,
       tone: 'warning'
     });
+  });
+
+  it('does not raise a critical warning for non-importable guest checkpoints alone', () => {
+    expect(
+      resolveMigrationBanner(
+        input({
+          signedIn: true,
+          owner: 'account:a',
+          hasUnclaimedCheckpoints: true
+        })
+      )
+    ).toMatchObject({ kind: 'signed-in-empty', critical: false });
   });
 
   it('surfaces pending sync with a retry action', () => {

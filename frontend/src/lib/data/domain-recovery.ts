@@ -22,7 +22,7 @@ const databases = new Map<string, (factory?: IDBFactory) => Promise<IDBDatabase>
 ]);
 // Keep both ends allowlisted. Account tokens and browser session state stay on their origin.
 const preference =
-  /^(?:learn\.lesson(?:\.(?:unclaimed|account[.:][\w-]+(?::\d+)?))?|cw\.settings(?:\.updated_at)?\.v1(?:\.account\.[\w-]+)?|cw\.progress\.queue\.v1|theme|PARAGLIDE_LOCALE_PREF)$/;
+  /^(?:learn\.lesson(?:\.(?:unclaimed|account[.:][\w-]+(?::\d+)?))?|cw\.settings(?:\.updated_at)?\.v1(?:\.account\.[\w-]+)?|cw\.progress\.queue\.v1|theme|PARAGLIDE_LOCALE_PREF(?:\.(?:unclaimed|account[.:][\w-]+(?::\d+)?))?)$/;
 
 export interface DeviceDatabaseSnapshot {
   name: string;
