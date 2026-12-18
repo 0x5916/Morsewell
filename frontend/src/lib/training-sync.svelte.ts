@@ -20,7 +20,7 @@ const {
   diagnostics,
   snapshotDiagnostics: trainingSyncDiagnostics,
   countTrigger
-} = createSyncState({});
+} = createSyncState({ rejected: 0 });
 export { trainingSyncState, subscribeTrainingSync, trainingSyncDiagnostics };
 export type TrainingSyncSnapshot = typeof trainingSyncState;
 let mounts = 0;
@@ -40,21 +40,22 @@ async function readStatus(owner: string) {
   const db = await openTrainingDb();
   try {
     const repo = createTrainingSyncRepository(db, owner);
-    const [pending, rejected, lastSyncedAt] = await Promise.all([
+    const [pending, failures, lastSyncedAt] = await Promise.all([
       repo.countPending(),
       repo.getFailures(),
       repo.getLastSyncedAt()
     ]);
-    return { pending, error: rejected[0]?.permanentError ?? null, lastSyncedAt };
+    return { pending, rejected: failures.length, error: null, lastSyncedAt };
   } finally {
     db.close();
   }
 }
 async function refreshStatus(owner: string, generation: number) {
-  const { pending, error, lastSyncedAt } = await readStatus(owner);
+  const { pending, rejected, error, lastSyncedAt } = await readStatus(owner);
   if (mounted && getAuthSession().generation === generation && getTrainingOwner() === owner)
     publish({
       pending,
+      rejected,
       error: error ?? trainingSyncState.error,
       lastSyncedAt,
       ...(pending > 0 ? { synced: false } : {})
@@ -182,13 +183,14 @@ export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promis
         backoff = () => scheduleRetry(cause);
     }
 
-    const syncSucceeded = error === null;
     let pending = trainingSyncState.pending;
+    let rejected = trainingSyncState.rejected;
     let lastSyncedAt = trainingSyncState.lastSyncedAt;
     if (current()) {
       try {
         const status = await readStatus(owner);
         pending = status.pending;
+        rejected = status.rejected;
         error = status.error ?? error;
         lastSyncedAt = status.lastSyncedAt;
       } catch {
@@ -203,12 +205,15 @@ export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promis
     // An idle subscriber can retry immediately, including from inside publish().
     publish({
       pending,
+      rejected,
       error,
       lastSyncedAt,
-      synced: pending === 0 && error === null,
+      synced: pending === 0 && error === null && rejected === 0,
       syncing: false
     });
-    if (entry.rerun && syncSucceeded && !inFlight && current())
+    // A local save that arrived while this round was in flight is its own
+    // trigger; the previous round's outcome must not drop it.
+    if (entry.rerun && !inFlight && current())
       void syncTrainingNow({ force: options.force || entry.rerunForce, reason: 'rerun' });
   });
   inFlight = entry;
@@ -248,6 +253,24 @@ export async function importUnclaimedTraining(): Promise<number> {
   }
 }
 
+/** Acknowledge permanently rejected uploads and stop retrying them. */
+export async function discardRejectedTraining(): Promise<number> {
+  const owner = currentOwner();
+  if (!owner?.startsWith('account:')) return 0;
+  const session = getAuthSession();
+  const db = await openTrainingDb();
+  try {
+    const count = await createTrainingSyncRepository(db, owner).discardRejected();
+    if (mounted && isAuthSessionCurrent(session) && currentOwner() === owner) {
+      await refreshStatus(owner, session.generation);
+      if (count > 0 && currentOwner() === owner) void syncTrainingNow({ reason: 'local' });
+    }
+    return count;
+  } finally {
+    db.close();
+  }
+}
+
 /** Browser resources are created only when the root layout mounts. */
 export function initializeTrainingSync(): () => void {
   if (typeof window === 'undefined') return () => {};
@@ -273,6 +296,7 @@ export function initializeTrainingSync(): () => void {
       publish({
         owner,
         pending: 0,
+        rejected: 0,
         error: null,
         syncing: false,
         synced: false,

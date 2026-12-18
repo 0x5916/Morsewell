@@ -165,9 +165,15 @@ export async function clearTrainingCache(db: IDBDatabase): Promise<void> {
   }
   const affectedOwners = new Set<string>();
   await withTransaction(db, Object.values(OWNED_STORES), 'readwrite', async (stores) => {
-    if (await reqToPromise(stores[OWNED_STORES.outbox].count())) {
+    const outbox = await reqToPromise<
+      { ownerKey: string; kind: string; id: string; permanentError?: string }[]
+    >(stores[OWNED_STORES.outbox].getAll());
+    if (outbox.some((row) => !row.permanentError)) {
       throw new Error('Pending training uploads must be synchronized before clearing history');
     }
+    for (const row of outbox)
+      if (row.ownerKey.startsWith('account:'))
+        await reqToPromise(stores[OWNED_STORES.outbox].delete([row.ownerKey, row.kind, row.id]));
     const sessions = await reqToPromise<{ ownerKey: string; status: string }[]>(
       stores[OWNED_STORES.sessions].getAll()
     );
@@ -193,5 +199,7 @@ export async function clearTrainingCache(db: IDBDatabase): Promise<void> {
       }
     }
   });
-  for (const owner of affectedOwners) notifyTrainingDataChange(owner, true);
+  // Clearing a cache is not new training work: project the empty cache without
+  // triggering an upload or an immediate re-download.
+  for (const owner of affectedOwners) notifyTrainingDataChange(owner, false);
 }

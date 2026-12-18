@@ -8,6 +8,7 @@ import { openTrainingDb, reqToPromise, withTransaction } from './data/training-d
 import { OWNED_STORES } from './data/training-schema';
 import { openLearningPilotDb } from './data/learning-pilot';
 import { openLearningEvidenceDb } from './data/learning-evidence';
+import { payloadKey } from './data/owned-training';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   foreignId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -41,10 +42,11 @@ async function rows(db: IDBDatabase, name: string) {
 async function expectOwners(remaining: string[]) {
   for (const [i, db] of dbs.entries()) {
     for (const name of owned[i]) {
-      const records = (await rows(db, name)).filter((r) => r.key === 'checkpoint:copy');
-      expect(records.map((r) => r.owner ?? r.ownerKey).sort(), `${db.name} / ${name}`).toEqual(
-        [...remaining].sort()
-      );
+      const records = await rows(db, name);
+      expect(
+        [...new Set(records.map((r) => r.owner ?? r.ownerKey))].sort(),
+        `${db.name} / ${name}`
+      ).toEqual([...remaining].sort());
     }
   }
 }
@@ -111,14 +113,16 @@ const response = (status: number, epoch?: number) =>
     headers: epoch ? { 'X-Training-Epoch': String(epoch) } : undefined
   });
 
-it('clears only the confirmed generation including pending work and keeps user preferences and guest import assignments', async () => {
+it('clears the confirmed generation, carries pending work, and releases its import assignments', async () => {
   vi.mocked(apiFetch).mockResolvedValue(response(204, 2));
   await resetAccountProgress(new AbortController().signal);
   expect(getTrainingOwner()).toBe(later);
   await expectOwners([later, other, 'unclaimed']);
   expect(localStorage.getItem(preference)).toBe('mine');
-  expect((await rows(dbs[0], OWNED_STORES.imports)).map((r) => r.id)).toEqual(['a', 'b']);
-  expect((await rows(dbs[2], 'meta')).find((r) => r.key === 'import-owner')?.value).toBe(owner);
+  expect((await rows(dbs[0], OWNED_STORES.imports)).map((r) => r.id)).toEqual(['b']);
+  expect(
+    (await rows(dbs[2], 'meta')).map((r) => r.key).filter((key) => key.startsWith('import'))
+  ).toEqual(['import:b']);
 });
 it.each([403, 500, 204, 409])(
   'retains local data when the reset returns %s without a new epoch',
@@ -164,6 +168,28 @@ it('recovers from a local storage failure after server commit without repeating 
     vi.mocked(apiFetch).mock.calls.filter(([, init]) => init?.method === 'DELETE')
   ).toHaveLength(1);
   await expectOwners([later, other, 'unclaimed']);
+});
+it('carries pending account uploads into the adopted generation', async () => {
+  const record = { ownerKey: owner, id: 'pending', key: 'pending' };
+  await put(dbs[0], OWNED_STORES.attempts, record);
+  await put(dbs[0], OWNED_STORES.outbox, {
+    ownerKey: owner,
+    kind: 'attempt',
+    id: 'pending',
+    payload: { id: 'pending' },
+    payloadKey: payloadKey({ id: 'pending' }),
+    createdAt: new Date().toISOString(),
+    retryCount: 0
+  });
+  vi.mocked(apiFetch).mockResolvedValue(response(204, 2));
+  await resetAccountProgress(new AbortController().signal);
+  expect(getTrainingOwner()).toBe(later);
+  expect((await rows(dbs[0], OWNED_STORES.outbox)).filter((r) => r.id === 'pending')).toMatchObject(
+    [{ ownerKey: later }]
+  );
+  expect(
+    (await rows(dbs[0], OWNED_STORES.attempts)).filter((r) => r.id === 'pending')
+  ).toMatchObject([{ ownerKey: later }]);
 });
 it('erases every deleted-account generation, dedicated preferences, and its guest journals', async () => {
   localStorage.setItem(trainingEpochKey(id), '2');

@@ -37,6 +37,11 @@ function setAccount(username: string): void {
   localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, tokenFor(subject));
 }
 
+const lessonKey = (subject?: string) =>
+  `${CW_STORAGE_KEYS.lesson}${subject ? `.account:${subject}` : '.unclaimed'}`;
+const pageUpdatedKey = (subject?: string) =>
+  `${CW_STORAGE_KEYS.pageSettingsUpdatedAt}${subject ? `.account:${subject}` : '.unclaimed'}`;
+
 const settings = {
   cw_settings: {
     char_wpm: 25,
@@ -80,7 +85,8 @@ describe('settings synchronization session boundaries', () => {
     pending.resolve(settings);
     await rejected;
     expect(localStorage.getItem(CW_STORAGE_KEYS.cwSettings)).toBeNull();
-    expect(localStorage.getItem(CW_STORAGE_KEYS.lesson)).toBeNull();
+    expect(localStorage.getItem(lessonKey(ALICE_ID))).toBeNull();
+    expect(localStorage.getItem(lessonKey(BOB_ID))).toBeNull();
     expect(onLocale).not.toHaveBeenCalled();
     expect(saveCWSettings).not.toHaveBeenCalled();
     expect(savePageSettings).not.toHaveBeenCalled();
@@ -103,7 +109,7 @@ describe('settings synchronization session boundaries', () => {
     await rejected;
     expect(savePageSettings).not.toHaveBeenCalled();
     expect(onLocale).not.toHaveBeenCalled();
-    expect(localStorage.getItem(CW_STORAGE_KEYS.lesson)).toBeNull();
+    expect(localStorage.getItem(lessonKey(ALICE_ID))).toBeNull();
   });
 
   it('uses page edits made while a CW upload is pending', async () => {
@@ -117,8 +123,8 @@ describe('settings synchronization session boundaries', () => {
       onLocale
     });
     await vi.waitFor(() => expect(saveCWSettings).toHaveBeenCalledTimes(1));
-    localStorage.setItem(CW_STORAGE_KEYS.lesson, '7');
-    localStorage.setItem(CW_STORAGE_KEYS.pageSettingsUpdatedAt, '2026-02-01T00:00:00Z');
+    localStorage.setItem(lessonKey(ALICE_ID), '7');
+    localStorage.setItem(pageUpdatedKey(ALICE_ID), '2026-02-01T00:00:00Z');
     pending.resolve(undefined);
     await reconcile;
     expect(savePageSettings).toHaveBeenCalledWith({ language: 'en', cur_lesson: 7 });
@@ -136,7 +142,7 @@ describe('settings synchronization session boundaries', () => {
       char_wpm: 25,
       freq: 650
     });
-    expect(localStorage.getItem(CW_STORAGE_KEYS.lesson)).toBe('3');
+    expect(localStorage.getItem(lessonKey(ALICE_ID))).toBe('3');
     expect(onLocale).toHaveBeenCalledWith('ja', { navigate: false });
   });
 
@@ -193,6 +199,35 @@ describe('settings synchronization session boundaries', () => {
 
     setAccount('alice');
     expect(readClientCwSettings()).toMatchObject({ char_wpm: 22, freq: 620 });
+  });
+
+  it('does not upload a guest lesson preference to a fresh account or another account', async () => {
+    localStorage.removeItem(AUTH_STORAGE_KEYS.username);
+    localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
+    localStorage.setItem(lessonKey(), '20');
+    localStorage.setItem(pageUpdatedKey(), '2026-02-01T00:00:00Z');
+
+    for (const subject of [ALICE_ID, BOB_ID]) {
+      setAccount(subject === ALICE_ID ? 'alice' : 'bob');
+      vi.mocked(getSettings).mockResolvedValueOnce({
+        cw_settings: {
+          char_wpm: 20,
+          eff_wpm: 12,
+          freq: 600,
+          start_delay: 0.5,
+          updated_at: '0001-01-01T00:00:00Z'
+        },
+        page_settings: { language: 'en', cur_lesson: 1, updated_at: '0001-01-01T00:00:00Z' }
+      });
+      await reconcileSettingsWithServer({
+        maxLesson: 40,
+        fallbackLanguagePreference: 'en',
+        onLocale: vi.fn()
+      });
+      expect(savePageSettings).not.toHaveBeenCalled();
+      expect(localStorage.getItem(lessonKey(subject))).toBeNull();
+    }
+    expect(localStorage.getItem(lessonKey())).toBe('20');
   });
 
   it('fences restore results after switching accounts', async () => {

@@ -87,6 +87,14 @@ describe('migration banner state', () => {
     });
   });
 
+  it('surfaces permanently rejected training without a useless retry action', () => {
+    expect(
+      resolveMigrationBanner(
+        input({ signedIn: true, owner: 'account:a', training: { ...base.training, rejected: 1 } })
+      )
+    ).toMatchObject({ kind: 'sync-failed', critical: true, canRetry: false });
+  });
+
   it('directs signed-in users with history to verify sync status', () => {
     expect(
       resolveMigrationBanner(input({ signedIn: true, owner: 'account:a', hasHistory: true }))

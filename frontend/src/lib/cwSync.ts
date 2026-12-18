@@ -1,4 +1,4 @@
-import { getTrainingOwner, trainingEpoch } from './training-owner';
+import { getTrainingOwner } from './training-owner';
 import { notifyTrainingDataChange } from './data/training-data-events';
 import { assertAuthSessionCurrent, getAuthAccountId, getAuthSession } from '#lib/auth.ts';
 import {
@@ -110,8 +110,8 @@ export function applyPageLanguagePreference(
 }
 
 function pageStorageKey(key: string) {
-  const owner = getTrainingOwner();
-  return trainingEpoch(owner) > 1 ? `${key}.${owner}` : key;
+  // Every owner (guest and every account generation) has its own preference.
+  return `${key}.${getTrainingOwner()}`;
 }
 
 function touchLocalCwSettingsUpdatedAt(isoTimestamp: string = nowIso()): void {
@@ -120,7 +120,11 @@ function touchLocalCwSettingsUpdatedAt(isoTimestamp: string = nowIso()): void {
 
 /** Read the locally stored lesson number, clamped to the available lessons. */
 export function readStoredLesson(maxLesson: number): number {
-  const storedLessonString = storageGet(pageStorageKey(CW_STORAGE_KEYS.lesson));
+  let storedLessonString = storageGet(pageStorageKey(CW_STORAGE_KEYS.lesson));
+  // One-time guest fallback for the pre-owner-scoped key. Never read it for an
+  // account: it may belong to a guest or a previous account.
+  if (storedLessonString === null && getTrainingOwner() === 'unclaimed')
+    storedLessonString = storageGet(CW_STORAGE_KEYS.lesson);
   const parsedLesson = Number.parseInt(storedLessonString ?? '1', 10);
   return normalizeLesson(parsedLesson, maxLesson);
 }

@@ -37,11 +37,13 @@
   let retrying = $state(false);
 
   const input = $derived.by<MigrationBannerInput>(() => {
-    const current = context;
     const resolved = tryGetTrainingOwner();
+    const owner = resolved.ok ? resolved.owner : '';
+    // A context read for a previous owner must never render for the new one.
+    const current = context && context.owner === owner ? context : null;
     return {
-      signedIn: current?.signedIn ?? (resolved.ok && resolved.owner.startsWith('account:')),
-      owner: current?.owner ?? (resolved.ok ? resolved.owner : ''),
+      signedIn: current ? current.signedIn : resolved.ok && owner.startsWith('account:'),
+      owner: current?.owner ?? owner,
       contextLoaded: current !== null,
       contextError: current?.error ?? false,
       hasHistory: current?.hasHistory ?? false,
@@ -50,6 +52,7 @@
       hasUnclaimedCheckpoints: current?.hasUnclaimedCheckpoints ?? false,
       training: {
         pending: trainingSyncState.pending,
+        rejected: trainingSyncState.rejected,
         error: trainingSyncState.error,
         syncing: trainingSyncState.syncing,
         synced: trainingSyncState.synced
@@ -148,11 +151,12 @@
 
   async function refresh(delay = 0) {
     clearTimeout(refreshTimer);
+    // Invalidate any in-flight read as soon as a newer refresh is scheduled.
+    const version = ++refreshVersion;
     if (delay > 0) {
       refreshTimer = setTimeout(() => void refresh(), delay);
       return;
     }
-    const version = ++refreshVersion;
     try {
       const next = await loadMigrationBannerContext();
       if (!alive || version !== refreshVersion) return;
@@ -361,7 +365,8 @@
   .critical {
     position: fixed;
     inset-inline: 0;
-    top: calc(env(safe-area-inset-top) + var(--space-3));
+    /* Clear the sticky navbar so the account controls stay usable. */
+    top: calc(env(safe-area-inset-top) + var(--navbar-min-height) + var(--space-3));
     z-index: 80;
     width: min(calc(100vw - 2 * var(--space-4)), 46rem);
     max-height: min(70dvh, 40rem);

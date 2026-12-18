@@ -84,8 +84,22 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
     async getFailures(): Promise<FrozenOutboxRecord[]> {
       return (await readQueue()).filter((record) => record.permanentError);
     },
+    /** Drop permanently rejected uploads after the learner acknowledges them. */
+    async discardRejected(): Promise<number> {
+      const rejected = (await readQueue()).filter((record) => record.permanentError);
+      if (!rejected.length) return 0;
+      await withTransaction(db, OWNED_STORES.outbox, 'readwrite', async (stores) => {
+        for (const record of rejected)
+          if (record.ownerKey === ownerKey)
+            await reqToPromise(
+              stores[OWNED_STORES.outbox].delete([ownerKey, record.kind, record.id])
+            );
+      });
+      notifyTrainingDataChange(ownerKey, false, undefined, false);
+      return rejected.length;
+    },
     async countPending(): Promise<number> {
-      return (await readQueue()).length;
+      return (await readQueue()).filter((record) => !record.permanentError).length;
     },
     async getSessionDependencies(
       record: FrozenOutboxRecord
@@ -205,6 +219,35 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
                 store.get([ownerKey, record.id])
               );
               if (existing && payloadKey(stripOwner(existing)) === payloadKey(record)) continue;
+              // The wire contract cannot carry the local prompts-advanced count:
+              // it uploads attempt_count. Keep a completed guided record's local
+              // count when the downloaded session is the same event manifest.
+              const incomingSession = 'mode' in record ? (record as HistorySessionRecord) : null;
+              const savedSession =
+                existing && 'mode' in existing ? (existing as Owned<HistorySessionRecord>) : null;
+              if (
+                savedSession &&
+                incomingSession &&
+                incomingSession.mode === 'guided' &&
+                savedSession.mode === 'guided' &&
+                incomingSession.status === 'completed' &&
+                savedSession.status === 'completed' &&
+                savedSession.promptCount === incomingSession.promptCount &&
+                (savedSession.completedPromptCount ?? 0) >
+                  (incomingSession.completedPromptCount ?? 0) &&
+                (savedSession.eventIds ?? []).length === (incomingSession.eventIds ?? []).length &&
+                [...(savedSession.eventIds ?? [])].sort().join('\n') ===
+                  [...(incomingSession.eventIds ?? [])].sort().join('\n')
+              ) {
+                const merged = {
+                  ...incomingSession,
+                  completedPromptCount: savedSession.completedPromptCount
+                };
+                if (payloadKey(stripOwner(savedSession)) === payloadKey(merged)) continue;
+                await reqToPromise(store.put({ ...merged, ownerKey }));
+                changed = true;
+                continue;
+              }
               if ('mode' in record && record.mode === 'practice') {
                 const local = await reqToPromise<Owned<HistorySessionRecord> | undefined>(
                   store.get([ownerKey, record.id])
@@ -255,7 +298,9 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           );
           return (
             attempts.filter((record) => !assigned.has(`attempt:${record.id}`)).length +
-            sessions.filter((record) => !assigned.has(`session:${record.id}`)).length
+            sessions.filter(
+              (record) => isNativeSession(record) && !assigned.has(`session:${record.id}`)
+            ).length
           );
         }
       );
@@ -376,9 +421,16 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
         ],
         'readwrite',
         async (stores) => {
-          if (await reqToPromise(stores[OWNED_STORES.outbox].index('ownerKey').count(ownerKey)))
+          const queued = await reqToPromise<FrozenOutboxRecord[]>(
+            stores[OWNED_STORES.outbox].index('ownerKey').getAll(ownerKey)
+          );
+          if (queued.some((record) => !record.permanentError))
             throw new Error(
               'Pending training uploads must be synchronized before clearing history'
+            );
+          for (const record of queued)
+            await reqToPromise(
+              stores[OWNED_STORES.outbox].delete([ownerKey, record.kind, record.id])
             );
           const sessions = await reqToPromise<Owned<HistorySessionRecord>[]>(
             stores[OWNED_STORES.sessions].getAll()
@@ -401,7 +453,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           await bumpTrainingContentRevision(stores, ownerKey);
         }
       );
-      notifyTrainingDataChange(ownerKey, true);
+      notifyTrainingDataChange(ownerKey, false);
     }
   };
 }

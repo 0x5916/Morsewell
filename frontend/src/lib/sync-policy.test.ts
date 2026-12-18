@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { SYNC_STALE_AFTER_MS, isSyncFresh } from './sync-policy';
+import { describe, expect, it, vi } from 'vitest';
+import { SYNC_STALE_AFTER_MS, isSyncFresh, listenForWake } from './sync-policy';
 
 describe('synchronization freshness policy', () => {
   const now = Date.parse('2026-12-12T00:00:00.000Z');
@@ -18,5 +18,24 @@ describe('synchronization freshness policy', () => {
   it('does not suppress synchronization forever on clock skew', () => {
     expect(isSyncFresh(new Date(now + 30_000).toISOString(), now)).toBe(true);
     expect(isSyncFresh(new Date(now + 120_000).toISOString(), now)).toBe(false);
+  });
+});
+
+describe('wake coalescing', () => {
+  it('does not swallow reconnect behind an offline focus', () => {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', doc);
+    try {
+      const calls: string[] = [];
+      const stop = listenForWake((reason) => calls.push(reason));
+      win.dispatchEvent(new Event('focus'));
+      win.dispatchEvent(new Event('online'));
+      expect(calls).toEqual(['wake', 'online']);
+      stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

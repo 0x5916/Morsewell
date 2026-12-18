@@ -154,7 +154,7 @@ describe('Owner-scoped training persistence', () => {
     await sync.reject((await sync.getPending())[0], 'ID_CONFLICT', true);
     expect(await sync.getPending()).toHaveLength(1);
     expect(await sync.getFailures()).toHaveLength(1);
-    expect(await sync.countPending()).toBe(2);
+    expect(await sync.countPending()).toBe(1);
     await expect(sync.clearDownloadedCache()).rejects.toThrow('Pending training uploads');
     await expect(clearTrainingCache(db)).rejects.toThrow('Pending training uploads');
   });
@@ -449,8 +449,8 @@ describe('Owner-scoped training persistence', () => {
     }
     expect(changes).toEqual(
       expect.arrayContaining([
-        { ownerKey: account, local: true, content: true },
-        { ownerKey: other, local: true, content: true }
+        { ownerKey: account, local: false, content: true },
+        { ownerKey: other, local: false, content: true }
       ])
     );
     expect(changes).toHaveLength(2);

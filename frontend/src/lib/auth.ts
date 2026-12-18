@@ -55,8 +55,20 @@ function readAuth(key: string): string | null {
     : null;
 }
 
+// Token rotation is not a different account. Fence on the account identity
+// (username and immutable JWT subject) so a refresh in another tab does not
+// invalidate this tab's session.
+function accountIdentity(): string {
+  const token = readAuth(AUTH_STORAGE_KEYS.accessToken);
+  const subject = token ? decodeJwtPayload(token)?.sub : null;
+  return JSON.stringify([
+    readAuth(AUTH_STORAGE_KEYS.username),
+    typeof subject === 'string' ? subject : null
+  ]);
+}
+
 function rememberIdentity(): void {
-  storedIdentity = JSON.stringify(Object.values(AUTH_STORAGE_KEYS).map(readAuth));
+  storedIdentity = accountIdentity();
 }
 
 function advanceSession(): void {
@@ -68,8 +80,7 @@ function advanceSession(): void {
 
 /** Snapshot for fencing asynchronous account work. Token refresh keeps this identity. */
 export function getAuthSession(): AuthSession {
-  const identity = JSON.stringify(Object.values(AUTH_STORAGE_KEYS).map(readAuth));
-  if (identity !== storedIdentity) advanceSession();
+  if (accountIdentity() !== storedIdentity) advanceSession();
   return { generation, username: readAuth(AUTH_STORAGE_KEYS.username) };
 }
 
@@ -255,40 +266,61 @@ async function refreshTokens(session: AuthSession): Promise<boolean> {
 }
 
 async function runTokenRefresh(session: AuthSession): Promise<boolean> {
-  const refreshToken = readAuth(AUTH_STORAGE_KEYS.refreshToken);
-  if (!refreshToken) {
-    await logout();
-    return false;
-  }
-
-  let response: Response;
-  try {
-    response = await fetchApiResponse(`${API_BASE}/auth/refresh`, {
-      method: 'POST',
-      signal: sessionController.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken })
-    });
-  } catch (error) {
+  const attempt = async (): Promise<boolean> => {
     assertAuthSessionCurrent(session);
-    // A deadline is not a server rejection: retain credentials and let the caller retry.
-    if (error instanceof RequestTimeoutError) throw error;
-    // Network/transport failure: do not force logout.
-    return false;
-  }
-
-  assertAuthSessionCurrent(session);
-  if (!response.ok) {
-    if (response.status === 400 || response.status === 401 || response.status === 403) {
+    // Another tab may have rotated the token while this one waited for the
+    // cross-tab lock. Reuse that pair instead of rotating it again.
+    const refreshToken = readAuth(AUTH_STORAGE_KEYS.refreshToken);
+    if (!refreshToken) {
       await logout();
+      return false;
     }
-    return false;
-  }
+    if (!isTokenExpired(readAuth(AUTH_STORAGE_KEYS.accessToken) ?? '')) return true;
 
-  const data = await response.json();
-  assertAuthSessionCurrent(session);
-  persistTokens(data.access_token, data.refresh_token, session.username ?? '');
-  return true;
+    let response: Response;
+    try {
+      response = await fetchApiResponse(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        signal: sessionController.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken })
+      });
+    } catch (error) {
+      assertAuthSessionCurrent(session);
+      // A deadline is not a server rejection: retain credentials and let the caller retry.
+      if (error instanceof RequestTimeoutError) throw error;
+      // Network/transport failure: do not force logout.
+      return false;
+    }
+
+    assertAuthSessionCurrent(session);
+    if (!response.ok) {
+      if (
+        (response.status === 400 || response.status === 401 || response.status === 403) &&
+        readAuth(AUTH_STORAGE_KEYS.refreshToken) === refreshToken
+      ) {
+        await logout();
+      }
+      return false;
+    }
+
+    const data = await response.json();
+    assertAuthSessionCurrent(session);
+    // A rotation that raced this response must not overwrite the newer pair.
+    if (readAuth(AUTH_STORAGE_KEYS.refreshToken) !== refreshToken) return true;
+    persistTokens(data.access_token, data.refresh_token, session.username ?? '');
+    return true;
+  };
+
+  const locks =
+    typeof window === 'undefined' || typeof document === 'undefined' ? undefined : navigator.locks;
+  if (locks?.request)
+    return locks.request(
+      'morsewell:auth-refresh',
+      { signal: sessionController.signal },
+      attempt
+    ) as Promise<boolean>;
+  return attempt();
 }
 
 /** Decode a JWT's payload claim set, or null when the token is malformed. */

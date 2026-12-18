@@ -14,6 +14,7 @@
     expanded = false,
     onSync,
     onImport,
+    onDiscard,
     unclaimedCount = 0,
     importing = false
   }: {
@@ -29,6 +30,7 @@
     expanded?: boolean;
     onSync?: () => void;
     onImport?: () => void;
+    onDiscard?: () => void;
     unclaimedCount?: number;
     importing?: boolean;
   } = $props();
@@ -77,6 +79,11 @@
             })}
           </li>{/if}
       </ul>
+      {#if rejected > 0 && onDiscard}
+        <button type="button" class="btn-ghost" onclick={onDiscard}>
+          {m.history_sync_discard_rejected()}
+        </button>
+      {/if}
     {:else if !synced}
       <p class="sync-state">
         <HardDrive size={16} aria-hidden="true" />{m.history_saved_device()}

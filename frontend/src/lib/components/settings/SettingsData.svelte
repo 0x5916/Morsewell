@@ -6,6 +6,7 @@
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { Trash2 } from '@lucide/svelte';
+  import { discardRejectedTraining } from '#lib/training-sync.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
 
   let {
@@ -20,6 +21,16 @@
   let clearSuccess = $state(false);
   let clearing = $state(false);
   let clearError = $state('');
+
+  async function handleDiscardRejected() {
+    if (clearing) return;
+    clearing = true;
+    try {
+      await discardRejectedTraining();
+    } finally {
+      clearing = false;
+    }
+  }
 
   async function handleClearLocalData() {
     if (clearing) return;
@@ -57,7 +68,7 @@
     id="sync-storage-title"
     class={detail ? 'page-title' : 'card-title'}>{m.settings_sync_storage_title()}</svelte:element
   >
-  <TrainingSyncStatus {...sync} expanded />
+  <TrainingSyncStatus {...sync} expanded onDiscard={handleDiscardRejected} />
   <p class="field-hint">
     {sync.owner === 'unclaimed' ? m.review_local_only() : m.review_local_legacy()}
   </p>

@@ -15,9 +15,12 @@ async function adoptEpoch(owner: string, next: number) {
     throw new Error('Invalid training generation');
   // Publish only after all three databases have been cleared. A storage failure
   // leaves the previous generation fenced at the server and can safely retry.
-  await clearLearningPartition(owner);
+  // Pending local work is carried into the new generation instead of erased.
+  const accountId = owner.split(':')[1];
+  const nextOwner = next === 1 ? `account:${accountId}` : `account:${accountId}:${next}`;
+  await clearLearningPartition(owner, false, nextOwner);
   if (getTrainingOwner() === owner) {
-    publishTrainingEpoch(owner.split(':')[1], next);
+    publishTrainingEpoch(accountId, next);
   }
 }
 
@@ -63,8 +66,8 @@ export async function clearDeletedAccountData(owner: string) {
     const base = `account:${id}:`;
     for (const key of Object.keys(localStorage))
       if (
-        [CW_STORAGE_KEYS.lesson, CW_STORAGE_KEYS.pageSettingsUpdatedAt].some((name) =>
-          key.startsWith(`${name}.${base}`)
+        [CW_STORAGE_KEYS.lesson, CW_STORAGE_KEYS.pageSettingsUpdatedAt].some(
+          (name) => key.startsWith(`${name}.account.${id}`) || key.startsWith(`${name}.${base}`)
         )
       )
         localStorage.removeItem(key);

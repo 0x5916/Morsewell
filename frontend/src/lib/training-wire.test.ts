@@ -141,6 +141,24 @@ describe('Training V1 wire mapping', () => {
       occurredAtSource: 'client_end'
     });
   });
+  it("keeps a completed guided session's prompts-advanced count separate from attempts", () => {
+    const wire = {
+      ...nativeWire(),
+      mode: 'guided',
+      status: 'completed',
+      prompt_count: 15,
+      attempt_count: 13,
+      event_ids: Array.from({ length: 13 }, (_, i) => `evidence-${i}`)
+    };
+    expect(sessionFromWire(wire)).toMatchObject({
+      promptCount: 15,
+      completedPromptCount: 15
+    });
+    expect(sessionFromWire({ ...wire, status: 'abandoned' })).toMatchObject({
+      promptCount: 15,
+      completedPromptCount: 13
+    });
+  });
   it('preserves unknown legacy mode, measurements and timing as unknown', () => {
     const restored = sessionFromWire({
       session_id: 'legacy:row',

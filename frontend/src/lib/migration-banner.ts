@@ -19,6 +19,7 @@ export interface MigrationBannerInput {
   hasUnclaimedCheckpoints: boolean;
   training: {
     pending: number;
+    rejected?: number;
     error: string | null;
     syncing: boolean;
     synced: boolean;
@@ -57,6 +58,7 @@ export function resolveMigrationBanner(input: MigrationBannerInput): MigrationBa
 
   const syncFailed =
     Boolean(input.training.error) ||
+    (input.training.rejected ?? 0) > 0 ||
     input.learning.rejected > 0 ||
     input.learning.blocked > 0 ||
     Boolean(input.learning.error) ||

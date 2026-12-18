@@ -88,8 +88,9 @@ export async function loadMigrationBannerContext(): Promise<MigrationBannerConte
 
   const guestEvidence = guestEvidenceCount + (guestEvidenceBlocked ? 1 : 0);
   const hasUnclaimedCheckpoints = signedIn && unclaimedCheckpoints.length > 0;
-  const hasUnimportedDeviceData =
-    signedIn && (unimportedTraining > 0 || guestEvidenceCount > 0 || guestEvidenceBlocked);
+  // Guest evidence assigned to another account cannot be imported from here.
+  // It is not unimported work, so it must not raise the critical warning.
+  const hasUnimportedDeviceData = signedIn && (unimportedTraining > 0 || guestEvidenceCount > 0);
 
   return {
     owner,

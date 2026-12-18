@@ -125,6 +125,8 @@ export function sessionFromWire(value: unknown): HistorySessionRecord {
     throw new Error('Invalid training score');
   const optionalTime = (v: unknown) => (v == null ? undefined : timestamp(v));
   const optionalInt = (v: unknown) => (v == null ? undefined : integer(v));
+  const promptCount = optionalInt(s.prompt_count);
+  const attemptCount = optionalInt(s.attempt_count);
   const record: HistorySessionRecord = {
     schemaVersion: 1,
     id: identity(s.session_id),
@@ -141,8 +143,11 @@ export function sessionFromWire(value: unknown): HistorySessionRecord {
     effWpm: optionalInt(s.eff_wpm),
     freqHz: optionalInt(s.freq_hz),
     status: s.status as 'completed' | 'abandoned',
-    promptCount: optionalInt(s.prompt_count),
-    completedPromptCount: optionalInt(s.attempt_count),
+    promptCount,
+    // A completed guided session advanced every prompt, including introductions;
+    // attempt_count only counts scored attempts on the wire.
+    completedPromptCount:
+      !legacy && s.status === 'completed' && s.mode === 'guided' ? promptCount : attemptCount,
     eventIds: s.event_ids.map(identity)
   };
   if (

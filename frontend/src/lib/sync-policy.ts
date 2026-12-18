@@ -37,10 +37,13 @@ export function listenForWake(
   let lastWakeAt = 0;
   const wake = (event: Event) => {
     if (document.visibilityState === 'hidden') return;
+    const online = event.type === 'online';
     const now = Date.now();
-    if (now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) return onCoalesced?.();
+    // Reconnecting is a distinct transition: an offline focus may have been a
+    // no-op, so never let it swallow the following online event.
+    if (!online && now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) return onCoalesced?.();
     lastWakeAt = now;
-    onWake(event.type === 'online' ? 'online' : 'wake');
+    onWake(online ? 'online' : 'wake');
   };
   window.addEventListener('online', wake);
   window.addEventListener('focus', wake);
