@@ -11,8 +11,8 @@ func TestLoadMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 2 {
-		t.Fatalf("embedded migrations = %d, want 2", len(migrations))
+	if len(migrations) != 3 {
+		t.Fatalf("embedded migrations = %d, want 3", len(migrations))
 	}
 	expected := []struct {
 		version  int64
@@ -21,6 +21,7 @@ func TestLoadMigrations(t *testing.T) {
 	}{
 		{1, "baseline", "863ca552e836d1da0d6c730663f7e1b8d115e651958aa5839096fab1bbac060e"},
 		{2, "normalize_legacy_indexes", "770f3b34d79d9163d10969e12fe56d28a682cfef5a62377f607bdd0b61b7ce48"},
+		{3, "learning_reset_metadata", "0f42a0e125171eae9c14c9c8c6ed87cffdcd444f3c94eb74149496bba9c9448c"},
 	}
 	for index, want := range expected {
 		got := migrations[index]
@@ -34,8 +35,8 @@ func TestLoadMigrations(t *testing.T) {
 			t.Fatalf("migration %d has empty SQL", got.Version)
 		}
 	}
-	if required := requiredVersion(migrations); required != 2 {
-		t.Fatalf("required version = %d, want 2", required)
+	if required := requiredVersion(migrations); required != 3 {
+		t.Fatalf("required version = %d, want 3", required)
 	}
 }
 

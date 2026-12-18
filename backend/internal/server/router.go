@@ -174,7 +174,7 @@ func CORSSetup(engine *gin.Engine) {
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/v1/training/") || strings.HasPrefix(path, "/v2/training/") || path == "/v1/cw/progress" || path == "/v1/user/progress" || path == "/v1/settings/page" {
 			allow += ", " + common.TrainingEpochHeader
-			expose += ", " + common.TrainingEpochHeader
+			expose += ", " + common.TrainingEpochHeader + ", " + common.TrainingResetAtHeader + ", " + common.TrainingServerTimeHeader
 		}
 		c.Header("Access-Control-Allow-Headers", allow)
 		c.Header("Access-Control-Expose-Headers", expose)

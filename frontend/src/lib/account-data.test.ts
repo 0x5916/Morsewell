@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { apiFetch } from './auth';
-import { getSettings } from './api';
 import { clearDeletedAccountData, requestTrainingData, resetAccountProgress } from './account-data';
 import { trainingEpochKey, getTrainingOwner } from './training-owner';
 import { CW_STORAGE_KEYS } from './storageKeys';
@@ -24,7 +23,6 @@ vi.mock('./auth', () => ({
   assertAuthSessionCurrent: vi.fn(),
   apiFetch: vi.fn()
 }));
-vi.mock('./api', () => ({ getSettings: vi.fn() }));
 const preference = `${CW_STORAGE_KEYS.cwSettings}.account.${id}`;
 const peerPreference = `${CW_STORAGE_KEYS.cwSettings}.account.${foreignId}`;
 const openDb = [openTrainingDb, openLearningPilotDb, openLearningEvidenceDb];
@@ -59,16 +57,6 @@ async function put(db: IDBDatabase, store: string, record: object) {
 }
 beforeEach(async () => {
   vi.mocked(apiFetch).mockReset();
-  vi.mocked(getSettings)
-    .mockReset()
-    .mockResolvedValue({
-      cw_settings: { char_wpm: 20, eff_wpm: 12, freq: 600, start_delay: 0.5 },
-      page_settings: {
-        language: 'auto',
-        cur_lesson: 1,
-        updated_at: '2026-12-18T08:00:00.000Z'
-      }
-    });
   const values: Record<string, string> = {};
   const storage = Object.assign(values, {
     getItem: (key: string) => values[key] ?? null,
@@ -121,10 +109,24 @@ afterEach(() => {
   dbs.forEach((db) => db.close());
   vi.unstubAllGlobals();
 });
-const response = (status: number, epoch?: number) =>
+const response = (
+  status: number,
+  epoch?: number,
+  metadata: { resetAt?: string; serverTime?: string } = {}
+) =>
   new Response(null, {
     status,
-    headers: epoch ? { 'X-Training-Epoch': String(epoch) } : undefined
+    headers: epoch
+      ? {
+          'X-Training-Epoch': String(epoch),
+          ...(epoch > 1
+            ? {
+                'X-Training-Reset-At': metadata.resetAt ?? '2026-12-18T08:00:00.000Z',
+                'X-Training-Server-Time': metadata.serverTime ?? new Date().toISOString()
+              }
+            : {})
+        }
+      : undefined
   });
 
 it('clears the confirmed generation, carries pending work, and releases its import assignments', async () => {
@@ -421,6 +423,83 @@ it('keeps a pre-reset in-progress session that has post-reset activity with all 
     ['attempt', 'active-b']
   ]);
 });
+it.each([3_600_000, -3_600_000])(
+  'projects the immutable reset boundary into a device clock skewed by %d ms',
+  async (offset) => {
+    const realNow = Date.parse('2026-12-18T10:00:00.000Z');
+    const realReset = realNow - 5_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(realNow + offset);
+    try {
+      const localTime = (real: number) => new Date(real + offset).toISOString();
+      for (const [id, realCompleted] of [
+        ['pre-reset', realReset - 2_000],
+        ['post-reset', realReset + 2_000]
+      ] as const) {
+        const at = localTime(realCompleted);
+        const session = {
+          schemaVersion: 1,
+          id,
+          mode: 'practice',
+          sourceKind: 'native',
+          step: 1,
+          status: 'completed',
+          accuracy: 0.9,
+          startedAt: at,
+          completedAt: at,
+          occurredAt: at,
+          occurredAtSource: 'client_end',
+          charWpm: 20,
+          effWpm: 12,
+          freqHz: 600,
+          promptCount: 1,
+          completedPromptCount: 1,
+          eventIds: []
+        };
+        await put(dbs[0], OWNED_STORES.sessions, { ...session, ownerKey: owner });
+        await put(dbs[0], OWNED_STORES.outbox, {
+          ownerKey: owner,
+          kind: 'session',
+          id,
+          payload: session,
+          payloadKey: payloadKey(session),
+          createdAt: at,
+          retryCount: 0
+        });
+      }
+      vi.mocked(apiFetch).mockResolvedValueOnce(
+        response(409, 2, {
+          resetAt: new Date(realReset).toISOString(),
+          serverTime: new Date(realNow).toISOString()
+        })
+      );
+      await expect(requestTrainingData(owner, '/training/changes')).rejects.toThrow();
+      expect(getTrainingOwner()).toBe(later);
+      // Only the epoch response was needed; mutable page settings were not consulted.
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+      const sessions = (await rows(dbs[0], OWNED_STORES.sessions)).filter(
+        (r) => r.ownerKey !== other && r.id !== 'row'
+      );
+      expect(sessions.map((r) => r.id)).toEqual(['post-reset']);
+      const outbox = (await rows(dbs[0], OWNED_STORES.outbox)).filter(
+        (r) => r.ownerKey !== other && r.id !== 'row'
+      );
+      expect(outbox.map((r) => r.id)).toEqual(['post-reset']);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  }
+);
+
+it('rejects adoption when reliable reset metadata is missing', async () => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(
+    new Response(null, { status: 409, headers: { 'X-Training-Epoch': '2' } })
+  );
+  await expect(requestTrainingData(owner, '/training/changes')).rejects.toThrow(
+    'Training reset metadata unavailable'
+  );
+  expect(getTrainingOwner()).toBe(owner);
+});
+
 it('erases every deleted-account generation, dedicated preferences, and its guest journals', async () => {
   localStorage.setItem(trainingEpochKey(id), '2');
   localStorage.setItem(`${CW_STORAGE_KEYS.lesson}.account:${id}`, '12');

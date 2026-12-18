@@ -112,6 +112,7 @@ func (h TrainingHandler) PostEventsBatch(c *gin.Context) {
 			if err != nil {
 				return err
 			}
+			common.SetTrainingEpochMetadata(c, state.ResetAt)
 			if err := common.CheckTrainingEpoch(c, state.FeedEpoch); err != nil {
 				return err
 			}

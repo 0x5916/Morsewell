@@ -13,6 +13,7 @@ import {
   readClientPageSettings,
   reconcileSettingsWithServer,
   restoreSettingsFromServer,
+  savePageLanguagePreference,
   saveClientCwSettings
 } from '#lib/cwSync.ts';
 
@@ -288,6 +289,18 @@ describe('settings synchronization session boundaries', () => {
     expect(localStorage.getItem(languageKey(BOB_ID))).toBe('auto');
     expect(localStorage.getItem(languageKey(ALICE_ID))).toBe('de');
     expect(readClientPageSettings(1, 40, 'de').language).toBe('auto');
+  });
+
+  it('persists an explicit signed-in language choice for other devices but not for guests', async () => {
+    localStorage.setItem(lessonKey(ALICE_ID), '7');
+    setAccount('alice');
+    await savePageLanguagePreference('de', 40);
+    expect(savePageSettings).toHaveBeenCalledWith({ language: 'de', cur_lesson: 7 });
+    vi.mocked(savePageSettings).mockClear();
+    localStorage.removeItem(AUTH_STORAGE_KEYS.username);
+    localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
+    await savePageLanguagePreference('de', 40);
+    expect(savePageSettings).not.toHaveBeenCalled();
   });
 
   it('fences restore results after switching accounts', async () => {

@@ -56,7 +56,8 @@
     readClientPageSettings,
     readStoredLesson,
     restoreSettingsFromServer,
-    saveClientCwSettings
+    saveClientCwSettings,
+    savePageLanguagePreference
   } from '#lib/cwSync.ts';
   import { localizeApiError } from '#lib/errorLocalization.ts';
   import type { AudioEngine } from '#lib/audio/engine.ts';
@@ -491,10 +492,14 @@
     }
   }
 
-  // Language applies immediately through the shared synchronization helper.
-  // Saving advanced preferences covers the stored lesson only.
+  // Language applies immediately and persists for the account so other
+  // devices pick it up; saving advanced preferences still covers the lesson.
   function applyLanguageChange(next: LocalePreference) {
     applyPageLanguagePreference(next, setLangPreference);
+    const current = sessionScope.capture();
+    void savePageLanguagePreference(next, LESSONS.length).catch((err) => {
+      if (current()) pageError = localizeApiError(err, () => m.settings_save_error());
+    });
   }
 
   async function saveEmail(e: SubmitEvent) {

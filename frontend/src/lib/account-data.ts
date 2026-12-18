@@ -1,5 +1,4 @@
 import { apiFetch, getAuthSession, assertAuthSessionCurrent } from './auth';
-import { getSettings } from './api';
 import { clearLearningPartition } from './data/clear-account';
 import { CW_STORAGE_KEYS } from './storageKeys';
 import { LOCALE_PREFERENCE_STORAGE_KEY } from './locale';
@@ -28,15 +27,17 @@ async function adoptEpoch(owner: string, next: number, carryAfter: number) {
 }
 
 /**
- * A progress reset stamps the account's server page settings. That persisted
- * server timestamp is the reset boundary used to tell post-reset offline work
- * from history the reset intentionally deleted.
+ * The reset generation carries its immutable server reset time together with
+ * the server clock at response time. Project the reset instant into this
+ * device's clock domain so offline records timestamped by the same device
+ * compare correctly even when the device clock differs from the server.
  */
-async function remoteResetBoundary(): Promise<number> {
-  const settings = await getSettings();
-  const at = Date.parse(settings.page_settings.updated_at ?? '');
-  if (!Number.isFinite(at) || at <= 0) throw new Error('Training reset boundary unavailable');
-  return at;
+function resetBoundary(response: Response): number {
+  const resetAt = Date.parse(response.headers.get('X-Training-Reset-At') ?? '');
+  const serverTime = Date.parse(response.headers.get('X-Training-Server-Time') ?? '');
+  if (!Number.isFinite(resetAt) || resetAt <= 0 || !Number.isFinite(serverTime))
+    throw new Error('Training reset metadata unavailable');
+  return resetAt + (Date.now() - serverTime);
 }
 
 export async function requestTrainingData(owner: string, path: string, init: RequestInit = {}) {
@@ -47,8 +48,7 @@ export async function requestTrainingData(owner: string, path: string, init: Req
   const res = await apiFetch(path, { ...init, headers });
   const next = Number(res.headers.get(header));
   if ((res.ok || res.status === 409 || res.status === 410) && next > trainingEpoch(owner)) {
-    const boundary = res.status === 204 ? Date.now() : await remoteResetBoundary();
-    await adoptEpoch(owner, next, boundary);
+    await adoptEpoch(owner, next, resetBoundary(res));
     throw new DOMException('Training history changed', 'AbortError');
   }
   return res;
@@ -67,7 +67,7 @@ export async function resetAccountProgress(signal: AbortSignal) {
   // generation without issuing a second deletion against newly recorded work.
   if (res.status !== 204 && res.status !== 409) throw new Error('Progress reset failed');
   const next = Number(res.headers.get(header));
-  await adoptEpoch(owner, next, res.status === 204 ? Date.now() : await remoteResetBoundary());
+  await adoptEpoch(owner, next, resetBoundary(res));
   assertAuthSessionCurrent(session);
   if (res.status === 409) throw new Error('Progress changed, confirm the reset again');
 }

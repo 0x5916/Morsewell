@@ -109,6 +109,18 @@ export function applyPageLanguagePreference(
   touchLocalPageSettingsUpdatedAt();
 }
 
+/** Persist an explicit signed-in language choice so other devices adopt it. */
+export async function savePageLanguagePreference(
+  preference: LocalePreference,
+  maxLesson: number
+): Promise<void> {
+  if (!getTrainingOwner().startsWith('account:')) return;
+  await savePageSettings({
+    language: normalizeLocalePreference(preference),
+    cur_lesson: readStoredLesson(maxLesson)
+  });
+}
+
 function pageStorageKey(key: string) {
   // Every owner (guest and every account generation) has its own preference.
   return `${key}.${getTrainingOwner()}`;

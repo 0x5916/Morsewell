@@ -4,11 +4,14 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 const TrainingEpochHeader = "X-Training-Epoch"
+const TrainingResetAtHeader = "X-Training-Reset-At"
+const TrainingServerTimeHeader = "X-Training-Server-Time"
 
 var errStaleTrainingEpoch = errors.New("training generation has changed")
 
@@ -31,4 +34,13 @@ func RespondStaleTrainingEpoch(c *gin.Context, err error) bool {
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusConflict, NewErrorResponse("TRAINING_EPOCH_CHANGED", "Learning progress has been reset. Reload the current history."))
 	return true
+}
+
+// SetTrainingEpochMetadata publishes the immutable reset time of the current
+// generation together with the server clock used to align device clocks.
+func SetTrainingEpochMetadata(c *gin.Context, resetAt *time.Time) {
+	c.Header(TrainingServerTimeHeader, time.Now().UTC().Format(time.RFC3339Nano))
+	if resetAt != nil && !resetAt.IsZero() {
+		c.Header(TrainingResetAtHeader, resetAt.UTC().Format(time.RFC3339Nano))
+	}
 }
