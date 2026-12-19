@@ -116,7 +116,7 @@
   {:else}
     <div class="reply-main">
       <div class="meta-row">
-        <span class="reply-author">{authorLabel(reply.author)}</span>
+        <span class="text-primary font-semibold">{authorLabel(reply.author)}</span>
         {#if isOp}
           <span class="chip">{m.forum_op_tag()}</span>
         {/if}
@@ -127,10 +127,10 @@
       </div>
       {#if parentMissing}
         <p class="reply-context">
-          <span class="reply-context-icon" aria-hidden="true">
+          <span class="flex-none inline-flex text-accent" aria-hidden="true">
             <CornerDownRight size={13} />
           </span>
-          <span class="reply-context-label"
+          <span class="min-w-0 text-secondary"
             >{reply.parent_context && !reply.parent_context.is_deleted
               ? m.forum_replying_to_parent({ username: authorLabel(reply.parent_context.author) })
               : m.forum_replying_to_removed()}</span
@@ -139,7 +139,7 @@
         </p>
       {/if}
       <p class="reply-text">{reply.body}</p>
-      <div class="reply-actions">
+      <div class="reply-actions flex items-center flex-wrap">
         <button
           type="button"
           class="standalone-target action-quiet"
@@ -182,7 +182,7 @@
       {#if isTarget}
         <!-- The answer is written beside the comment it answers, before the
              replies that comment already has. -->
-        <div class="reply-composer-inline">
+        <div class="mt-2">
           <ReplyComposer
             target={{ username: authorLabel(reply.author), preview: reply.body ?? '' }}
             draft={replyDraft}
@@ -247,11 +247,6 @@
     line-height: var(--leading-snug);
   }
 
-  .reply-author {
-    color: var(--text-primary);
-    font-weight: 600;
-  }
-
   .reply-context {
     display: flex;
     align-items: center;
@@ -267,17 +262,6 @@
     color: var(--text-muted);
   }
 
-  .reply-context-icon {
-    flex: none;
-    display: inline-flex;
-    color: var(--accent);
-  }
-
-  .reply-context-label {
-    min-width: 0;
-    color: var(--text-secondary);
-  }
-
   .reply-text {
     margin: 0;
     font-size: var(--text-base);
@@ -288,14 +272,7 @@
   }
 
   .reply-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
     gap: 0.35rem var(--space-3);
-  }
-
-  .reply-composer-inline {
-    margin-top: var(--space-2);
   }
 
   @media (max-width: 720px) {

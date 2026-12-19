@@ -18,15 +18,23 @@ func changePasswordTransaction(ctx context.Context, db *gorm.DB, id uuid.UUID, e
 		if user.Password != expectedHash {
 			return utils.ErrCredentialsChanged
 		}
-		update := tx.Model(user).Update("password", newHash)
-		if update.Error != nil {
-			return update.Error
-		}
-		if update.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		return tx.Model(&models.RefreshToken{}).Where("user_id = ? AND revoked = false", id).Update("revoked", true).Error
+		return replacePassword(tx, user, newHash)
 	})
+}
+
+func replacePassword(tx *gorm.DB, user *models.User, newHash string) error {
+	id := user.ID
+	if err := tx.Where("user_id = ? AND verified = false AND code LIKE ?", id, resetPrefix+"%").Delete(&models.EmailOTP{}).Error; err != nil {
+		return err
+	}
+	update := tx.Model(user).Update("password", newHash)
+	if update.Error != nil {
+		return update.Error
+	}
+	if update.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return tx.Model(&models.RefreshToken{}).Where("user_id = ? AND revoked = false", id).Update("revoked", true).Error
 }
 
 func refreshTokenPair(ctx context.Context, db *gorm.DB, hashedInput string) (string, string, error) {

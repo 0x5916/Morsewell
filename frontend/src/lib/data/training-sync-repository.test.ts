@@ -57,6 +57,10 @@ const session: TrainingSessionRecord = {
 describe('Owner-scoped training persistence', () => {
   let db: IDBDatabase;
   let factory: IDBFactory;
+  const rows = () =>
+    withTransaction(db, OWNED_STORES.sessions, 'readonly', (stores) =>
+      reqToPromise<{ ownerKey: string }[]>(stores[OWNED_STORES.sessions].getAll())
+    );
   beforeEach(async () => {
     vi.mocked(hasPendingTrainingPersistence).mockReturnValue(false);
     factory = new IDBFactory();
@@ -154,9 +158,17 @@ describe('Owner-scoped training persistence', () => {
     await sync.reject((await sync.getPending())[0], 'ID_CONFLICT', true);
     expect(await sync.getPending()).toHaveLength(1);
     expect(await sync.getFailures()).toHaveLength(1);
-    expect(await sync.countPending()).toBe(2);
+    expect(await sync.countPending()).toBe(1);
     await expect(sync.clearDownloadedCache()).rejects.toThrow('Pending training uploads');
     await expect(clearTrainingCache(db)).rejects.toThrow('Pending training uploads');
+  });
+
+  it('discards an untouched guided draft without history or a sync record', async () => {
+    const sessions = createSessionRepository(db, account);
+    await sessions.saveSession(session);
+    await sessions.updateSessionProgress(session.id, 0, 'abandoned');
+    expect(await sessions.getSession(session.id)).toBeNull();
+    expect(await createTrainingSyncRepository(db, account).getPending('session')).toEqual([]);
   });
 
   it('stores guided accuracy atomically with its frozen metadata and excludes unmeasured evidence', async () => {
@@ -441,8 +453,8 @@ describe('Owner-scoped training persistence', () => {
     }
     expect(changes).toEqual(
       expect.arrayContaining([
-        { ownerKey: account, local: true, content: true },
-        { ownerKey: other, local: true, content: true }
+        { ownerKey: account, local: false, content: true },
+        { ownerKey: other, local: false, content: true }
       ])
     );
     expect(changes).toHaveLength(2);
@@ -533,6 +545,243 @@ describe('Owner-scoped training persistence', () => {
     expect(await sync.getUnclaimedCount()).toBe(2);
     expect(await sync.countPending()).toBe(0);
   });
+  it('keeps later answers to an imported guest session out of a second account', async () => {
+    await createSessionRepository(db).saveSession(session);
+    const guest = createAttemptRepository(db);
+    await guest.saveAttempt(attempt);
+    await createTrainingSyncRepository(db, account).importUnclaimed('device');
+    await guest.saveAttempt({ ...attempt, id: 'next', promptId: 'next' });
+    const second = createTrainingSyncRepository(db, other);
+    expect(await second.getUnclaimedCount()).toBe(0);
+    expect(await second.importUnclaimed('device')).toBe(0);
+    expect(await second.countPending()).toBe(0);
+  });
+
+  it('rolls back history and assignments on an account or epoch change during import', async () => {
+    await createSessionRepository(db).saveSession(session);
+    await createAttemptRepository(db).saveAttempt(attempt);
+    const repo = createTrainingSyncRepository(db, account);
+    await expect(repo.importUnclaimed('device', () => false)).rejects.toMatchObject({
+      name: 'AbortError'
+    });
+    expect(await repo.countPending()).toBe(0);
+    expect(await createSessionRepository(db, account).getSession('session')).toBeNull();
+    expect(await createTrainingSyncRepository(db, other).getUnclaimedCount()).toBe(2);
+  });
+
+  it('migrates a stale prior-epoch import journal row and allows explicit re-import', async () => {
+    await createSessionRepository(db).saveSession(session);
+    await createAttemptRepository(db).saveAttempt(attempt);
+    const oldOwner = account;
+    const currentOwner = `${account}:2`;
+    await withTransaction(db, OWNED_STORES.imports, 'readwrite', async (stores) => {
+      await reqToPromise(
+        stores[OWNED_STORES.imports].put({
+          installationId: 'device',
+          kind: 'session',
+          id: 'session',
+          ownerKey: oldOwner
+        })
+      );
+      await reqToPromise(
+        stores[OWNED_STORES.imports].put({
+          installationId: 'device',
+          kind: 'attempt',
+          id: 'attempt',
+          ownerKey: oldOwner
+        })
+      );
+    });
+    const synced = createTrainingSyncRepository(db, currentOwner);
+    expect(await synced.getUnclaimedCount()).toBe(2);
+    expect(await synced.importUnclaimed('device')).toBe(2);
+    expect(await synced.getUnclaimedCount()).toBe(0);
+    expect(await createSessionRepository(db, currentOwner).getSession('session')).not.toBeNull();
+    const journals = await withTransaction(db, OWNED_STORES.imports, 'readonly', (stores) =>
+      reqToPromise<{ ownerKey: string }[]>(stores[OWNED_STORES.imports].getAll())
+    );
+    expect(journals.map((row) => row.ownerKey)).toEqual([currentOwner, currentOwner]);
+    // Another account still respects the assignment to this account.
+    const otherAccount = await createTrainingSyncRepository(db, other);
+    expect(await otherAccount.getUnclaimedCount()).toBe(0);
+    expect(await otherAccount.importUnclaimed('device')).toBe(0);
+  });
+
+  it('excludes non-native sessions and their attempts from unclaimed counts and imports', async () => {
+    const legacySession = {
+      schemaVersion: 1,
+      id: 'legacy:row',
+      mode: 'legacy',
+      sourceKind: 'legacy_v1',
+      step: 3,
+      accuracy: 0.9,
+      status: 'completed',
+      occurredAt: '2026-10-10T10:00:00.000Z',
+      occurredAtSource: 'legacy_server_receipt'
+    };
+    await withTransaction(
+      db,
+      [OWNED_STORES.sessions, OWNED_STORES.attempts, OWNED_STORES.imports],
+      'readwrite',
+      async (stores) => {
+        await reqToPromise(
+          stores[OWNED_STORES.sessions].put({ ...legacySession, ownerKey: 'unclaimed' })
+        );
+        await reqToPromise(
+          stores[OWNED_STORES.attempts].put({
+            ...attempt,
+            id: 'legacy-attempt',
+            sessionId: 'legacy:row',
+            ownerKey: 'unclaimed'
+          })
+        );
+        // A native guest record and its attempt remain importable.
+        await reqToPromise(
+          stores[OWNED_STORES.sessions].put({
+            schemaVersion: 1,
+            id: 'native',
+            mode: 'practice',
+            sourceKind: 'native',
+            step: 1,
+            accuracy: 0.9,
+            status: 'completed',
+            startedAt: '2026-10-11T10:00:00.000Z',
+            completedAt: '2026-10-11T10:01:00.000Z',
+            occurredAt: '2026-10-11T10:01:00.000Z',
+            charWpm: 20,
+            effWpm: 12,
+            freqHz: 600,
+            promptCount: 1,
+            completedPromptCount: 1,
+            eventIds: [],
+            ownerKey: 'unclaimed'
+          })
+        );
+      }
+    );
+    const synced = createTrainingSyncRepository(db, account);
+    expect(await synced.getUnclaimedCount()).toBe(1);
+    expect(await synced.importUnclaimed('device')).toBe(1);
+    expect(await synced.getUnclaimedCount()).toBe(0);
+    expect(await createSessionRepository(db, account).getSession('legacy:row')).toBeNull();
+    expect(await createAttemptRepository(db, account).countAttempts()).toBe(0);
+    // The legacy guest row is still labelled device-only, never uploaded.
+    expect(await createSessionRepository(db).getSessions()).toHaveLength(2);
+  });
+
+  it('leaves untouched guest checkpoints device-only instead of offering an empty import', async () => {
+    await createSessionRepository(db).saveSession({
+      ...session,
+      status: 'in-progress',
+      completedPromptCount: 0
+    });
+    const synced = createTrainingSyncRepository(db, account);
+    expect(await synced.getUnclaimedCount()).toBe(0);
+    expect(await synced.importUnclaimed('device')).toBe(0);
+    expect(await createSessionRepository(db).getSession('session')).toMatchObject({
+      status: 'in-progress'
+    });
+    // A saved session with real answers remains importable as abandoned history.
+    await createAttemptRepository(db).saveAttempt(attempt);
+    expect(await synced.getUnclaimedCount()).toBe(2);
+    expect(await synced.importUnclaimed('device')).toBe(2);
+    expect(await createSessionRepository(db, account).getSession('session')).toMatchObject({
+      status: 'abandoned',
+      eventIds: ['attempt']
+    });
+  });
+
+  it('discards rejected local records and dependent pending attempts truthfully', async () => {
+    const sync = createTrainingSyncRepository(db, account);
+    await createSessionRepository(db, account).saveSession(session);
+    await createAttemptRepository(db, account).saveAttempts([
+      attempt,
+      { ...attempt, id: 'rejected', latencyMs: 700000 }
+    ]);
+    await createSessionRepository(db, account).updateSessionProgress(
+      'session',
+      12,
+      'completed',
+      '2026-10-20T00:03:00.000Z'
+    );
+    const pending = await sync.getPending();
+    const badAttempt = pending.find((row) => row.kind === 'attempt' && row.id === 'rejected')!;
+    const sessionRow = pending.find((row) => row.kind === 'session')!;
+    await createTrainingSyncRepository(db, other).reject(badAttempt, 'INVALID_TIMING', true);
+    expect(await sync.getPending('attempt')).toHaveLength(2);
+    await sync.reject(badAttempt, 'INVALID_TIMING', true);
+    await sync.reject(sessionRow, 'INVALID_TIMING', true);
+    expect(await sync.getFailures()).toHaveLength(2);
+    const changes: { content: boolean; local: boolean }[] = [];
+    const unsubscribe = subscribeTrainingDataChanges((event) => changes.push(event));
+    try {
+      expect(await sync.discardRejected()).toBe(2);
+    } finally {
+      unsubscribe();
+    }
+    expect(await sync.getFailures()).toEqual([]);
+    expect(await sync.getPending()).toEqual([]);
+    expect(await createSessionRepository(db, account).getSession('session')).toBeNull();
+    expect(await createAttemptRepository(db, account).getAttempt('rejected')).toBeNull();
+    expect(changes).toEqual([{ ownerKey: account, local: false, content: true }]);
+  });
+
+  it('preserves permanently rejected rows through cache clearing until explicit discard', async () => {
+    const sync = createTrainingSyncRepository(db, account);
+    await createSessionRepository(db, account).saveSession(session);
+    await createAttemptRepository(db, account).saveAttempt(attempt);
+    await createSessionRepository(db, account).updateSessionProgress(
+      'session',
+      12,
+      'completed',
+      '2026-10-20T00:03:00.000Z'
+    );
+    for (const row of await sync.getPending()) await sync.reject(row, 'INVALID_TIMING', true);
+    expect(await sync.getFailures()).toHaveLength(2);
+    await clearTrainingCache(db);
+    expect((await rows()).filter((row) => row.ownerKey === account)).toHaveLength(0);
+    expect(await sync.getFailures()).toHaveLength(2);
+    expect(await sync.countPending()).toBe(0);
+    expect(await sync.discardRejected()).toBe(2);
+    expect(await sync.getFailures()).toEqual([]);
+  });
+
+  it('preserves local prompts-advanced count on an abandoned guided own download', async () => {
+    const abandoned = {
+      schemaVersion: 1,
+      id: 'guided-abandoned',
+      mode: 'guided',
+      sourceKind: 'native',
+      step: 1,
+      status: 'abandoned',
+      startedAt: '2026-10-20T00:00:00.000Z',
+      completedAt: '2026-10-20T00:03:00.000Z',
+      occurredAt: '2026-10-20T00:03:00.000Z',
+      occurredAtSource: 'client_end',
+      charWpm: 20,
+      effWpm: 12,
+      freqHz: 600,
+      promptCount: 15,
+      completedPromptCount: 5,
+      accuracy: 1,
+      eventIds: ['a1', 'a2', 'a3'],
+      ownerKey: account
+    };
+    await withTransaction(db, OWNED_STORES.sessions, 'readwrite', async (stores) => {
+      await reqToPromise(stores[OWNED_STORES.sessions].put(abandoned));
+    });
+    const sync = createTrainingSyncRepository(db, account);
+    await sync.applyDownloadPage({
+      attempts: [],
+      sessions: [{ ...abandoned, completedPromptCount: 3 } as never],
+      expectedCursor: null,
+      nextCursor: 'cloud'
+    });
+    const saved = await createSessionRepository(db, account).getSession('guided-abandoned');
+    expect(saved?.completedPromptCount).toBe(5);
+    expect(saved?.eventIds).toEqual(['a1', 'a2', 'a3']);
+  });
+
   it('upgrades old history as unclaimed and archives ambiguous old queues without uploading them', async () => {
     closeTrainingDb(db);
     factory = new IDBFactory();

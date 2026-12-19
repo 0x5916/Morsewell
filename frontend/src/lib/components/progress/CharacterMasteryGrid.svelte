@@ -26,7 +26,7 @@
 </script>
 
 {#snippet cells(characters: string[])}
-  <div class="cells-row">
+  <div class="flex flex-wrap gap-2">
     {#each characters as character (character)}<CharacterMasteryCell
         {character}
         mastery={masteryMap.get(character)}
@@ -48,10 +48,10 @@
           {@render cells(group.characters)}
         </details>
       {:else}
-        <div class="grid-section">
-          <div class="section-title-row">
+        <div class="flex flex-col gap-3">
+          <div class="flex items-center gap-2">
             <span class="status-dot dot-{group.status}" aria-hidden="true"></span>
-            <h3 class="group-title">
+            <h3 class="m-0 type-sm font-semibold text-primary">
               {m.progress_group_count({ status: group.label, count: group.characters.length })}
             </h3>
           </div>
@@ -70,18 +70,6 @@
 
     width: 100%;
     max-width: var(--max-width-narrow);
-  }
-
-  .grid-section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .section-title-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
   }
 
   .status-dot {
@@ -108,18 +96,5 @@
     padding-block: var(--space-3);
     font-size: var(--text-sm);
     font-weight: 600;
-  }
-
-  .group-title {
-    margin: 0;
-    font-size: var(--text-sm);
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
-  .cells-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
   }
 </style>

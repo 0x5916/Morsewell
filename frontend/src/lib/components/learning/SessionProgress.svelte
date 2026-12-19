@@ -15,10 +15,11 @@
   let percent = $derived(totalCount > 0 ? Math.round((currentCount / totalCount) * 100) : 0);
 </script>
 
-<div class="progress-context">
-  {#if phaseLabel}<span class="phase-label">{phaseLabel}</span>{/if}
+<div class="w-full">
+  {#if phaseLabel}<span class="phase-label block mb-1 text-secondary type-xs">{phaseLabel}</span
+    >{/if}
   <div
-    class="session-progress"
+    class="session-progress flex items-center gap-3 min-w-[8rem]"
     role="progressbar"
     aria-valuenow={percent}
     aria-valuemin={0}
@@ -30,8 +31,8 @@
     <div class="progress-bar-track">
       <div class="progress-bar-fill" style:width={`${percent}%`}></div>
     </div>
-    <div class="progress-readout">
-      <span class="progress-current">{currentCount}</span>
+    <div class="progress-readout font-mono type-xs text-muted tabular-nums whitespace-nowrap">
+      <span class="text-primary font-semibold">{currentCount}</span>
       <span class="progress-divider">/</span>
       <span class="progress-total">{totalCount}</span>
     </div>
@@ -39,23 +40,6 @@
 </div>
 
 <style>
-  .progress-context {
-    width: 100%;
-  }
-  .phase-label {
-    display: block;
-    margin-bottom: var(--space-1);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-  }
-
-  .session-progress {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 8rem;
-  }
-
   .progress-bar-track {
     flex: 1;
     height: 4px;
@@ -68,19 +52,6 @@
     height: 100%;
     background-color: var(--progress-fill);
     transition: width var(--transition-base) var(--ease-smooth);
-  }
-
-  .progress-readout {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .progress-current {
-    color: var(--text-primary);
-    font-weight: 600;
   }
 
   .progress-divider {

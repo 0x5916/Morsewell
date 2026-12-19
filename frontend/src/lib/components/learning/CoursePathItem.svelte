@@ -2,45 +2,49 @@
   import { LockKeyhole, Check, Play, RotateCcw, ChevronRight } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
 
-  export type PathItemStatus =
-    'stable' | 'current' | 'review' | 'available' | 'locked' | 'legacy-unverified';
+  import type { CoursePathItemStatus } from '../../training/v2/course-guidance';
 
   interface Props {
     step: number;
     characters: string;
-    status: PathItemStatus;
-    isCurrent?: boolean;
-    onSelect?: () => void;
+    status: CoursePathItemStatus;
+    isCurrent: boolean;
+    onSelect: () => void;
   }
 
-  let { step, characters, status, isCurrent = false, onSelect = () => {} }: Props = $props();
+  let { step, characters, status, isCurrent, onSelect }: Props = $props();
 
   let isInteractive = $derived(status !== 'locked');
   let characterLabel = $derived(
     step === 1 ? characters.split('').join(', ') : m.learn_lesson_adds({ characters })
   );
-  let statusLabel = $derived.by(() => {
-    switch (status) {
-      case 'stable':
-        return m.learn_status_stable();
-      case 'current':
-        return m.learn_status_current();
-      case 'review':
-        return m.learn_status_review();
-      case 'available':
-        return m.learn_status_available();
-      case 'locked':
-        return m.learn_status_locked();
-      case 'legacy-unverified':
-        return m.learn_status_unmeasured();
-    }
-  });
+  const labels = {
+    stable: m.learn_status_stable,
+    current: m.learn_status_current,
+    review: m.learn_status_review,
+    available: m.learn_status_available,
+    locked: m.learn_status_locked,
+    'legacy-unverified': m.learn_status_unmeasured
+  };
+  const statusLabel = $derived(labels[status]());
 </script>
+
+{#snippet details()}
+  <div class="node-details flex flex-col min-w-0">
+    <div class="flex items-baseline flex-wrap gap-2">
+      <span class="type-xs text-muted">{m.learn_path_lesson({ step })}</span>
+      <span class="char-label">{characterLabel}</span>
+    </div>
+    <span class={isInteractive ? `status-text status-text-${status}` : 'sr-only'}
+      >{statusLabel}</span
+    >
+  </div>
+{/snippet}
 
 {#if isInteractive}
   <button
     type="button"
-    class="path-item is-interactive"
+    class="path-item is-interactive cursor-pointer"
     class:is-current={isCurrent}
     onclick={onSelect}
     aria-label={m.learn_path_lesson_label({
@@ -58,27 +62,15 @@
         />{/if}
     </div>
 
-    <div class="node-details">
-      <div class="node-title">
-        <span class="step-label">{m.learn_path_lesson({ step })}</span>
-        <span class="char-label">{characterLabel}</span>
-      </div>
-      <span class="status-text status-text-{status}">{statusLabel}</span>
-    </div>
+    {@render details()}
   </button>
 {:else}
   <div class="path-item is-locked">
-    <div class="node-icon status-locked" aria-hidden="true">
+    <div class="node-icon text-muted" aria-hidden="true">
       <LockKeyhole size={16} />
     </div>
 
-    <div class="node-details">
-      <div class="node-title">
-        <span class="step-label">{m.learn_path_lesson({ step })}</span>
-        <span class="char-label">{characterLabel}</span>
-      </div>
-      <span class="sr-only">{statusLabel}</span>
-    </div>
+    {@render details()}
   </div>
 {/if}
 
@@ -97,10 +89,6 @@
     transition:
       background-color var(--transition-fast),
       border-color var(--transition-fast);
-  }
-
-  .is-interactive {
-    cursor: pointer;
   }
 
   .is-interactive:hover {
@@ -140,36 +128,17 @@
     color: var(--learning-review);
   }
 
-  .status-locked {
-    color: var(--text-muted);
-  }
-
   .status-available,
   .status-legacy-unverified {
     color: var(--text-secondary);
   }
 
   .node-details {
-    display: flex;
-    flex-direction: column;
     gap: 0.15rem;
-    min-width: 0;
-  }
-
-  .node-title {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .step-label {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
   }
 
   .char-label {
-    font-family: inherit;
+    font-family: var(--font-mono);
     font-size: var(--text-lg);
     font-weight: 700;
     color: var(--text-primary);

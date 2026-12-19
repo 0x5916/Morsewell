@@ -47,15 +47,15 @@
 </script>
 
 {#if entries.length}
-  <section class="saved-sessions">
+  <section class="saved-sessions grid gap-6">
     {#each entries as entry, index (entry.id)}
       {@const action = savedSessionAction(entry)}
       {@const titleId = `${id}-title-${index}`}
       {@const timeId = `${id}-time-${index}`}
       {@const description = entries.length > 1 ? `${titleId} ${timeId}` : titleId}
-      <article aria-labelledby={titleId}>
-        <h2 id={titleId}>{sessionTitle(entry)}</h2>
-        <p>
+      <article class="grid gap-3" aria-labelledby={titleId}>
+        <h2 class="m-0" id={titleId}>{sessionTitle(entry)}</h2>
+        <p class="m-0">
           {entry.kind === 'copy'
             ? m.practice_resume_hint()
             : m.saved_prompt_position({
@@ -63,8 +63,10 @@
                 total: entry.state.prompts.length
               })}
         </p>
-        {#if entries.length > 1}<time id={timeId} datetime={entry.savedAt}
-            >{formatDateTime(entry.savedAt)}</time
+        {#if entries.length > 1}<time
+            class="block text-secondary type-sm"
+            id={timeId}
+            datetime={entry.savedAt}>{formatDateTime(entry.savedAt)}</time
           >{/if}
         <div>
           {#if onContinue}
@@ -110,25 +112,8 @@
 />
 
 <style>
-  .saved-sessions {
-    display: grid;
-    gap: var(--space-6);
-  }
-  article {
-    display: grid;
-    gap: var(--space-3);
-  }
-  h2,
-  p {
-    margin: 0;
-  }
   h2 {
     font-size: var(--text-xl);
-  }
-  time {
-    display: block;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
   }
   article > div {
     display: flex;

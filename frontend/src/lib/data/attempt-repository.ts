@@ -4,7 +4,7 @@
  * Provides transactional, indexed access to immutable AttemptEvents.
  */
 
-import type { AttemptEvent } from '../training/v2/types';
+import type { AttemptEvent, TrainingSessionRecord } from '../training/v2/types';
 import { reqToPromise, withTransaction } from './training-db';
 import { OWNED_STORES } from './training-schema';
 import {
@@ -16,7 +16,6 @@ import {
   type Owned
 } from './owned-training';
 import { notifyTrainingDataChange } from './training-data-events';
-import type { TrainingSessionRecord } from '../training/v2/types';
 
 export interface AttemptRepository {
   /** Saves an attempt event idempotently (saving the same ID overwrites cleanly without error). */
@@ -33,7 +32,9 @@ export function createAttemptRepository(
   db: IDBDatabase,
   ownerKey = 'unclaimed'
 ): AttemptRepository {
-  const save = async (attempts: AttemptEvent[]) => {
+  const account = ownerKey.startsWith('account:');
+  const saveAttempts = async (attempts: AttemptEvent[]) => {
+    if (!attempts.length) return;
     await withTransaction(
       db,
       [OWNED_STORES.attempts, OWNED_STORES.sessions, OWNED_STORES.outbox, OWNED_STORES.meta],
@@ -45,7 +46,7 @@ export function createAttemptRepository(
           const existing = await reqToPromise<Owned<AttemptEvent> | undefined>(
             store.get([ownerKey, attempt.id])
           );
-          if (existing && ownerKey.startsWith('account:')) {
+          if (existing && account) {
             if (payloadKey(stripOwner(existing)) !== payloadKey(attempt))
               throw new Error(`Immutable attempt conflict: ${attempt.id}`);
             continue;
@@ -54,12 +55,7 @@ export function createAttemptRepository(
           const session = await reqToPromise<Owned<TrainingSessionRecord> | undefined>(
             sessionStore.get([ownerKey, attempt.sessionId])
           );
-          if (
-            !existing &&
-            session?.status !== 'in-progress' &&
-            session &&
-            ownerKey.startsWith('account:')
-          ) {
+          if (account && session && session.status !== 'in-progress') {
             throw new Error(`Cannot add evidence to finalized session ${session.id}`);
           }
           await reqToPromise(store.put({ ...attempt, ownerKey }));
@@ -86,14 +82,8 @@ export function createAttemptRepository(
       ownedRecords<AttemptEvent>(stores[OWNED_STORES.attempts], ownerKey)
     );
   return {
-    async saveAttempt(attempt: AttemptEvent): Promise<void> {
-      await save([attempt]);
-    },
-
-    async saveAttempts(attempts: AttemptEvent[]): Promise<void> {
-      if (attempts.length === 0) return;
-      await save(attempts);
-    },
+    saveAttempt: (attempt) => saveAttempts([attempt]),
+    saveAttempts,
 
     async getAttempt(id: string): Promise<AttemptEvent | null> {
       return await withTransaction(db, OWNED_STORES.attempts, 'readonly', async (stores) => {
@@ -119,8 +109,10 @@ export function createAttemptRepository(
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
 
-    async countAttempts(): Promise<number> {
-      return (await all()).length;
+    countAttempts() {
+      return withTransaction(db, OWNED_STORES.attempts, 'readonly', (stores) =>
+        reqToPromise(stores[OWNED_STORES.attempts].index('ownerKey').count(ownerKey))
+      );
     }
   };
 }

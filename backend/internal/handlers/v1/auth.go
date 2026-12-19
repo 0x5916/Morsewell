@@ -128,15 +128,17 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	defer reservation.Close()
 	db := h.DB.WithContext(c.Request.Context())
+	lookup := db
 	var queryString string
 	if strings.Contains(input.Identifier, "@") {
 		queryString = "email = ?"
+		lookup = db.Order("email_verified DESC")
 	} else {
 		queryString = "username = ?"
 	}
 
 	var user models.User
-	err := db.Take(&user, queryString, input.Identifier).Error
+	err := lookup.Take(&user, queryString, input.Identifier).Error
 	if authCanceled(c, err) {
 		return
 	}
@@ -188,7 +190,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 func (h *AuthHandler) SendVerificationEmail(c *gin.Context) {
 	userID := utils.MustGetUser(c).ID
-	otp, err := h.issueVerification(c.Request.Context(), userID)
+	otp, err := h.issueCode(c.Request.Context(), userID, nil)
 	if err != nil {
 		respondEmailFailure(c, err, common.ErrorCodeDatabaseFailure, "Database failure")
 		return

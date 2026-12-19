@@ -134,3 +134,9 @@ type TrainingSettingsInput struct {
 	StartDelay         *float64 `json:"start_delay"          binding:"required,min=0.0,max=10.0"`
 	TargetDailyMinutes *int     `json:"target_daily_minutes" binding:"required,min=1,max=240"`
 }
+
+type ResetPasswordInput struct {
+	UpdateEmailInput
+	VerifyEmailInput
+	NewPassword string `json:"new_password" binding:"required,min=8,max=256"`
+}

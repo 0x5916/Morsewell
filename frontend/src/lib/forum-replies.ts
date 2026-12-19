@@ -44,11 +44,11 @@ export function buildForumReplyView(input: unknown): ForumReplyView {
     }
     seen.add(node.id);
     const { children, ...reply } = node;
-    rows.push({ reply, depth: frame.depth });
+    if (!reply.is_deleted) rows.push({ reply, depth: frame.depth });
     if (Array.isArray(children) && children.length) {
       // Release exhausted ancestors; do not copy an unbounded sibling array.
       if (frame.index === frame.items.length) stack.pop();
-      stack.push({ items: children, index: 0, depth: frame.depth + 1 });
+      stack.push({ items: children, index: 0, depth: frame.depth + (reply.is_deleted ? 0 : 1) });
     } else if (children != null && !Array.isArray(children)) {
       limited = true;
     }

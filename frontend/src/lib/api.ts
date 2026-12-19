@@ -16,12 +16,15 @@ export class ApiError extends Error {
 
   code: string;
 
-  constructor(code: string, status: number, body: unknown) {
+  readonly retryAfterSeconds?: number;
+
+  constructor(code: string, status: number, body: unknown, retryAfterSeconds?: number) {
     super(code);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -32,21 +35,9 @@ const JSON_HEADERS = {
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
 
 async function parseJsonBody<T>(res: Response): Promise<T> {
-  if (res.status === 204) {
-    return undefined as T;
-  }
-
-  const contentLength = res.headers.get('content-length');
-  if (contentLength === '0') {
-    return undefined as T;
-  }
-
+  if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T;
   const text = await res.text();
-  if (text.trim() === '') {
-    return undefined as T;
-  }
-
-  return JSON.parse(text) as T;
+  return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
 }
 
 async function throwApiError(
@@ -56,7 +47,26 @@ async function throwApiError(
 ): Promise<never> {
   const body = await parseJsonBody<unknown>(res).catch(() => null);
   assertAuthSessionCurrent(session);
-  throw new ApiError(extractErrorCodeFromBody(body) ?? fallback, res.status, body);
+  const retry = Number(res.headers.get('Retry-After'));
+  throw new ApiError(
+    extractErrorCodeFromBody(body) ?? fallback,
+    res.status,
+    body,
+    Number.isSafeInteger(retry) && retry > 0 ? retry : undefined
+  );
+}
+
+async function readJson<T>(res: Response, fallback: string, session: AuthSession): Promise<T> {
+  if (!res.ok) return throwApiError(res, fallback, session);
+
+  try {
+    const data = await parseJsonBody<T>(res);
+    assertAuthSessionCurrent(session);
+    return data;
+  } catch {
+    assertAuthSessionCurrent(session);
+    throw new ApiError(fallback, res.status, null);
+  }
 }
 
 async function apiGetJson<T>(path: string, fallback: string, scope = ''): Promise<T> {
@@ -65,20 +75,7 @@ async function apiGetJson<T>(path: string, fallback: string, scope = ''): Promis
   const existing = inFlightGetRequests.get(requestKey) as Promise<T> | undefined;
   if (existing) return existing;
 
-  const request = (async () => {
-    const res = await apiFetch(path);
-    if (!res.ok) return throwApiError(res, fallback, session);
-
-    try {
-      const data = await parseJsonBody<T>(res);
-      assertAuthSessionCurrent(session);
-      return data;
-    } catch {
-      assertAuthSessionCurrent(session);
-      throw new ApiError(fallback, res.status, null);
-    }
-  })();
-
+  const request = apiFetch(path).then((res) => readJson<T>(res, fallback, session));
   inFlightGetRequests.set(requestKey, request);
 
   try {
@@ -107,16 +104,7 @@ async function apiSendJson<T = void>(
     options
   );
 
-  if (!res.ok) return throwApiError(res, fallback, session);
-
-  try {
-    const data = await parseJsonBody<T>(res);
-    assertAuthSessionCurrent(session);
-    return data;
-  } catch {
-    assertAuthSessionCurrent(session);
-    throw new ApiError(fallback, res.status, null);
-  }
+  return readJson<T>(res, fallback, session);
 }
 
 /** Request helper for verbs whose response carries no body. */

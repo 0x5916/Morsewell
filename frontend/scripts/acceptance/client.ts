@@ -56,7 +56,6 @@ async function selectScenario(scenario: Scenario) {
   sessionStorage.removeItem('acceptance.failSave');
   sessionStorage.removeItem('acceptance.loadingUntil');
   localStorage.removeItem(UI_STORAGE_KEYS.trainingKeyboard);
-  localStorage.removeItem(UI_STORAGE_KEYS.lessonKeysOnly);
   for (const key of [...Object.values(AUTH_STORAGE_KEYS), ...Object.values(CW_STORAGE_KEYS)])
     localStorage.removeItem(key);
   await deleteTrainingDb(undefined, () => {

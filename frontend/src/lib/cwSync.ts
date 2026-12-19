@@ -1,4 +1,4 @@
-import { getTrainingOwner, trainingEpoch } from './training-owner';
+import { getTrainingOwner } from './training-owner';
 import { notifyTrainingDataChange } from './data/training-data-events';
 import { assertAuthSessionCurrent, getAuthAccountId, getAuthSession } from '#lib/auth.ts';
 import {
@@ -10,11 +10,12 @@ import {
 } from '#lib/api.ts';
 import { isLocale } from '#lib/paraglide/runtime.js';
 import {
-  LOCALE_PREFERENCE_STORAGE_KEY,
+  localePreferenceStorageKey,
   normalizeLocalePreference,
   type LocalePreference
 } from '#lib/locale.ts';
-import { CW_STORAGE_KEYS } from '#lib/storageKeys.ts';
+import { isPracticeContext, type PracticeContext } from './training/contextual-practice';
+import { CW_STORAGE_KEYS, UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
 
 export type { CWSettings, PageSettings };
 
@@ -65,7 +66,7 @@ function parseUpdatedAt(value: string | null | undefined): number {
 }
 
 function storageGet(key: string): string | null {
-  if (typeof localStorage === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
   try {
     return localStorage.getItem(key);
   } catch {
@@ -74,7 +75,7 @@ function storageGet(key: string): string | null {
 }
 
 function storageSet(key: string, value: string): void {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -94,24 +95,53 @@ export function touchLocalPageSettingsUpdatedAt(isoTimestamp: string = nowIso())
   writeLocalUpdatedAt(pageStorageKey(PAGE_SETTINGS_UPDATED_AT_STORAGE_KEY), isoTimestamp);
 }
 
-/**
- * A language change is a synced page-settings change: apply it, then stamp the
- * local timestamp so the reconcile pass pushes it. Stamping stays at the
- * user-action call sites — the reconcile pass applies server values through
- * `onLocale` and must not mark them local. The theme is device-local and
- * deliberately does not stamp.
- */
+// A language edit does not make a cached lesson more recent. Keep its
+// retry marker separate from the timestamp for a full page-settings save.
+function pendingLanguageKey() {
+  return pageStorageKey(PAGE_SETTINGS_UPDATED_AT_STORAGE_KEY) + '.language';
+}
+
 export function applyPageLanguagePreference(
   preference: LocalePreference,
   onLocale: (preference: LocalePreference, options?: { navigate?: boolean }) => void
 ): void {
   onLocale(preference);
-  touchLocalPageSettingsUpdatedAt();
+  if (getTrainingOwner() === 'unclaimed') touchLocalPageSettingsUpdatedAt();
+}
+
+let languageWrite = Promise.resolve();
+
+export async function savePageLanguagePreference(
+  preference: LocalePreference,
+  maxLesson: number
+): Promise<void> {
+  const owner = getTrainingOwner();
+  if (!owner.startsWith('account:')) return;
+  const session = getAuthSession();
+  const key = pendingLanguageKey();
+  const language = normalizeLocalePreference(preference);
+  storageSet(key, language);
+  // Serialize rapid choices so an earlier POST cannot finish last.
+  const write = languageWrite.then(async () => {
+    assertAuthSessionCurrent(session);
+    if (owner !== getTrainingOwner()) return;
+    const { page_settings } = await getSettings();
+    assertAuthSessionCurrent(session);
+    if (owner !== getTrainingOwner()) return;
+    const lesson = normalizeLesson(page_settings.cur_lesson, maxLesson);
+    await savePageSettings({ language, cur_lesson: lesson });
+    assertAuthSessionCurrent(session);
+    if (owner !== getTrainingOwner() || storageGet(key) !== language) return;
+    storageSet(pageStorageKey(CW_STORAGE_KEYS.lesson), String(lesson));
+    storageSet(key, '');
+  });
+  languageWrite = write.catch(() => {});
+  return write;
 }
 
 function pageStorageKey(key: string) {
-  const owner = getTrainingOwner();
-  return trainingEpoch(owner) > 1 ? `${key}.${owner}` : key;
+  // Every owner (guest and every account generation) has its own preference.
+  return `${key}.${getTrainingOwner()}`;
 }
 
 function touchLocalCwSettingsUpdatedAt(isoTimestamp: string = nowIso()): void {
@@ -120,9 +150,45 @@ function touchLocalCwSettingsUpdatedAt(isoTimestamp: string = nowIso()): void {
 
 /** Read the locally stored lesson number, clamped to the available lessons. */
 export function readStoredLesson(maxLesson: number): number {
-  const storedLessonString = storageGet(pageStorageKey(CW_STORAGE_KEYS.lesson));
+  let storedLessonString = storageGet(pageStorageKey(CW_STORAGE_KEYS.lesson));
+  // One-time guest fallback for the pre-owner-scoped key. Never read it for an
+  // account: it may belong to a guest or a previous account.
+  if (storedLessonString === null && getTrainingOwner() === 'unclaimed')
+    storedLessonString = storageGet(CW_STORAGE_KEYS.lesson);
   const parsedLesson = Number.parseInt(storedLessonString ?? '1', 10);
   return normalizeLesson(parsedLesson, maxLesson);
+}
+
+// Device preferences never advance the account settings timestamps.
+export function readDeviceVolume() {
+  const raw = storageGet(UI_STORAGE_KEYS.volume);
+  const value = Number(raw);
+  return raw?.trim() && value >= 0 && value <= 1 ? value : 1;
+}
+
+export function saveDeviceVolume(volume: number) {
+  storageSet(UI_STORAGE_KEYS.volume, String(volume));
+}
+
+export function readPracticeSetup(maxLesson: number) {
+  const mode = storageGet(pageStorageKey(UI_STORAGE_KEYS.practiceMode));
+  const lesson = Number(storageGet(pageStorageKey(UI_STORAGE_KEYS.practiceLesson)));
+  return {
+    initialMode: isPracticeContext(mode) ? mode : ('groups' as const),
+    lesson:
+      Number.isInteger(lesson) && lesson >= 1 && lesson <= maxLesson
+        ? lesson
+        : readStoredLesson(maxLesson)
+  };
+}
+
+export function savePracticeSetup(mode: PracticeContext, lesson: number) {
+  storageSet(pageStorageKey(UI_STORAGE_KEYS.practiceMode), mode);
+  storageSet(pageStorageKey(UI_STORAGE_KEYS.practiceLesson), String(lesson));
+}
+
+export function clearPracticeLesson() {
+  storageSet(pageStorageKey(UI_STORAGE_KEYS.practiceLesson), '');
 }
 
 function normalizeClientCwSettings(raw: Partial<CWSettings> | null | undefined): CWSettings {
@@ -135,10 +201,7 @@ function normalizeClientCwSettings(raw: Partial<CWSettings> | null | undefined):
 }
 
 export function readClientCwSettings(): CWSettings {
-  if (typeof localStorage === 'undefined') {
-    return { ...DEFAULT_CW_SETTINGS };
-  }
-
+  if (typeof window === 'undefined') return { ...DEFAULT_CW_SETTINGS };
   const raw = storageGet(accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY));
   if (!raw) {
     return { ...DEFAULT_CW_SETTINGS };
@@ -177,8 +240,14 @@ export function readClientPageSettings(
   maxLesson: number,
   fallbackLanguagePreference: LocalePreference
 ): PageSettings {
-  const localLang = storageGet(LOCALE_PREFERENCE_STORAGE_KEY);
-  const language = normalizeLocalePreference(localLang ?? fallbackLanguagePreference);
+  const owner = getTrainingOwner();
+  const localLang = storageGet(localePreferenceStorageKey(owner));
+  // A device-wide fallback may describe a guest or a previous account; only a
+  // guest may inherit it. Signed-in accounts without their own stored
+  // preference start from the language their server settings define.
+  const language = normalizeLocalePreference(
+    localLang ?? (owner === 'unclaimed' ? fallbackLanguagePreference : null)
+  );
 
   return {
     language,
@@ -190,20 +259,20 @@ export function applyClientPageSettings(
   page: PageSettings,
   maxLesson: number,
   onLocale: (preference: LocalePreference, options?: { navigate?: boolean }) => void,
-  options: { applyLanguage?: boolean; navigate?: boolean } = {}
+  options: { applyLanguage?: boolean; navigate?: boolean; stampPreferred?: boolean } = {}
 ): number {
   const lesson = normalizeLesson(page.cur_lesson, maxLesson);
   const language = normalizeLocalePreference(page.language);
   const applyLanguage = options.applyLanguage ?? true;
 
   storageSet(pageStorageKey(CW_STORAGE_KEYS.lesson), String(lesson));
-  if (applyLanguage) storageSet(LOCALE_PREFERENCE_STORAGE_KEY, language);
+  if (applyLanguage) storageSet(localePreferenceStorageKey(getTrainingOwner()), language);
 
   if (applyLanguage && (language === 'auto' || isLocale(language))) {
     onLocale(language, { navigate: options.navigate });
   }
 
-  touchLocalPageSettingsUpdatedAt();
+  if (options.stampPreferred !== false) touchLocalPageSettingsUpdatedAt();
 
   return lesson;
 }
@@ -224,6 +293,7 @@ export async function reconcileSettingsWithServer(args: {
 
   const session = getAuthSession();
   const owner = getTrainingOwner();
+  const languageAtStart = languageWrite;
   const settings = await getSettings();
   assertAuthSessionCurrent(session);
 
@@ -249,7 +319,13 @@ export async function reconcileSettingsWithServer(args: {
     }
   }
 
-  if (owner !== getTrainingOwner()) return;
+  // Ignore a settings snapshot overtaken by a language choice.
+  if (owner !== getTrainingOwner() || languageAtStart !== languageWrite) return;
+  const pendingLanguage = storageGet(pendingLanguageKey());
+  if (pendingLanguage) {
+    await savePageLanguagePreference(normalizeLocalePreference(pendingLanguage), args.maxLesson);
+    return;
+  }
   const localPage = readClientPageSettings(
     readStoredLesson(args.maxLesson),
     args.maxLesson,
@@ -260,12 +336,18 @@ export async function reconcileSettingsWithServer(args: {
   const localPageUpdatedAt = readLocalUpdatedAt(
     pageStorageKey(PAGE_SETTINGS_UPDATED_AT_STORAGE_KEY)
   );
+  const hasLocalLanguage = storageGet(localePreferenceStorageKey(owner)) !== null;
 
   if (localPageUpdatedAt > serverPageUpdatedAt) {
     await savePageSettings(localPage);
     assertAuthSessionCurrent(session);
-  } else if (serverPageUpdatedAt > localPageUpdatedAt) {
-    applyClientPageSettings(serverPage, args.maxLesson, args.onLocale, { navigate: false });
+  } else if (serverPageUpdatedAt > localPageUpdatedAt || !hasLocalLanguage) {
+    // A new account/device adopts its account language explicitly; a passive
+    // refresh keeps the current URL while the stored preference is updated.
+    applyClientPageSettings(serverPage, args.maxLesson, args.onLocale, {
+      navigate: !hasLocalLanguage,
+      stampPreferred: false
+    });
     if (settings.page_settings.updated_at && serverPageUpdatedAt > 0) {
       touchLocalPageSettingsUpdatedAt(settings.page_settings.updated_at);
     }

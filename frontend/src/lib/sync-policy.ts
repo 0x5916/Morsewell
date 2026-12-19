@@ -28,3 +28,30 @@ export function isSyncFresh(
   // A future timestamp (clock skew) must not suppress synchronization forever.
   return age >= -60_000 && age < staleAfterMs;
 }
+
+/** Focus, visibility and reconnect often arrive together after a suspended tab wakes. */
+export function listenForWake(
+  onWake: (reason: 'online' | 'wake') => void,
+  onCoalesced?: () => void
+) {
+  let lastWakeAt = 0;
+  const wake = (event: Event) => {
+    const online = event.type === 'online';
+    // Reconnecting is a distinct transition that may run while hidden, and an
+    // offline wake was a no-op: neither may consume the coalescing window.
+    if (!online && document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!online && !offline && now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) return onCoalesced?.();
+    if (online || !offline) lastWakeAt = now;
+    onWake(online ? 'online' : 'wake');
+  };
+  window.addEventListener('online', wake);
+  window.addEventListener('focus', wake);
+  document.addEventListener('visibilitychange', wake);
+  return () => {
+    window.removeEventListener('online', wake);
+    window.removeEventListener('focus', wake);
+    document.removeEventListener('visibilitychange', wake);
+  };
+}

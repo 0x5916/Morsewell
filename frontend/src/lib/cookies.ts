@@ -35,7 +35,7 @@ function expireCookie(name: string): void {
  * localStorage values win, and the legacy cookies are removed either way.
  */
 export function migrateLegacyPreferences(): void {
-  if (!browser || typeof localStorage === 'undefined' || typeof document === 'undefined') return;
+  if (!browser || typeof document === 'undefined') return;
 
   try {
     const legacyLocale = readCookie(LEGACY_LOCALE_COOKIE);

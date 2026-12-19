@@ -68,6 +68,14 @@ export async function getTrainingInstallationId(db: IDBDatabase): Promise<string
 }
 
 export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) {
+  const ownerBase = ownerKey.split(':', 2).join(':');
+  const foreign = (entry: ImportAssignment) => entry.ownerKey.split(':', 2).join(':') !== ownerBase;
+  // A resumed guest checkpoint can have new answers without journal rows.
+  // Keep them with the account that imported the original session.
+  const foreignSessions = (journal: ImportAssignment[]) =>
+    new Set(
+      journal.filter((entry) => entry.kind === 'session' && foreign(entry)).map((entry) => entry.id)
+    );
   const readQueue = () =>
     withTransaction(db, OWNED_STORES.outbox, 'readonly', (stores) =>
       reqToPromise<FrozenOutboxRecord[]>(
@@ -84,8 +92,61 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
     async getFailures(): Promise<FrozenOutboxRecord[]> {
       return (await readQueue()).filter((record) => record.permanentError);
     },
+    /**
+     * Drop permanently rejected uploads after the learner acknowledges them.
+     * The local rows that could never upload are removed with their outbox
+     * acknowledgements so the local mirror matches the server instead of
+     * presenting rejected work as synchronized history.
+     */
+    async discardRejected(): Promise<number> {
+      const rejected = (await readQueue()).filter((record) => record.permanentError);
+      if (!rejected.length) return 0;
+      await withTransaction(
+        db,
+        [OWNED_STORES.outbox, OWNED_STORES.attempts, OWNED_STORES.sessions, OWNED_STORES.meta],
+        'readwrite',
+        async (stores) => {
+          const outbox = stores[OWNED_STORES.outbox];
+          const queued = await reqToPromise<FrozenOutboxRecord[]>(
+            outbox.index('ownerKey').getAll(ownerKey)
+          );
+          const queuedAttempts = queued.filter((record) => record.kind === 'attempt');
+          const dropSession = async (sessionId: string) => {
+            await reqToPromise(stores[OWNED_STORES.sessions].delete([ownerKey, sessionId]));
+            await reqToPromise(outbox.delete([ownerKey, 'session', sessionId]));
+            // Unacknowledged attempts must not upload as orphans after their
+            // session was discarded; already acknowledged attempts stay.
+            for (const attempt of queuedAttempts) {
+              if ('sessionId' in attempt.payload && attempt.payload.sessionId === sessionId) {
+                await reqToPromise(outbox.delete([ownerKey, 'attempt', attempt.id]));
+                await reqToPromise(stores[OWNED_STORES.attempts].delete([ownerKey, attempt.id]));
+              }
+            }
+          };
+          for (const record of rejected) {
+            if (record.ownerKey !== ownerKey) continue;
+            if (record.kind === 'session') await dropSession(record.id);
+            else {
+              await reqToPromise(stores[OWNED_STORES.attempts].delete([ownerKey, record.id]));
+              await reqToPromise(outbox.delete([ownerKey, 'attempt', record.id]));
+            }
+          }
+          const rejectedAttempts = new Set(
+            rejected.filter((record) => record.kind === 'attempt').map((record) => record.id)
+          );
+          for (const record of queued) {
+            if (record.kind !== 'session' || record.permanentError) continue;
+            const eventIds = 'eventIds' in record.payload ? (record.payload.eventIds ?? []) : [];
+            if (eventIds.some((id) => rejectedAttempts.has(id))) await dropSession(record.id);
+          }
+          await bumpTrainingContentRevision(stores, ownerKey);
+        }
+      );
+      notifyTrainingDataChange(ownerKey, false, undefined, true);
+      return rejected.length;
+    },
     async countPending(): Promise<number> {
-      return (await readQueue()).length;
+      return (await readQueue()).filter((record) => !record.permanentError).length;
     },
     async getSessionDependencies(
       record: FrozenOutboxRecord
@@ -205,6 +266,33 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
                 store.get([ownerKey, record.id])
               );
               if (existing && payloadKey(stripOwner(existing)) === payloadKey(record)) continue;
+              // The wire contract cannot carry the local prompts-advanced count:
+              // it uploads attempt_count. Keep the local guided count (including
+              // abandoned sessions) when the download is the same event manifest.
+              const incomingSession = 'mode' in record ? (record as HistorySessionRecord) : null;
+              const savedSession =
+                existing && 'mode' in existing ? (existing as Owned<HistorySessionRecord>) : null;
+              if (
+                savedSession &&
+                incomingSession &&
+                incomingSession.mode === 'guided' &&
+                savedSession.mode === 'guided' &&
+                savedSession.status === incomingSession.status &&
+                savedSession.promptCount === incomingSession.promptCount &&
+                (savedSession.completedPromptCount ?? 0) >
+                  (incomingSession.completedPromptCount ?? 0) &&
+                [...(savedSession.eventIds ?? [])].sort().join('\n') ===
+                  [...(incomingSession.eventIds ?? [])].sort().join('\n')
+              ) {
+                const merged = {
+                  ...incomingSession,
+                  completedPromptCount: savedSession.completedPromptCount
+                };
+                if (payloadKey(stripOwner(savedSession)) === payloadKey(merged)) continue;
+                await reqToPromise(store.put({ ...merged, ownerKey }));
+                changed = true;
+                continue;
+              }
               if ('mode' in record && record.mode === 'practice') {
                 const local = await reqToPromise<Owned<HistorySessionRecord> | undefined>(
                   store.get([ownerKey, record.id])
@@ -240,10 +328,17 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
         [OWNED_STORES.attempts, OWNED_STORES.sessions, OWNED_STORES.imports],
         'readonly',
         async (stores) => {
+          // A journal row from another account keeps the guest copy assigned
+          // to that account, but a row left by a retired epoch of this same
+          // account must not hide still-present guest history after a reset.
+          const journal = await reqToPromise<ImportAssignment[]>(
+            stores[OWNED_STORES.imports].getAll()
+          );
+          const excluded = foreignSessions(journal);
           const assigned = new Set(
-            (await reqToPromise<ImportAssignment[]>(stores[OWNED_STORES.imports].getAll())).map(
-              (entry) => `${entry.kind}:${entry.id}`
-            )
+            journal
+              .filter((entry) => entry.ownerKey === ownerKey || foreign(entry))
+              .map((entry) => `${entry.kind}:${entry.id}`)
           );
           const attempts = await ownedRecords<AttemptEvent>(
             stores[OWNED_STORES.attempts],
@@ -253,33 +348,70 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
             stores[OWNED_STORES.sessions],
             'unclaimed'
           );
+          const sessionsWithAttempts = new Set(attempts.map((record) => record.sessionId));
+          const nativeSessions = sessions.filter(
+            (record) =>
+              isNativeSession(record) &&
+              !excluded.has(record.id) &&
+              (record.status !== 'in-progress' || sessionsWithAttempts.has(record.id))
+          );
+          const importableSessions = new Set(nativeSessions.map((record) => record.id));
           return (
-            attempts.filter((record) => !assigned.has(`attempt:${record.id}`)).length +
-            sessions.filter((record) => !assigned.has(`session:${record.id}`)).length
+            attempts.filter(
+              (record) =>
+                importableSessions.has(record.sessionId) && !assigned.has(`attempt:${record.id}`)
+            ).length +
+            nativeSessions.filter((record) => !assigned.has(`session:${record.id}`)).length
           );
         }
       );
     },
-    async importUnclaimed(installationId: string): Promise<number> {
+    async importUnclaimed(installationId: string, isCurrent = () => true): Promise<number> {
       if (!ownerKey.startsWith('account:') || !installationId)
         throw new Error('Device history import requires an account and installation identity');
       const count = await withTransaction(db, allStores, 'readwrite', async (stores) => {
         let imported = 0;
-        const attempts = await ownedRecords<AttemptEvent>(
-          stores[OWNED_STORES.attempts],
-          'unclaimed'
-        );
         const sessions = await ownedRecords<HistorySessionRecord>(
           stores[OWNED_STORES.sessions],
           'unclaimed'
         );
+        const unclaimedAttempts = await ownedRecords<AttemptEvent>(
+          stores[OWNED_STORES.attempts],
+          'unclaimed'
+        );
+        // Only native, non-empty sessions are importable. An untouched saved
+        // guest checkpoint stays resumable on the device; attempts belonging
+        // to skipped legacy sessions are never uploaded as orphan events.
+        const excluded = foreignSessions(await reqToPromise(stores[OWNED_STORES.imports].getAll()));
+        const importableSessionIds = new Set(
+          sessions
+            .filter(
+              (record) =>
+                isNativeSession(record) &&
+                !excluded.has(record.id) &&
+                (record.status !== 'in-progress' ||
+                  unclaimedAttempts.some((attempt) => attempt.sessionId === record.id))
+            )
+            .map((record) => record.id)
+        );
+        const attempts = unclaimedAttempts.filter((record) =>
+          importableSessionIds.has(record.sessionId)
+        );
+        const importableSessions = sessions.filter((record) => importableSessionIds.has(record.id));
         for (const [kind, records] of [
           ['attempt', attempts],
-          ['session', sessions]
+          ['session', importableSessions]
         ] as const)
           for (const record of records) {
             const journal = stores[OWNED_STORES.imports];
-            if (await reqToPromise(journal.get([installationId, kind, record.id]))) continue;
+            const existingJournal = await reqToPromise<ImportAssignment | undefined>(
+              journal.get([installationId, kind, record.id])
+            );
+            if (
+              existingJournal &&
+              (existingJournal.ownerKey === ownerKey || foreign(existingJournal))
+            )
+              continue;
             const target =
               stores[kind === 'attempt' ? OWNED_STORES.attempts : OWNED_STORES.sessions];
             const existing = await reqToPromise<Owned<typeof record> | undefined>(
@@ -345,17 +477,28 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
               }
               await persistSession(stores, ownerKey, candidate as TrainingSessionRecord);
             }
-            await reqToPromise(
-              journal.add({
-                installationId,
-                kind,
-                id: record.id,
-                ownerKey
-              } satisfies ImportAssignment)
-            );
+            if (existingJournal)
+              await reqToPromise(
+                journal.put({
+                  installationId,
+                  kind,
+                  id: record.id,
+                  ownerKey
+                } satisfies ImportAssignment)
+              );
+            else
+              await reqToPromise(
+                journal.add({
+                  installationId,
+                  kind,
+                  id: record.id,
+                  ownerKey
+                } satisfies ImportAssignment)
+              );
             imported++;
           }
         if (imported) await bumpTrainingContentRevision(stores, ownerKey);
+        if (!isCurrent()) throw new DOMException('Training owner changed', 'AbortError');
         return imported;
       });
       notifyTrainingDataChange(ownerKey, true);
@@ -376,10 +519,21 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
         ],
         'readwrite',
         async (stores) => {
-          if (await reqToPromise(stores[OWNED_STORES.outbox].index('ownerKey').count(ownerKey)))
+          const queued = await reqToPromise<FrozenOutboxRecord[]>(
+            stores[OWNED_STORES.outbox].index('ownerKey').getAll(ownerKey)
+          );
+          if (queued.some((record) => !record.permanentError))
             throw new Error(
               'Pending training uploads must be synchronized before clearing history'
             );
+          // Permanently rejected uploads stay until the learner explicitly
+          // acknowledges them with discard; clearing a cache must not silently
+          // drop that acknowledgement state.
+          for (const record of queued)
+            if (!record.permanentError)
+              await reqToPromise(
+                stores[OWNED_STORES.outbox].delete([ownerKey, record.kind, record.id])
+              );
           const sessions = await reqToPromise<Owned<HistorySessionRecord>[]>(
             stores[OWNED_STORES.sessions].getAll()
           );
@@ -401,7 +555,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           await bumpTrainingContentRevision(stores, ownerKey);
         }
       );
-      notifyTrainingDataChange(ownerKey, true);
+      notifyTrainingDataChange(ownerKey, false);
     }
   };
 }

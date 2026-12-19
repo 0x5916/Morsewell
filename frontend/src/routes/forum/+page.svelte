@@ -22,6 +22,7 @@
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
   import LoadingSpinner from '#lib/components/LoadingSpinner.svelte';
+  import DiscordInvite from '#lib/components/DiscordInvite.svelte';
   import { Plus } from '@lucide/svelte';
   import { SITE_NAME } from '#lib/seo.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -228,10 +229,11 @@
 </svelte:head>
 
 <div class="forum-page">
-  <header class="forum-masthead">
-    <div class="masthead-row">
+  <header class="forum-masthead mb-6">
+    <div class="masthead-row flex items-end justify-between gap-5 flex-wrap">
       <div class="masthead-text">
         <h1 class="page-title">{m.forum_title()}</h1>
+        <DiscordInvite />
       </div>
       {#if !composerOpen}
         <button
@@ -263,7 +265,7 @@
       >
     {/each}
     {#if totalCount !== null && !loading}
-      <span class="filter-count"
+      <span class="filter-count ml-auto pl-2 font-mono type-xs text-muted whitespace-nowrap"
         >{m.forum_threads_count({
           shown: String(threads.length),
           total: String(totalCount)
@@ -385,7 +387,11 @@
       {#each threads as thread (thread.id)}
         <li>
           <a class="row-link thread-row" href={href(`/forum/${thread.id}`)}>
-            <h2 class="thread-title">{thread.title}</h2>
+            <h2
+              class="thread-title m-0 max-w-[58rem] type-lg font-semibold leading-snug text-primary wrap-anywhere"
+            >
+              {thread.title}
+            </h2>
             <p class="meta-row">
               <span class="thread-cat"
                 ><span class="chip-dot"></span>{forumCategoryLabel(thread.category)}</span
@@ -395,7 +401,9 @@
                 <span class="callsign">{thread.author.call_sign}</span>
               {/if}
               <span>{formatDate(thread.created_at)}</span>
-              <span class="thread-replies">{formatReplyCount(thread.reply_count)}</span>
+              <span class="text-muted whitespace-nowrap"
+                >{formatReplyCount(thread.reply_count)}</span
+              >
             </p>
           </a>
         </li>
@@ -417,18 +425,6 @@
 </div>
 
 <style>
-  .forum-masthead {
-    margin-bottom: var(--space-6);
-  }
-
-  .masthead-row {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-5);
-    flex-wrap: wrap;
-  }
-
   .masthead-text {
     flex: 1 1 26rem;
     min-width: 0;
@@ -474,15 +470,6 @@
     box-shadow: inset 0 -2px 0 var(--accent);
   }
 
-  .filter-count {
-    margin-left: auto;
-    padding-left: var(--space-2);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
   .forum-empty {
     display: flex;
     flex-direction: column;
@@ -516,21 +503,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
-  }
-
-  .thread-title {
-    margin: 0;
-    max-width: 58rem;
-    font-size: var(--text-lg);
-    font-weight: 600;
-    line-height: var(--leading-snug);
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .thread-replies {
-    color: var(--text-muted);
-    white-space: nowrap;
   }
 
   .load-more-row {

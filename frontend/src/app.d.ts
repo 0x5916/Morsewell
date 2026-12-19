@@ -11,7 +11,9 @@ declare global {
     // interface Locals {}
     // interface PageData {}
     interface PageState {
+      lessonComplete?: boolean;
       settingsDirectory?: { section: string; scrollY: number };
+      signedOut?: 'done' | 'waiting' | 'blocked';
       accountDeleted?: 'done' | 'cleanup-failed';
     }
     // interface Platform {}

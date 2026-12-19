@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -122,7 +122,7 @@
   $effect(() => {
     const id = threadId;
     const username = $user?.username ?? null;
-    if (id) void loadThread(id);
+    if (id) untrack(() => void loadThread(id));
 
     const current = scope.capture();
     let cancelled = false;
@@ -397,14 +397,14 @@
         <button type="button" class="link" onclick={retryLoad}>{m.forum_retry()}</button>
       </p>
     {/if}
-    <article class="thread-main">
-      <header class="thread-head">
+    <article class="thread-main flex flex-col gap-4 pb-6">
+      <header class="thread-head flex flex-col gap-2">
         <p class="thread-cat">
           <span class="chip-dot"></span>{forumCategoryLabel(thread.category)}
         </p>
         <h1 class="page-title">{thread.title}</h1>
         <p class="meta-row">
-          <span class="thread-author">{authorLabel(thread.author)}</span>
+          <span class="text-primary font-semibold">{authorLabel(thread.author)}</span>
           {#if thread.author.call_sign}
             <span class="callsign">{thread.author.call_sign}</span>
           {/if}
@@ -413,8 +413,8 @@
       </header>
       <p class="body-text body-text--prose thread-body">{thread.body}</p>
 
-      <div class="thread-actions">
-        <div class="thread-action-row">
+      <div class="flex flex-col items-stretch gap-3">
+        <div class="thread-action-row flex items-center flex-wrap gap-2">
           <button
             type="button"
             class="standalone-target action-quiet"
@@ -452,7 +452,7 @@
         {/if}
 
         {#if threadComposerOpen}
-          <div class="thread-composer-inline">
+          <div class="w-full">
             <ReplyComposer
               target={{ username: authorLabel(thread.author), preview: thread.body }}
               draft={topDraft}
@@ -468,7 +468,7 @@
       </div>
     </article>
 
-    <section class="replies-section" aria-labelledby="replies-title">
+    <section class="replies-section mt-5" aria-labelledby="replies-title">
       <h2 id="replies-title" class="panel-label replies-title">{formatReplyCount(replyCount)}</h2>
 
       {#if repliesError}
@@ -481,7 +481,7 @@
 
       {#if replyPageCount > 1}
         <nav
-          class="reply-pagination"
+          class="flex items-center flex-wrap gap-3"
           aria-label={m.forum_replies_page({
             page: String(replyPage + 1),
             total: String(replyPageCount)
@@ -509,7 +509,7 @@
       {/if}
 
       {#if visibleReplies.length > 0}
-        <div class="reply-tree">
+        <div class="flex flex-col">
           {#each visibleReplies as row (row.reply.id)}
             <ForumReplyItem
               reply={row.reply}
@@ -535,26 +535,8 @@
 </div>
 
 <style>
-  .thread-main {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    padding-bottom: var(--space-6);
-  }
-
-  .thread-head {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
   .thread-head .page-title {
     overflow-wrap: anywhere;
-  }
-
-  .thread-author {
-    color: var(--text-primary);
-    font-weight: 600;
   }
 
   /* The post body keeps primary ink over the shared prose scale
@@ -566,42 +548,8 @@
     overflow-wrap: anywhere;
   }
 
-  .thread-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
-  }
-
-  .thread-action-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .thread-composer-inline {
-    width: 100%;
-  }
-
-  .replies-section {
-    margin-top: var(--space-5);
-  }
-
   .replies-title {
     margin: 0 0 var(--space-3);
-  }
-
-  .reply-tree {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .reply-pagination {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-3);
   }
 
   @media (max-width: 720px) {

@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 const NO_HISTORY_TITLES = {
-  en: 'OpenCW is now Morsewell!',
-  de: 'OpenCW heißt jetzt Morsewell!',
-  ja: 'OpenCW は Morsewell になりました！',
-  'zh-Hans': 'OpenCW 现已更名为 Morsewell！',
-  'zh-Hant': 'OpenCW 現已更名為 Morsewell！'
+  en: 'Used OpenCW before?',
+  de: 'Hast du OpenCW schon genutzt?',
+  ja: '以前 OpenCW を使っていましたか？',
+  'zh-Hans': '以前用过 OpenCW？',
+  'zh-Hant': '以前用過 OpenCW？'
 } as const;
 
 test.describe('Morsewell migration banner', () => {

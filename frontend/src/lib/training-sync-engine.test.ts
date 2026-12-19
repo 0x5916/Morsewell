@@ -313,7 +313,7 @@ describe('V1 training synchronization', () => {
       'bad',
       'bad-attempt-0'
     ]);
-    expect(await current.repository.countPending()).toBe(2);
+    expect(await current.repository.countPending()).toBe(0);
     expect(await current.repository.getPending()).toEqual([]);
   });
 
@@ -452,7 +452,7 @@ describe('V1 training synchronization', () => {
     await synchronizeTraining(current.ports);
     expect(resetSeen).toBe(true);
     expect(await current.repository.getCursor()).toBe('new-epoch');
-    expect(await current.repository.countPending()).toBe(1);
+    expect(await current.repository.countPending()).toBe(0);
     expect(
       (await createAttemptRepository(current.db, owner).getAttempt('attempt'))?.enteredText
     ).toBe('K');

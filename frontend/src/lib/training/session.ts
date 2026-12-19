@@ -68,22 +68,9 @@ export function canStart(state: SessionState): boolean {
 }
 
 export function canCheck(state: SessionState): boolean {
-  if (
-    state.status !== 'playing' &&
-    state.status !== 'paused' &&
-    state.status !== 'awaiting-check'
-  ) {
-    return false;
-  }
-  return !isAttemptRecorded(state);
-}
-
-export function canPause(state: SessionState): boolean {
-  return state.status === 'playing';
-}
-
-export function canResume(state: SessionState): boolean {
-  return state.status === 'paused';
+  return (
+    !isAttemptRecorded(state) && ['playing', 'paused', 'awaiting-check'].includes(state.status)
+  );
 }
 
 export function transition(state: SessionState, event: SessionEvent): SessionTransition {
@@ -108,34 +95,22 @@ export function transition(state: SessionState, event: SessionEvent): SessionTra
       return accept({ ...state, status: 'playing' });
 
     case 'pause':
-      if (!canPause(state)) return reject(`cannot pause from ${state.status}`);
+      if (state.status !== 'playing') return reject(`cannot pause from ${state.status}`);
       return accept({ ...state, status: 'paused' });
 
     case 'resume':
-      if (!canResume(state)) return reject(`cannot resume from ${state.status}`);
+      if (state.status !== 'paused') return reject(`cannot resume from ${state.status}`);
       return accept({ ...state, status: 'playing' });
 
+    case 'mode-change':
     case 'stop': {
       if (state.status !== 'playing' && state.status !== 'paused') {
-        return reject(`no active playback in ${state.status}`);
+        return event.type === 'mode-change'
+          ? accept(state)
+          : reject(`no active playback in ${state.status}`);
       }
-      // Replaying after a review is listening-only: it never re-opens the
-      // recorded attempt for another check.
-      return accept({
-        ...state,
-        status: isAttemptRecorded(state) ? 'reviewed' : 'awaiting-check'
-      });
-    }
-
-    case 'mode-change': {
-      if (state.status === 'playing' || state.status === 'paused') {
-        return accept({
-          ...state,
-          status: isAttemptRecorded(state) ? 'reviewed' : 'awaiting-check'
-        });
-      }
-      // Idle, awaiting or reviewed: switching practice never discards input.
-      return accept(state);
+      // Replaying a reviewed attempt never opens it for another check.
+      return accept({ ...state, status: isAttemptRecorded(state) ? 'reviewed' : 'awaiting-check' });
     }
 
     case 'new-exercise':

@@ -37,7 +37,7 @@
 
 <section class="learning-history">
   <h2>{m.history_learning()}</h2>
-  <div class="filters">
+  <div class="flex flex-wrap gap-4">
     <label
       >{m.history_purpose()}<select
         class="select"
@@ -65,7 +65,7 @@
     >
   </div>
   {#if !filtered.length}<p>{m.history_empty()}</p>{/if}
-  <ol>
+  <ol class="list-none p-0">
     {#each filtered.slice(0, limit) as entry (entry.id)}
       <li>
         <details>
@@ -81,7 +81,9 @@
               entry.evidenceStatus ?? undefined
             )}{#if entry.status === 'incomplete' && entry.recordedStatus === 'completed'}<span
                 class="recorded-status">· {m.history_recorded_completed()}</span
-              >{/if}<time datetime={entry.at}>{formatDateTime(entry.at)}</time></summary
+              >{/if}<time class="block text-secondary type-sm" datetime={entry.at}
+              >{formatDateTime(entry.at)}</time
+            ></summary
           >
           <p>{m.practice_speed_summary({ character: entry.charWpm, effective: entry.effWpm })}</p>
           <p>{m.history_answers({ answered: entry.answered, planned: entry.planned })}</p>
@@ -94,7 +96,7 @@
                 invalid: entry.invalid
               })}
             </p>
-            <ul>
+            <ul class="flex flex-wrap gap-3 list-none p-0">
               {#each entry.responses as response (response.id)}<li>
                   {response.expected} → {response.answer || '—'}
                 </li>{/each}
@@ -120,20 +122,11 @@
   .learning-history {
     margin-block: var(--space-6);
   }
-  .filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-4);
-  }
   label {
     display: grid;
     gap: var(--space-2);
     min-width: 0;
     flex: 1;
-  }
-  ol {
-    list-style: none;
-    padding: 0;
   }
   ol > li {
     margin-block: var(--space-4);
@@ -147,17 +140,5 @@
     margin-inline-start: var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-sm);
-  }
-  time {
-    display: block;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-  ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    list-style: none;
-    padding: 0;
   }
 </style>

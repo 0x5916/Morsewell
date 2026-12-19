@@ -91,7 +91,10 @@ test('persists, resumes, and discards a practice checkpoint', async ({ page }) =
   await page.getByRole('button', { name: 'Continue saved passage' }).click();
   await expect(page.getByRole('textbox', { name: 'Your copy' })).toHaveValue('KM');
 
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
   await page.getByRole('button', { name: 'Discard and leave' }).click();
   await expect(page).toHaveURL(/\/en\/morse\/progress$/);
@@ -161,7 +164,10 @@ test('saving on the way to another page stays in Practice until the latest draft
     };
   });
   await answer.fill('KMMK');
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   const dialog = page.getByRole('alertdialog');
   const save = dialog.getByRole('button', { name: 'Save and continue' });
   await save.click();
@@ -208,7 +214,10 @@ test('a stale card cannot resurrect a checkpoint discarded in another tab', asyn
 
   await page.getByRole('button', { name: 'Continue saved passage' }).click();
   await expect(page.getByRole('textbox', { name: 'Your copy' })).toHaveValue('KM');
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await page.getByRole('button', { name: 'Discard and leave' }).click();
   await expect(page.getByRole('heading', { name: 'Progress', level: 1 })).toBeVisible();
   await expect.poll(async () => readCopyCheckpoint(page)).toBeNull();
@@ -382,6 +391,57 @@ test.describe('passage setup on a phone', () => {
     screen: { width: 390, height: 844 },
     hasTouch: true
   });
+  test('the copy and score action fit above the app keyboard at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await resetToHome(page);
+    await page.goto('/en/morse/practice');
+    await page.getByRole('button', { name: 'Play passage' }).tap();
+    await expectPhoneQwerty(page);
+    const field = page.getByRole('textbox', { name: 'Your copy' });
+    const score = page.getByRole('button', { name: 'Score this passage' });
+    await expect
+      .poll(async () => {
+        const box = (await field.boundingBox())!;
+        return box.y >= 0 && box.y + box.height <= (await score.boundingBox())!.y;
+      })
+      .toBe(true);
+    await page.locator('.key.character:enabled').first().tap();
+    await score.tap({ trial: true });
+    await score.tap();
+    await expect(page.getByRole('dialog', { name: 'Practice results' })).toBeVisible();
+  });
+
+  test('returning from the system keyboard keeps the copy field above the app dock', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await resetToHome(page);
+    await page.goto('/en/morse/practice');
+    await page.getByRole('button', { name: 'Play passage' }).tap();
+    await page.getByRole('button', { name: 'Use system keyboard' }).tap();
+    await page.getByRole('textbox', { name: 'Your copy' }).waitFor();
+    await page.getByRole('button', { name: 'Use app keyboard' }).tap();
+    await expect(page.getByRole('group', { name: 'Training keyboard' })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const field = document.querySelector<HTMLTextAreaElement>('.copy-textarea')!;
+          const dock = document.querySelector<HTMLElement>('.training-dock.docked')!;
+          const rect = field.getBoundingClientRect();
+          const dockRect = dock.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2
+          );
+          return {
+            clear: rect.top >= 0 && rect.bottom <= dockRect.top,
+            hittable: hit === field || field.contains(hit)
+          };
+        })
+      )
+      .toEqual({ clear: true, hittable: true });
+  });
+
   test('previews the generated duration, then keeps editing and scoring reachable', async ({
     page
   }) => {
@@ -431,21 +491,19 @@ test.describe('passage setup on a phone', () => {
     await resetToHome(page);
     await page.goto('/en/morse/practice');
     const button = (name: string) => page.getByRole('button', { name, exact: true });
-    const filter = page.getByRole('checkbox', { name: 'Lesson keys only' });
     const characters = page.locator('.keys .character');
     const enabled = page.locator('.keys .character:enabled');
     const setup = page.locator('.setup-details > summary');
     const play = button('Play passage');
     const replace = button('Discard and start new passage');
     await play.tap();
-    await expect(filter).toBeChecked();
     await expectPhoneQwerty(page);
     await expect(characters).toHaveCount(40);
     await expect(enabled).toHaveText(['K', 'M']);
     await expect(button('Space')).toBeEnabled();
     await expect(button('Backspace')).toBeEnabled();
 
-    // Toggling availability never moves a key: the deck is one fixed layer.
+    // Changing lessons never moves a key: the deck is one fixed layer.
     const keyPositions = () =>
       page.locator('.training-keyboard .character').evaluateAll((keys) =>
         keys.map((key) => {
@@ -459,16 +517,10 @@ test.describe('passage setup on a phone', () => {
         })
       );
     const letterPositions = await keyPositions();
-    await filter.uncheck();
-    await expect(button('Z')).toBeEnabled();
-    expect(await keyPositions()).toEqual(letterPositions);
-    await filter.check();
-
     await setup.tap();
     await page.getByLabel('Use characters through lesson').selectOption('18');
     await replace.tap();
     await play.tap();
-    await expect(filter).toBeChecked();
     await expectPhoneQwerty(page);
     await expect(button('R')).toBeEnabled();
     await expect(button('Y')).toBeEnabled();
@@ -478,12 +530,14 @@ test.describe('passage setup on a phone', () => {
     await expect(button('Period')).toBeEnabled();
     await expect(button('Comma')).toBeDisabled();
     await expect(enabled).toHaveCount(19);
+    expect(await keyPositions()).toEqual(letterPositions);
     await setup.tap();
     await page.getByLabel('Practice content').selectOption('words');
     await replace.tap();
     await play.tap();
-    await expect(filter).toHaveCount(0);
-    await expect(enabled).toHaveText([...'1234567890', ...'QWERTYUIOPASDFGHJKLZXCVBNM', ...'.,/?']);
+    await expect(enabled).toHaveText([...'1234567890QWERTYUIOPASDFGHJKLZXCVBNM?/,.']);
+    for (const name of ['Comma', 'Period', 'Slash', 'Question mark']) await button(name).tap();
+    await expect(page.getByRole('textbox', { name: 'Your copy' })).toHaveValue(',./?');
   });
 
   test('the app keyboard preserves physical word deletion and undo in a passage', async ({
@@ -511,7 +565,6 @@ test.describe('passage setup on a phone', () => {
     await page.goto('/en/morse/practice');
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     await button('Play passage').tap();
-    const filter = page.getByRole('checkbox', { name: 'Lesson keys only' });
     const copy = page.getByRole('textbox', { name: 'Your copy' });
     await copy.pressSequentially('KM');
     await page.keyboard.down('M');
@@ -522,30 +575,25 @@ test.describe('passage setup on a phone', () => {
     await page.keyboard.down('Backspace');
     await page.keyboard.up('Backspace');
     await expect(copy).toHaveValue('KM');
-    await filter.uncheck();
-    await expect(copy).toHaveValue('KM');
     await copy.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 1));
-    await button('5').tap();
+    await button('M').tap();
     await expect(copy).toBeFocused();
-    await button('Slash').tap();
-    await expect(copy).toHaveValue('5/M');
+    await button('Space').tap();
+    await expect(copy).toHaveValue('M M');
     await button('Backspace').tap();
-    await expect(copy).toHaveValue('5M');
+    await expect(copy).toHaveValue('MM');
     const appBox = await answerBoxAppearance(copy);
     await button('Use system keyboard').tap();
-    await expect(filter).toHaveCount(0);
     await expect(copy).toBeEditable();
     await expect(copy).toBeFocused();
     expect(await answerBoxAppearance(copy)).toEqual(appBox);
-    await expect(copy).toHaveValue('5M');
+    await expect(copy).toHaveValue('MM');
     await saveAndLeave(page);
     await page.goto('/en/morse/practice?resume=copy');
-    await expect(copy).toHaveValue('5M');
+    await expect(copy).toHaveValue('MM');
     await expect(copy).toBeEditable();
     await button('Use app keyboard').tap();
-    await expect(filter).not.toBeChecked();
-    await expect(button('Z')).toBeEnabled();
-    await filter.check();
+    await expect(button('Z')).toBeDisabled();
     await button('Use system keyboard').tap();
     await saveAndLeave(page);
     await installDeterministicAudioClock(page);
@@ -566,7 +614,6 @@ test.describe('passage setup on a phone', () => {
     expect(appSurface).toEqual(nativeSurface);
     expect(Math.abs(appY - nativeY)).toBeLessThanOrEqual(160);
     await expect(answer).toBeInViewport({ ratio: 1 });
-    await expect(filter).toHaveCount(0);
     // A first-listen check is unrestricted, so the whole supported set is available.
     await expect(page.locator('.keys .character:enabled')).toHaveCount(40);
     await expect(button('Backspace')).toBeVisible();
@@ -634,6 +681,28 @@ test.describe('Practice at 320px on a phone', () => {
   });
 });
 
+test('volume saves immediately while unsaved sound defaults guard navigation', async ({ page }) => {
+  await resetToHome(page);
+  await page.goto('/en/settings#sound-defaults');
+  const sound = page.locator('#sound-defaults');
+  await sound.getByRole('slider').press('Home');
+  await page.locator('#settings-frequency').fill('700');
+  await expect(sound.getByText('Unsaved changes')).toBeVisible();
+  const practice = page.locator('.navbar a[href="/en/morse/practice"]').first();
+  const warning = page.waitForEvent('dialog');
+  const leaving = practice.click();
+  const dialog = await warning;
+  expect(dialog.type()).toBe('confirm');
+  await dialog.dismiss();
+  await leaving;
+  await expect(page.locator('#settings-frequency')).toHaveValue('700');
+  await sound.getByRole('button', { name: 'Update' }).click();
+  await expect(sound.getByText('Saved!')).toBeVisible();
+  await practice.click();
+  await page.getByText('Audio settings', { exact: true }).click();
+  await expect(page.getByRole('slider', { name: /Volume/ })).toHaveValue('0');
+});
+
 test('context choices preserve the groups lesson and checked playback stays listen-only', async ({
   page
 }) => {
@@ -641,6 +710,12 @@ test('context choices preserve the groups lesson and checked playback stays list
   await page.goto('/en/morse/practice');
   const lesson = page.getByLabel('Use characters through lesson');
   const content = page.getByLabel('Practice content');
+  await lesson.selectOption({ label: 'All characters (40)' });
+  await content.selectOption('callsigns');
+  await page.reload();
+  await expect(content).toHaveValue('callsigns');
+  await content.selectOption('groups');
+  await expect(lesson).toHaveValue('39');
   await lesson.selectOption('2');
   await content.selectOption('words');
   await expect(page.getByText('12 English words', { exact: true })).toBeVisible();
@@ -663,7 +738,10 @@ test('context choices preserve the groups lesson and checked playback stays list
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByText('Scored passage replay paused')).toBeVisible();
   await expect.poll(() => readCopyCheckpoint(page)).toBeNull();
-  await page.getByRole('link', { name: 'Progress', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress', exact: true })
+    .click();
   await page.goto('/en/morse/progress?view=history');
   await expect(page.getByText('Words', { exact: true })).toBeVisible();
 });
@@ -691,9 +769,15 @@ test('browser Back keeps the draft or saves it and follows the original destinat
   await resetToHome(page);
   await page.goto('/morse/practice', { waitUntil: 'networkidle' });
   await waitForClientRouting(page);
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await page.waitForURL(/\/en\/morse\/progress$/);
-  await page.getByRole('link', { name: 'Practice', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Practice', exact: true })
+    .click();
   await page.waitForURL(/\/en\/morse\/practice$/);
   await startAndType(page);
   await expect.poll(async () => (await readCopyCheckpoint(page)) !== null).toBe(true);
@@ -736,10 +820,16 @@ test('volume preserves playback and the draft; saved passages can be kept or exp
         settings: { volume: 0.05 }
       }
     });
-  await page.getByRole('link', { name: 'Progress' }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Progress' })
+    .click();
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page).toHaveURL(/\/en\/morse\/progress$/);
-  await page.getByRole('link', { name: 'Practice', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Practice', exact: true })
+    .click();
   const discard = page.getByRole('button', { name: 'Discard saved session', exact: true });
   await discard.click();
   const dialog = page.getByRole('alertdialog');

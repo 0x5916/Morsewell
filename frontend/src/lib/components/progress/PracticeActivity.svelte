@@ -30,9 +30,11 @@
   role="region"
   aria-label={m.progress_activity_label()}
 >
-  <div class="ledger-head">
-    <p class="ledger-title">{m.progress_activity_title()}</p>
-    <span class="ledger-period">{m.progress_activity_period()}</span>
+  <div class="ledger-head flex flex-wrap items-center justify-between gap-3 wrap-anywhere">
+    <p class="ledger-title m-0 type-base font-semibold text-primary">
+      {m.progress_activity_title()}
+    </p>
+    <span class="ledger-period type-xs text-muted max-w-full">{m.progress_activity_period()}</span>
   </div>
   <div class="ledger-metrics">
     <div class="metric-block session-metric">
@@ -48,11 +50,13 @@
           />
         </span>
       </div>
-      <span class="metric-val">{sessionCount}</span>
+      <span class="metric-val font-mono type-xl font-bold text-primary">{sessionCount}</span>
     </div>
     <div class="metric-block">
       <span class="metric-label">{m.progress_time()}</span>
-      <span class="metric-val" class:is-unmeasured={totalMinutes === null}
+      <span
+        class="metric-val font-mono type-xl font-bold text-primary"
+        class:is-unmeasured={totalMinutes === null}
         >{totalMinutes === null
           ? m.progress_unmeasured()
           : m.progress_minutes({ minutes: totalMinutes })}</span
@@ -68,7 +72,9 @@
       <div
         class={`accuracy-measure ${accuracyPercent === null ? '' : accuracyClass(accuracyPercent / 100)}`}
       >
-        <span class="metric-val" class:is-unmeasured={accuracyPercent === null}
+        <span
+          class="metric-val font-mono type-xl font-bold text-primary"
+          class:is-unmeasured={accuracyPercent === null}
           >{accuracyPercent === null
             ? m.progress_unmeasured()
             : formatPercent(accuracyPercent / 100)}</span
@@ -82,10 +88,14 @@
     </div>
   </div>
   {#if legacySessionCount > 0}
-    <p class="metric-note">{m.progress_legacy_sessions({ count: legacySessionCount })}</p>
+    <p class="m-0 type-xs text-muted">
+      {m.progress_legacy_sessions({ count: legacySessionCount })}
+    </p>
   {/if}
   {#if timedSessionCount < sessionCount}
-    <p class="metric-note">{m.progress_recorded_time_hint({ count: timedSessionCount })}</p>
+    <p class="m-0 type-xs text-muted">
+      {m.progress_recorded_time_hint({ count: timedSessionCount })}
+    </p>
   {/if}
 </div>
 
@@ -123,26 +133,6 @@
 
     width: 100%;
     max-width: var(--max-width-narrow);
-  }
-
-  .ledger-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-
-  .ledger-title {
-    margin: 0;
-    font-size: var(--text-base);
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
-  .ledger-period {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    flex-shrink: 0;
   }
 
   .ledger-metrics {
@@ -193,13 +183,6 @@
     grid-column: 3;
   }
 
-  .metric-val {
-    font-family: var(--font-mono);
-    font-size: var(--text-xl);
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
   .metric-val.is-unmeasured {
     font-family: var(--font-ui);
     font-size: var(--text-sm);
@@ -242,12 +225,6 @@
     display: block;
     height: 100%;
     background: var(--accuracy-color);
-  }
-
-  .metric-note {
-    margin: 0;
-    font-size: var(--text-xs);
-    color: var(--text-muted);
   }
 
   @container activity (width < 36rem) {

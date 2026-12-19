@@ -21,7 +21,7 @@ function chain(length: number): ForumReply[] {
 }
 
 describe('bounded forum reply view', () => {
-  it('preserves preorder, tombstones, orphan parent IDs, and the original input', () => {
+  it('omits deleted rows while retaining live descendants, order and orphan parent IDs', () => {
     const leaf = reply('leaf');
     const deleted = { ...reply('deleted', [leaf]), body: null, author: null, is_deleted: true };
     const root = reply('root', [deleted, reply('sibling')]);
@@ -37,14 +37,12 @@ describe('bounded forum reply view', () => {
     const view = buildForumReplyView(input);
     expect(view.rows.map(({ reply: node, depth }) => [node.id, depth])).toEqual([
       ['root', 0],
-      ['deleted', 1],
-      ['leaf', 2],
+      ['leaf', 1],
       ['sibling', 1],
       ['orphan', 0]
     ]);
-    expect(view.rows[1].reply).toMatchObject({ body: null, author: null, is_deleted: true });
-    expect(view.rows[4].reply.parent_id).toBe('missing-parent');
-    expect(view.rows).toHaveLength(5);
+    expect(view.rows[3].reply.parent_id).toBe('missing-parent');
+    expect(buildForumReplyView([{ ...deleted, children: [] }]).rows).toEqual([]);
     expect(view.rows.every(({ reply: node }) => !('children' in node))).toBe(true);
     expect(view.limited).toBe(false);
     expect(JSON.stringify(input)).toBe(before);

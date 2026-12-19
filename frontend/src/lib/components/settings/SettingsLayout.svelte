@@ -5,6 +5,7 @@
   import { ArrowLeft, ChevronRight } from '@lucide/svelte';
   import { onMount, type Snippet } from 'svelte';
   import * as m from '#lib/paraglide/messages.js';
+  import WhatsNew from '../WhatsNew.svelte';
 
   type SectionBody = Snippet<[detail: boolean]>;
   let {
@@ -13,7 +14,6 @@
     preferences,
     sound,
     sync,
-    evidence,
     account,
     data,
     advanced,
@@ -24,7 +24,6 @@
     preferences: SectionBody;
     sound: SectionBody;
     sync: SectionBody;
-    evidence: SectionBody;
     account: SectionBody;
     data: SectionBody;
     advanced: SectionBody;
@@ -35,7 +34,6 @@
     { id: 'preferences', label: m.settings_appearance_title(), body: preferences },
     ...(loaded ? [{ id: 'sound-defaults', label: m.settings_sound_defaults(), body: sound }] : []),
     { id: 'sync-storage', label: m.settings_sync_storage_title(), body: sync },
-    { id: 'learning-evidence', label: m.learning_overview_heading(), body: evidence },
     ...(loaded ? [{ id: 'account', label: m.settings_account_section(), body: account }] : []),
     ...(accountData
       ? [{ id: 'account-data', label: m.settings_account_data_title(), body: data }]
@@ -47,7 +45,10 @@
 
   const url = $derived(page.url);
   const directoryHref = $derived(url.pathname + url.search);
-  const fragment = $derived(browser ? url.hash.slice(1) : '');
+  // Existing learning recovery links now open the combined controls.
+  const fragment = $derived(
+    browser ? (url.hash === '#learning-evidence' ? 'sync-storage' : url.hash.slice(1)) : ''
+  );
   const sectionId = $derived(fragment === 'device-recovery' ? 'sync-storage' : fragment);
   const selected = $derived(sections.some((section) => section.id === sectionId) ? sectionId : '');
   let desktop = $state(true);
@@ -164,9 +165,10 @@
 
     function readPosition() {
       frame = 0;
-      const offset = parseFloat(getComputedStyle(targets[0]).scrollMarginBlockStart) + 2;
+      // Track the section being read, even when the last heading cannot reach the top.
       const atBottom =
         window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const offset = window.innerHeight * (atBottom ? 0.6 : 0.3);
       if (Math.abs(window.scrollY - jumpPosition) > 2) jumpTarget = null;
       let current = jumpTarget && targets.find((target) => target.contains(jumpTarget));
       if (!current) {
@@ -175,7 +177,6 @@
           if (target.getBoundingClientRect().top <= offset) current = target;
           else break;
         }
-        if (atBottom) current = targets[targets.length - 1];
       }
       active = current.id;
     }
@@ -247,6 +248,7 @@
     {/each}
   </div>
   {#if !loaded}<div class="directory-status">{@render status()}</div>{/if}
+  <div class="settings-release"><WhatsNew /></div>
 </div>
 
 <style>
@@ -279,6 +281,12 @@
   }
   .directory-status {
     gap: var(--space-3);
+  }
+  .settings-release {
+    grid-column: 2;
+    margin-block-start: var(--space-8);
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border);
   }
   .settings-content > :global(*) {
     margin-block: 0;

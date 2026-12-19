@@ -21,7 +21,7 @@ The [router](internal/server/router.go) defines route protection. Exact JSON fie
 | `POST /v1/auth/verify-email`            | Bearer            | `code`                                                    | 200: `message`                                                         |
 | `GET /v1/hello`                         | Bearer            | None                                                      | 200: `message`                                                         |
 
-Registration accepts a 3–16 character username using ASCII letters, digits, `_`, and `-`, beginning and ending with a letter or digit. Email must be valid and at most 254 characters; password must be 8–256 characters. A verified email cannot be claimed by another live user.
+Registration accepts a 3–16 character username using ASCII letters, digits, `_`, and `-`, beginning and ending with a letter or digit. Email must be valid and at most 254 characters; password must be 8–256 characters. A verified email cannot be claimed by another live user. Email login prefers the verified owner when multiple accounts share an address. Other accounts can still sign in by username.
 
 Issued access tokens are HS256 JWTs valid for 15 minutes. Issued refresh tokens are opaque 64-character hexadecimal strings valid for 30 days; the database stores their SHA-256 hashes. Refresh and logout do not require an access bearer token. Clients must replace both tokens after refreshing. Logout revokes the submitted refresh token but does not revoke an already-issued access JWT. See [auth handler](internal/handlers/v1/auth.go), [token helpers](internal/utils/token.go), and [username validator](internal/utils/validation.go).
 
@@ -76,6 +76,15 @@ Public precedence is source resolution, request quota/store admission, complete-
 Source identity uses the canonical TCP peer by default. Only peers covered by the optional `AUTH_TRUSTED_PROXY_CIDRS` setting may supply `X-Forwarded-For`. The [auth-only resolver](internal/authlimits/source.go) validates all header fields and chain elements for rate-limited auth routes. The default empty allowlist uses the direct peer. See the [backend guide](README.md#authentication-source-attribution) and [deployment guide](../DEPLOYMENT.md#authentication-source-attribution) for configuration.
 
 These budgets are per process: restart resets history and extra instances multiply limits. Users sharing an IP, NAT, or untrusted proxy peer share source quotas. Health, refresh, logout, email verification, password changes, other methods, unknown routes, and preflights do not consume public request quotas. Body-size and OTP guessing limits apply separately as described here; public admission controls do not bound total process memory or all database work.
+
+## Password recovery
+
+Both public JSON POSTs share login admission, the auth body limit and no-store responses.
+
+- `/v1/auth/request-password-reset` accepts `email`. Valid requests return 200 with the same message for unknown, unverified, Google-only and eligible accounts, including cooldown and mail failures. Only verified password accounts receive a six-digit code.
+- `/v1/auth/reset-password` takes `email`, `code` and `new_password` (8–256 characters). It uses shared password capacity and the verification expiry, attempt and error rules below. Ineligible accounts and reused codes return invalid code. Success returns 200 with a message and issues no tokens.
+
+Recovery uses a distinct code prefix in storage and shares the one-minute issuance cooldown. Email and password changes invalidate pending reset codes. Consumption, password replacement and refresh revocation commit together. Access JWTs retain their existing expiry.
 
 ## Email verification
 
@@ -179,9 +188,9 @@ The approved history specification retains the V2 retirement gate: supported con
 
 Signed-in Settings exports a versioned JSON file using the profile, combined settings, email preferences, training snapshot, and both paginated change feeds. The history feed includes mirrored legacy progress. The browser includes learning records saved only on this device for the same account. Combined settings include `cw_settings.target_daily_minutes` when a daily goal is configured. See the [export implementation](../frontend/src/lib/data/account-export.ts).
 
-`DELETE /v1/user/progress` resets the authenticated learner to lesson 1. The [reset transaction](internal/handlers/v1/reset_progress.go) removes legacy progress, practice and lesson history, evidence, projections, and both change feeds. It preserves the account, forum content, sound, language, and email preferences. Success returns 204 and the new `X-Training-Epoch`.
+`DELETE /v1/user/progress` resets the authenticated learner to lesson 1. The [reset transaction](internal/handlers/v1/reset_progress.go) removes legacy progress, practice and lesson history, evidence, projections, and both change feeds. It preserves the account, forum content, sound, language, and email preferences. Success returns 204 and the new `X-Training-Epoch`; the committed reset time is returned in `X-Training-Reset-At` and server clock in `X-Training-Server-Time`.
 
-History and evidence change feeds return their current `X-Training-Epoch`. Event, session, evidence, legacy progress, page-settings, and reset writes check this header under the account’s sync lock. A missing header means generation 1. A stale write returns 409 with `TRAINING_EPOCH_CHANGED` and the current header. Clients discard the retired local generation before adopting the new one. A retry of an old reset cannot erase work recorded after that reset.
+History and evidence change feeds return their current `X-Training-Epoch`. Event, session, evidence, legacy progress, page-settings, and reset writes check this header under the account’s sync lock. A missing header means generation 1. A stale write returns 409 with `TRAINING_EPOCH_CHANGED` and the current header. Every response carrying a reset generation also carries the immutable `X-Training-Reset-At` recorded by that reset transaction (unchanged by later page-settings edits) and `X-Training-Server-Time` so clients can project the reset boundary into a device clock domain. Clients discard the retired local generation before adopting the new one. A retry of an old reset cannot erase work recorded after that reset.
 
 ## Legacy progress
 

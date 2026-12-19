@@ -8,6 +8,7 @@
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
+    lessonCharacters?: readonly string[];
     keyboard: ReturnType<typeof phoneKeyboard>;
     listening: boolean;
     onNativeFocusChange: (focused: boolean) => void;
@@ -23,6 +24,7 @@
   }
 
   let {
+    lessonCharacters,
     keyboard,
     listening,
     onNativeFocusChange,
@@ -36,6 +38,7 @@
     onSubmit = () => {}
   }: Props = $props();
 
+  let outsideLesson = $state(false);
   let composing = false;
   let field = $state<HTMLInputElement | null>(null);
   const inputId = $props.id();
@@ -117,6 +120,13 @@
 
   function edit(text: string, source: AnswerSource) {
     const clean = text.trim().toUpperCase();
+    outsideLesson = Boolean(
+      lessonCharacters && [...clean].some((ch) => !lessonCharacters.includes(ch))
+    );
+    if (outsideLesson) {
+      if (field) field.value = value;
+      return;
+    }
     value = clean;
     if (field && field.value !== clean) field.value = clean;
 
@@ -162,8 +172,8 @@
   }
 </script>
 
-<div class="answer-response">
-  <div class="answer-input-container" class:phone-answer={keyboard.available}>
+<div class="flex flex-col items-center w-full">
+  <div class="flex flex-col items-center gap-3 w-full" class:phone-answer={keyboard.available}>
     <div class="answer-line">
       <!-- Switching keyboards replaces the editable node so iOS re-opens the right one. -->
       {#key keyboard.active}
@@ -208,43 +218,31 @@
       </span>
     </div>
     <div
-      class:sr-only={inputLength === 1 && !keyboard.available}
-      class="input-instruction"
+      class="input-instruction type-xs text-muted"
       class:listening
       id={`${inputId}-instruction`}
       hidden={disabled}
     >
-      {keyboard.available
-        ? inputLength === 1
-          ? m.training_answer_single()
-          : m.training_answer_group({ count: inputLength })
-        : inputLength === 1
-          ? m.lesson_type_character()
-          : m.lesson_type_group({ count: inputLength })}
+      <span role="status"
+        >{#if outsideLesson && lessonCharacters}
+          {m.lesson_outside_set({ characters: lessonCharacters.join(', ') })}
+        {:else}{keyboard.available
+            ? inputLength === 1
+              ? m.training_answer_single()
+              : m.training_answer_group({ count: inputLength })
+            : inputLength === 1
+              ? m.lesson_type_character()
+              : m.lesson_type_group({ count: inputLength })}{/if}</span
+      >
     </div>
   </div>
 </div>
 
 {#if meta}{@render meta()}{/if}
 
-<TrainingDock mode={keyboard} {field} onEdit={edit} controls {disabled} />
+<TrainingDock mode={keyboard} {lessonCharacters} {field} onEdit={edit} controls {disabled} />
 
 <style>
-  .answer-response {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-  }
-
-  .answer-input-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-  }
-
   .phone-answer {
     gap: var(--space-2);
   }
@@ -305,11 +303,6 @@
   }
   .answer-replay.listening {
     visibility: hidden;
-  }
-
-  .input-instruction {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
   }
   .input-instruction.listening {
     visibility: hidden;

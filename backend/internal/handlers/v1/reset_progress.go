@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"morsewell/internal/common"
 	"morsewell/internal/learning"
@@ -19,11 +20,13 @@ import (
 func (h ProgressHandler) Reset(c *gin.Context) {
 	id := utils.MustGetUser(c).ID
 	var next int
+	var resetAt time.Time
 	err := h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		history, err := training.LockHistoryAccount(tx, id)
 		if err != nil {
 			return err
 		}
+		common.SetTrainingEpochMetadata(c, history.ResetAt)
 		if err := common.CheckTrainingEpoch(c, history.FeedEpoch); err != nil {
 			return err
 		}
@@ -43,10 +46,11 @@ func (h ProgressHandler) Reset(c *gin.Context) {
 			return err
 		}
 		next = max(history.FeedEpoch, evidence.FeedEpoch) + 1
-		if err := tx.Model(history).Updates(map[string]any{"feed_epoch": next, "last_revision": 0, "backfill_complete": true}).Error; err != nil {
+		resetAt = time.Now().UTC().Truncate(time.Microsecond)
+		if err := tx.Model(history).Updates(map[string]any{"feed_epoch": next, "last_revision": 0, "backfill_complete": true, "reset_at": resetAt}).Error; err != nil {
 			return err
 		}
-		return tx.Model(evidence).Updates(map[string]any{"feed_epoch": next, "last_revision": 0}).Error
+		return tx.Model(evidence).Updates(map[string]any{"feed_epoch": next, "last_revision": 0, "reset_at": resetAt}).Error
 	})
 	if common.RespondStaleTrainingEpoch(c, err) {
 		return
@@ -58,5 +62,7 @@ func (h ProgressHandler) Reset(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.Header(common.TrainingEpochHeader, strconv.Itoa(next))
+	c.Header(common.TrainingResetAtHeader, resetAt.UTC().Format(time.RFC3339Nano))
+	c.Header(common.TrainingServerTimeHeader, time.Now().UTC().Format(time.RFC3339Nano))
 	c.Status(http.StatusNoContent)
 }

@@ -3,7 +3,7 @@
   import { browser } from '$app/env';
   import { onDestroy, tick, untrack } from 'svelte';
   import type { PracticeContext } from '../../training/contextual-practice';
-  import { getLessonChars, LESSONS } from '../../training/sequence';
+  import { getLessonCharacterSet, LESSONS } from '../../training/sequence';
   import { canCheck } from '../../training/session';
   import {
     createCopyAttempt,
@@ -17,6 +17,7 @@
     type CopyAttempt
   } from '../../practice/copy-attempt';
   import { normalizePlaybackSettings } from '../../practice/playback';
+  import { practiceSessionId } from '../../training/contextual-practice';
   import { practiceKeyIntent } from '../../practice/keyboard';
   import TrainingDock from '../TrainingDock.svelte';
   import { trackVisibleViewport } from '../visible-viewport';
@@ -28,6 +29,9 @@
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
+    initialMode?: PracticeContext;
+    onSetup?: (mode: PracticeContext, lesson: number) => void;
+    onVolume?: (volume: number) => void;
     lesson?: number;
     resume?: import('../../data/session-checkpoints').CopyCheckpoint | null;
     onCheckpoint?: (attempt: CopyAttempt, draft: string) => void;
@@ -44,6 +48,9 @@
   }
 
   let {
+    initialMode = 'groups',
+    onSetup,
+    onVolume,
     lesson = 1,
     resume = null,
     onCheckpoint,
@@ -91,10 +98,12 @@
   $effect.pre(() => {
     const next = normalizePlaybackSettings({ charWpm, effWpm, freq, volume, startDelay });
     const nextLesson = lesson;
+    const mode = initialMode;
     untrack(() => {
       settings = next;
       if (resume) {
         const restored = restoreCopyAttempt(resume.attempt, resume.draft);
+        restored.settings.volume = next.volume;
         settings = restored.settings;
         context = restored.exercise.context ?? 'groups';
         attempt = restored;
@@ -102,7 +111,10 @@
         showOverlay = Boolean(restored.review);
         onStart?.();
         if (restored.review) onReview?.(restored);
-      } else regenerate(nextLesson);
+      } else {
+        context = mode;
+        regenerate(nextLesson);
+      }
     });
   });
 
@@ -112,7 +124,7 @@
     untrack(() => onCheckpoint?.(current, draft));
   });
 
-  let currentLessonChars = $derived(getLessonChars(activeLesson).split(''));
+  let currentLessonChars = $derived(getLessonCharacterSet(activeLesson));
 
   /** Keep the learner's copy field above the pinned keyboard tray. */
   function keepCopyAboveDock() {
@@ -179,7 +191,7 @@
     void player?.stopNow();
     attempt = {
       ...createCopyAttempt(nextLesson, settings, attempt, undefined, context),
-      id: crypto.randomUUID()
+      id: practiceSessionId(context, crypto.randomUUID())
     };
     inputText = '';
     showOverlay = false;
@@ -216,6 +228,7 @@
   }
 
   async function applySelection(select: HTMLSelectElement, nextLesson = activeLesson) {
+    onSetup?.(context, nextLesson);
     regenerate(nextLesson);
     await tick();
     if (!destroyed && !select.isConnected) player?.focusPlay();
@@ -306,7 +319,7 @@
 <svelte:window onkeydown={onPracticeKeydown} />
 
 <div
-  class="continuous-copy-practice"
+  class="continuous-copy-practice grid gap-3 w-full"
   class:ready={!sessionStarted}
   class:phone-keyboard={keyboard.available}
   role="region"
@@ -314,7 +327,7 @@
   {@attach attachPracticeViewport}
 >
   {#snippet selectors()}
-    <div class="console-head">
+    <div class="console-head grid gap-4 items-center">
       <label class="field"
         ><span class="label-text">{m.context_label()}</span><select
           class="select"
@@ -340,22 +353,26 @@
           >
             {#each LESSONS as characters, index (index)}
               <option value={index + 1}
-                >{m.practice_lesson_adds({
-                  step: index + 1,
-                  characters: characters.split('').join(', ')
-                })}</option
+                >{index === LESSONS.length - 1
+                  ? m.practice_all_characters({
+                      count: getLessonCharacterSet(LESSONS.length).length
+                    })
+                  : m.practice_lesson_adds({
+                      step: index + 1,
+                      characters: characters.split('').join(', ')
+                    })}</option
               >
             {/each}
           </select>
         </label>
-        <details class="character-details">
+        <details class="character-details type-sm">
           <summary class="training-disclosure"
             >{m.practice_character_count({ count: currentLessonChars.length })}</summary
           >
           <p>{currentLessonChars.join(' ')}</p>
         </details>
       {:else}
-        <p class="character-details">
+        <p class="character-details type-sm">
           {context === 'words'
             ? m.practice_word_count()
             : context === 'callsigns'
@@ -400,7 +417,7 @@
     <p class="session-state" role="status">{playbackStatus}</p>
   {:else if lessonText}
     <p class="session-state ready-cue">
-      <span class="audio-length"
+      <span class="audio-length inline-flex items-center gap-1 tabular-nums"
         ><Clock3 size={16} aria-hidden="true" /><span class="sr-only"
           >{m.practice_audio_length()}
         </span>{formatClock(attempt.duration)}</span
@@ -438,7 +455,7 @@
   {/snippet}
   {#snippet answerControls()}
     <div
-      class="answer-section"
+      class="answer-section min-w-0 flex flex-col gap-3"
       class:hidden={!sessionStarted}
       class:phone-answer={keyboard.available}
     >
@@ -462,7 +479,7 @@
       {/if}
 
       {#if result >= 0}
-        <p class="result-line" aria-live="polite">
+        <p class="m-0 flex items-center flex-wrap gap-2 type-sm" aria-live="polite">
           {m.trainer_result_last({ percent: formatPercent(result) })}
           <button type="button" class="quiet-btn" onclick={() => (showOverlay = true)}>
             {m.trainer_result_review()}
@@ -479,13 +496,12 @@
           lessonCharacters={context === 'groups' ? currentLessonChars : undefined}
           multiline
           controls
-          lessonFilter
           actions={answerActions}
         />
       {/if}
     </div>
   {/snippet}
-  <div class="player-wrapper">
+  <div class="player-wrapper contents">
     {#key context}<MorsePlayer
         exposureSource={context === 'words'
           ? 'word'
@@ -500,6 +516,7 @@
         bind:volume={settings.volume}
         bind:startDelay={settings.startDelay}
         onVolumeChange={(volume) => {
+          onVolume?.(volume);
           attempt = { ...attempt, settings: { ...attempt.settings, volume } };
         }}
         onBeforeSettingsInput={confirmReplaceExercise}
@@ -554,10 +571,7 @@
 <style>
   .continuous-copy-practice {
     --practice-card-padding: var(--space-6);
-    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-    width: 100%;
     isolation: isolate;
     container: copy-practice / inline-size;
   }
@@ -643,19 +657,13 @@
     margin-top: var(--space-2);
   }
   .console-head {
-    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
-    align-items: center;
   }
   .console-head .field {
     grid-column: 1 / -1;
   }
   .console-head select {
     min-height: 3.25rem;
-  }
-  .character-details {
-    font-size: var(--text-sm);
   }
   .character-details summary {
     min-height: var(--nav-control-height);
@@ -682,24 +690,11 @@
     gap: var(--space-1) var(--space-3);
     margin-bottom: var(--space-3);
   }
-  .audio-length {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-variant-numeric: tabular-nums;
-  }
-  .player-wrapper {
-    display: contents;
-  }
   .answer-section {
     --keyboard-outset: calc(var(--practice-card-padding) + var(--training-gutter));
     grid-column: 1;
     grid-row: 5;
     margin: 0 var(--practice-card-padding) var(--practice-card-padding);
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
   }
   .copy-textarea {
     width: 100%;
@@ -711,14 +706,6 @@
   .phone-answer .copy-textarea {
     min-height: 3lh;
     height: calc(3lh + var(--space-4));
-  }
-  .result-line {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    font-size: var(--text-sm);
   }
   .quiet-btn {
     background: none;

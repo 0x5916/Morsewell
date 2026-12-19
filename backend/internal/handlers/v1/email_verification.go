@@ -92,9 +92,13 @@ func (h *AuthHandler) emailNow(tx *gorm.DB) (time.Time, error) {
 }
 
 func (h *AuthHandler) verifyEmailTransaction(ctx context.Context, id uuid.UUID, input common.VerifyEmailInput, bindingErr error) error {
+	return h.consumeCode(ctx, id, input.Code, bindingErr, nil)
+}
+
+func (h *AuthHandler) consumeCode(ctx context.Context, id uuid.UUID, code string, bindingErr error, reset *passwordReset) error {
 	var rejection error
 	err := withLockedEmailUser(ctx, h.DB, id, func(tx *gorm.DB, user *models.User) error {
-		if err := checkUnverifiedEmail(tx, user); err != nil {
+		if err := reset.checkAccount(tx, user); err != nil {
 			return err
 		}
 		if bindingErr != nil {
@@ -116,7 +120,7 @@ func (h *AuthHandler) verifyEmailTransaction(ctx context.Context, id uuid.UUID, 
 		if otp.FailedAttempts >= VerificationMaxFailedAttempts {
 			return exhaustedVerification(otp, now)
 		}
-		if otp.Code != input.Code {
+		if otp.Code != code {
 			if !otp.ExpiredAt.After(now) {
 				return invalidVerification()
 			}
@@ -137,7 +141,7 @@ func (h *AuthHandler) verifyEmailTransaction(ctx context.Context, id uuid.UUID, 
 			return nil
 		}
 		claim := tx.Model(&models.EmailOTP{}).
-			Where("id = ? AND user_id = ? AND email = ? AND code = ? AND verified = false AND failed_attempts < ?", otp.ID, id, user.Email, input.Code, VerificationMaxFailedAttempts)
+			Where("id = ? AND user_id = ? AND email = ? AND code = ? AND verified = false AND failed_attempts < ?", otp.ID, id, user.Email, code, VerificationMaxFailedAttempts)
 		if h.Now == nil {
 			claim = claim.Where("expired_at > clock_timestamp()")
 		} else {
@@ -156,6 +160,9 @@ func (h *AuthHandler) verifyEmailTransaction(ctx context.Context, id uuid.UUID, 
 				return expiredVerification()
 			}
 			return invalidVerification()
+		}
+		if reset != nil {
+			return replacePassword(tx, user, reset.hash)
 		}
 		verify := tx.Model(&models.User{}).Where("id = ? AND email = ? AND email_verified = false", id, otp.Email).
 			Update("email_verified", true)
@@ -204,10 +211,10 @@ func changeEmailTransaction(ctx context.Context, db *gorm.DB, id uuid.UUID, emai
 	return err
 }
 
-func (h *AuthHandler) issueVerification(ctx context.Context, id uuid.UUID) (models.EmailOTP, error) {
+func (h *AuthHandler) issueCode(ctx context.Context, id uuid.UUID, reset *passwordReset) (models.EmailOTP, error) {
 	var otp models.EmailOTP
 	err := withLockedEmailUser(ctx, h.DB, id, func(tx *gorm.DB, user *models.User) error {
-		if err := checkUnverifiedEmail(tx, user); err != nil {
+		if err := reset.checkAccount(tx, user); err != nil {
 			return err
 		}
 		now, err := h.emailNow(tx)
@@ -239,6 +246,9 @@ func (h *AuthHandler) issueVerification(ctx context.Context, id uuid.UUID) (mode
 		if err := invalidatePendingVerifications(tx, id); err != nil {
 			return err
 		}
+		if reset != nil {
+			code = resetPrefix + code
+		}
 		otp = models.EmailOTP{Base: models.Base{CreatedAt: now}, UserID: &id, Email: user.Email, Code: code, ExpiredAt: now.Add(10 * time.Minute)}
 		return tx.Create(&otp).Error
 	})
@@ -262,7 +272,7 @@ func respondEmailFailure(c *gin.Context, err error, fallbackCode, fallbackMessag
 	var failure *emailFailure
 	if errors.As(err, &failure) {
 		if failure.status >= http.StatusInternalServerError {
-			slog.Error("Email operation failed", "user_id", utils.MustGetUser(c).ID, "code", failure.code, "err", failure.cause)
+			slog.Error("Email operation failed", "code", failure.code, "err", failure.cause)
 		}
 		if failure.retryAfter > 0 {
 			c.Header("Retry-After", strconv.Itoa(failure.retryAfter))
@@ -271,6 +281,6 @@ func respondEmailFailure(c *gin.Context, err error, fallbackCode, fallbackMessag
 		c.JSON(failure.status, common.NewErrorResponse(failure.code, failure.message))
 		return
 	}
-	slog.Error("Email transaction failed", "user_id", utils.MustGetUser(c).ID, "err", err)
+	slog.Error("Email transaction failed", "err", err)
 	c.JSON(http.StatusInternalServerError, common.NewErrorResponse(fallbackCode, fallbackMessage))
 }

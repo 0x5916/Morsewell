@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { logoutToHome } from '#lib/logout-to-home.ts';
   import {
     ChevronRight,
     Cloud,
@@ -15,15 +14,12 @@
     Radio
   } from '@lucide/svelte';
   import { getAdminMailSession } from '#lib/admin-mail.svelte.ts';
-  import { createSessionScope } from '#lib/session-scope.ts';
-  import { logout, user } from '#lib/auth.ts';
+  import { user } from '#lib/auth.ts';
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import { MorseTableIcon, ProfileIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
 
   const adminMail = getAdminMailSession();
-  const scope = createSessionScope();
-  onDestroy(scope.dispose);
   const groups = $derived([
     {
       label: m.more_app_section,
@@ -60,13 +56,6 @@
       ]
     }
   ]);
-
-  async function handleLogout() {
-    const pending = logout();
-    const current = scope.capture();
-    await pending;
-    if (current()) await goto(href('/'));
-  }
 </script>
 
 <div class="page-narrow page-stack">
@@ -74,10 +63,13 @@
   {#each groups as group (group.label)}
     <section>
       <h2 class="section-title">{group.label()}</h2>
-      <ul class="more-list">
+      <ul class="m-0 p-0 list-none">
         {#each group.links as link (link.path + (link.hash ?? ''))}
           <li>
-            <a href={`${href(link.path)}${link.hash ?? ''}`} class="more-link">
+            <a
+              href={`${href(link.path)}${link.hash ?? ''}`}
+              class="more-link flex items-center gap-3 min-h-(--answer-target-min) text-primary no-underline py-2"
+            >
               <link.icon size={20} aria-hidden="true" /><span>{link.label()}</span><ChevronRight
                 size={16}
                 aria-hidden="true"
@@ -88,9 +80,9 @@
       </ul>
     </section>
   {/each}
-  <div class="account-actions">
+  <div class="account-actions flex items-center flex-wrap gap-4">
     {#if $user}
-      <button type="button" class="btn-ghost" onclick={() => void handleLogout()}
+      <button type="button" class="btn-ghost" onclick={logoutToHome}
         ><LogOut size={18} aria-hidden="true" />{m.nav_logout()}</button
       >
     {:else}
@@ -110,35 +102,24 @@
     font-size: var(--text-lg);
     font-weight: 600;
   }
-  .more-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .more-link {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: var(--answer-target-min);
-    color: var(--text-primary);
-    text-decoration: none;
-    padding: var(--space-2) 0;
-  }
   .more-link span {
     flex: 1;
   }
-  .more-link:hover {
+  .more-link {
+    margin-inline: calc(-1 * var(--space-2));
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+  }
+  .more-link:is(:hover, :focus-visible, :active) {
+    background: var(--bg-inset);
     color: var(--accent);
   }
   .more-link :global(svg) {
     color: var(--text-muted);
     flex-shrink: 0;
   }
-  .account-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-4);
+  .more-link:is(:hover, :focus-visible, :active) :global(svg) {
+    color: currentColor;
   }
   .account-actions a,
   .account-actions button {

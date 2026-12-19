@@ -6,6 +6,16 @@ export const variables = defineEnvVars({
     public: true,
     static: true
   },
+  PUBLIC_DISCORD_INVITE_URL: {
+    public: true,
+    static: true,
+    schema: (value) => {
+      if (!value) return '';
+      if (!/^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9_-]+\/?$/.test(value))
+        throw new Error('PUBLIC_DISCORD_INVITE_URL must be a Discord invite');
+      return value;
+    }
+  },
   PUBLIC_GOOGLE_CLIENT_ID: {
     public: true,
     static: true,

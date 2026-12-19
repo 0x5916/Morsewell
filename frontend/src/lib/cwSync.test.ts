@@ -9,9 +9,16 @@ vi.mock('#lib/api.ts', () => ({
 
 import { getSettings, saveCWSettings, savePageSettings } from '#lib/api.ts';
 import {
+  readPracticeSetup,
+  savePracticeSetup,
+  clearPracticeLesson,
+  saveDeviceVolume,
+  readDeviceVolume,
   readClientCwSettings,
+  readClientPageSettings,
   reconcileSettingsWithServer,
   restoreSettingsFromServer,
+  savePageLanguagePreference,
   saveClientCwSettings
 } from '#lib/cwSync.ts';
 
@@ -36,6 +43,11 @@ function setAccount(username: string): void {
   localStorage.setItem(AUTH_STORAGE_KEYS.username, username);
   localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, tokenFor(subject));
 }
+
+const lessonKey = (subject?: string) =>
+  `${CW_STORAGE_KEYS.lesson}${subject ? `.account:${subject}` : '.unclaimed'}`;
+const pageUpdatedKey = (subject?: string) =>
+  `${CW_STORAGE_KEYS.pageSettingsUpdatedAt}${subject ? `.account:${subject}` : '.unclaimed'}`;
 
 const settings = {
   cw_settings: {
@@ -80,7 +92,8 @@ describe('settings synchronization session boundaries', () => {
     pending.resolve(settings);
     await rejected;
     expect(localStorage.getItem(CW_STORAGE_KEYS.cwSettings)).toBeNull();
-    expect(localStorage.getItem(CW_STORAGE_KEYS.lesson)).toBeNull();
+    expect(localStorage.getItem(lessonKey(ALICE_ID))).toBeNull();
+    expect(localStorage.getItem(lessonKey(BOB_ID))).toBeNull();
     expect(onLocale).not.toHaveBeenCalled();
     expect(saveCWSettings).not.toHaveBeenCalled();
     expect(savePageSettings).not.toHaveBeenCalled();
@@ -103,7 +116,7 @@ describe('settings synchronization session boundaries', () => {
     await rejected;
     expect(savePageSettings).not.toHaveBeenCalled();
     expect(onLocale).not.toHaveBeenCalled();
-    expect(localStorage.getItem(CW_STORAGE_KEYS.lesson)).toBeNull();
+    expect(localStorage.getItem(lessonKey(ALICE_ID))).toBeNull();
   });
 
   it('uses page edits made while a CW upload is pending', async () => {
@@ -117,11 +130,11 @@ describe('settings synchronization session boundaries', () => {
       onLocale
     });
     await vi.waitFor(() => expect(saveCWSettings).toHaveBeenCalledTimes(1));
-    localStorage.setItem(CW_STORAGE_KEYS.lesson, '7');
-    localStorage.setItem(CW_STORAGE_KEYS.pageSettingsUpdatedAt, '2026-02-01T00:00:00Z');
+    localStorage.setItem(lessonKey(ALICE_ID), '7');
+    localStorage.setItem(pageUpdatedKey(ALICE_ID), '2026-02-01T00:00:00Z');
     pending.resolve(undefined);
     await reconcile;
-    expect(savePageSettings).toHaveBeenCalledWith({ language: 'en', cur_lesson: 7 });
+    expect(savePageSettings).toHaveBeenCalledWith({ language: 'auto', cur_lesson: 7 });
     expect(onLocale).not.toHaveBeenCalled();
   });
 
@@ -136,8 +149,8 @@ describe('settings synchronization session boundaries', () => {
       char_wpm: 25,
       freq: 650
     });
-    expect(localStorage.getItem(CW_STORAGE_KEYS.lesson)).toBe('3');
-    expect(onLocale).toHaveBeenCalledWith('ja', { navigate: false });
+    expect(localStorage.getItem(lessonKey(ALICE_ID))).toBe('3');
+    expect(onLocale).toHaveBeenCalledWith('ja', { navigate: true });
   });
 
   it('keeps sound settings partitioned by immutable account ID', () => {
@@ -195,6 +208,143 @@ describe('settings synchronization session boundaries', () => {
     expect(readClientCwSettings()).toMatchObject({ char_wpm: 22, freq: 620 });
   });
 
+  it('does not upload a guest lesson preference to a fresh account or another account', async () => {
+    localStorage.removeItem(AUTH_STORAGE_KEYS.username);
+    localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
+    localStorage.setItem(lessonKey(), '20');
+    localStorage.setItem(pageUpdatedKey(), '2026-02-01T00:00:00Z');
+
+    for (const subject of [ALICE_ID, BOB_ID]) {
+      setAccount(subject === ALICE_ID ? 'alice' : 'bob');
+      vi.mocked(getSettings).mockResolvedValueOnce({
+        cw_settings: {
+          char_wpm: 20,
+          eff_wpm: 12,
+          freq: 600,
+          start_delay: 0.5,
+          updated_at: '0001-01-01T00:00:00Z'
+        },
+        page_settings: { language: 'en', cur_lesson: 1, updated_at: '0001-01-01T00:00:00Z' }
+      });
+      await reconcileSettingsWithServer({
+        maxLesson: 40,
+        fallbackLanguagePreference: 'en',
+        onLocale: vi.fn()
+      });
+      expect(savePageSettings).not.toHaveBeenCalled();
+      expect(localStorage.getItem(lessonKey(subject))).toBe('1');
+    }
+    expect(localStorage.getItem(lessonKey())).toBe('20');
+  });
+
+  it('keeps language preferences isolated between guests and accounts', async () => {
+    localStorage.removeItem(AUTH_STORAGE_KEYS.username);
+    localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
+    localStorage.setItem('PARAGLIDE_LOCALE_PREF', 'de');
+    localStorage.setItem(lessonKey(), '20');
+    localStorage.setItem(pageUpdatedKey(), '2026-02-01T00:00:00Z');
+    const languageKey = (subject: string) => `PARAGLIDE_LOCALE_PREF.account:${subject}`;
+
+    // Guest Deutsch and lesson 20 never become a fresh account's defaults.
+    const onLocale = vi.fn();
+    vi.mocked(getSettings).mockResolvedValueOnce({
+      cw_settings: {
+        char_wpm: 20,
+        eff_wpm: 12,
+        freq: 600,
+        start_delay: 0.5,
+        updated_at: '0001-01-01T00:00:00Z'
+      },
+      page_settings: { language: 'auto', cur_lesson: 1, updated_at: '0001-01-01T00:00:00Z' }
+    });
+    setAccount('alice');
+    await reconcileSettingsWithServer({
+      maxLesson: 40,
+      fallbackLanguagePreference: 'de',
+      onLocale
+    });
+    expect(savePageSettings).not.toHaveBeenCalled();
+    expect(onLocale).toHaveBeenCalledWith('auto', { navigate: true });
+    expect(localStorage.getItem(languageKey(ALICE_ID))).toBe('auto');
+    expect(localStorage.getItem('PARAGLIDE_LOCALE_PREF')).toBe('de');
+    expect(localStorage.getItem(lessonKey(ALICE_ID))).toBe('1');
+
+    // Alice explicitly chooses Deutsch; a different account starts from its own
+    // server settings, not Alice's stored language.
+    localStorage.setItem(languageKey(ALICE_ID), 'de');
+    onLocale.mockClear();
+    vi.mocked(getSettings).mockResolvedValueOnce({
+      cw_settings: {
+        char_wpm: 20,
+        eff_wpm: 12,
+        freq: 600,
+        start_delay: 0.5,
+        updated_at: '0001-01-01T00:00:00Z'
+      },
+      page_settings: { language: 'auto', cur_lesson: 1, updated_at: '0001-01-01T00:00:00Z' }
+    });
+    setAccount('bob');
+    await reconcileSettingsWithServer({
+      maxLesson: 40,
+      fallbackLanguagePreference: 'de',
+      onLocale
+    });
+    expect(savePageSettings).not.toHaveBeenCalled();
+    expect(onLocale).toHaveBeenCalledWith('auto', { navigate: true });
+    expect(localStorage.getItem(languageKey(BOB_ID))).toBe('auto');
+    expect(localStorage.getItem(languageKey(ALICE_ID))).toBe('de');
+    expect(readClientPageSettings(1, 40, 'de').language).toBe('auto');
+  });
+
+  it('preserves the server lesson on language changes and skips guests', async () => {
+    localStorage.setItem(lessonKey(ALICE_ID), '7');
+    setAccount('alice');
+    await savePageLanguagePreference('de', 40);
+    expect(savePageSettings).toHaveBeenCalledWith({ language: 'de', cur_lesson: 3 });
+    vi.mocked(savePageSettings).mockClear();
+    localStorage.removeItem(AUTH_STORAGE_KEYS.username);
+    localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
+    await savePageLanguagePreference('de', 40);
+    expect(savePageSettings).not.toHaveBeenCalled();
+  });
+
+  it('does not send a language choice across an account switch', async () => {
+    const pending = deferred<typeof settings>();
+    vi.mocked(getSettings).mockReturnValueOnce(pending.promise);
+    const save = savePageLanguagePreference('ja', 40);
+    await vi.waitFor(() => expect(getSettings).toHaveBeenCalled());
+    setAccount('bob');
+    pending.resolve(settings);
+    await expect(save).rejects.toMatchObject({ name: 'AbortError' });
+    expect(savePageSettings).not.toHaveBeenCalled();
+  });
+
+  it('retries an offline language edit without uploading a stale lesson', async () => {
+    vi.mocked(getSettings).mockRejectedValueOnce(new Error('offline'));
+    await expect(savePageLanguagePreference('de', 40)).rejects.toThrow('offline');
+    await reconcileSettingsWithServer({
+      maxLesson: 40,
+      fallbackLanguagePreference: 'en',
+      onLocale: vi.fn()
+    });
+    expect(savePageSettings).toHaveBeenCalledWith({ language: 'de', cur_lesson: 3 });
+  });
+
+  it('does not restore a stale language after an explicit save', async () => {
+    const stale = deferred<typeof settings>();
+    vi.mocked(getSettings).mockReturnValueOnce(stale.promise);
+    const onLocale = vi.fn();
+    const reconcile = reconcileSettingsWithServer({
+      maxLesson: 40,
+      fallbackLanguagePreference: 'en',
+      onLocale
+    });
+    await savePageLanguagePreference('de', 40);
+    stale.resolve(settings);
+    await reconcile;
+    expect(onLocale).not.toHaveBeenCalled();
+  });
+
   it('fences restore results after switching accounts', async () => {
     const pending = deferred<typeof settings>();
     vi.mocked(getSettings).mockReturnValueOnce(pending.promise);
@@ -204,4 +354,20 @@ describe('settings synchronization session boundaries', () => {
     pending.resolve(settings);
     await rejected;
   });
+});
+
+it('isolates practice choices by owner but shares device volume including mute', () => {
+  localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
+  localStorage.setItem(lessonKey(), '4');
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'groups', lesson: 4 });
+  savePracticeSetup('callsigns', 39);
+  saveDeviceVolume(0);
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'callsigns', lesson: 39 });
+  expect(localStorage.getItem(lessonKey())).toBe('4');
+  setAccount('alice');
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'groups', lesson: 1 });
+  expect(readDeviceVolume()).toBe(0);
+  savePracticeSetup('words', 10);
+  clearPracticeLesson();
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'words', lesson: 1 });
 });

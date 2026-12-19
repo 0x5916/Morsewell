@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { readDeviceVolume } from '#lib/cwSync.ts';
+  import { getLessonCharacterSet } from '#lib/training/sequence.ts';
   import { armCheckStart, consumeCheckStart } from '#lib/check-start-intent.ts';
   import { mixedGapText } from '#lib/components/learning/recommendation-copy.ts';
   import {
@@ -10,7 +12,6 @@
     checkpointMetadata,
     type GuidedCheckpoint
   } from '#lib/data/session-checkpoints.ts';
-  import type { EvidencePresentation } from '#lib/audio/evidence-engine.ts';
   import { browser } from '$app/env';
   import { page } from '$app/state';
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
@@ -248,8 +249,8 @@
         database.close();
         return;
       }
-      let attemptRepo = createAttemptRepository(database, owner);
-      let sessionRepo = createSessionRepository(database, owner);
+      const attemptRepo = createAttemptRepository(database, owner);
+      const sessionRepo = createSessionRepository(database, owner);
       const nowIso = new Date().toISOString();
       const allAttempts = await attemptRepo.getAttemptsByTimeRange(
         '0001-01-01T00:00:00.000Z',
@@ -301,8 +302,7 @@
         return;
       }
       const id = resume?.id ?? createSessionId();
-      let firstPresentation: (id: string) => EvidencePresentation | null = () => null;
-      let captureFirst: ((prompt: import('#lib/training/v2/types.ts').Prompt) => void) | undefined;
+      let evidence: ReturnType<typeof createEvidenceSessionRepositories> | undefined;
       let audio;
       if (resume) {
         pendingLease = await claimSession(owner, id, true);
@@ -325,37 +325,22 @@
                 ...(resume.state.phase === 'feedback' ? {} : { valid: false, interrupted: true })
               }
             : null;
+          const metadata = checkpointMetadata(resume);
           audio = createEvidenceAudioEngine({
             ownerKey: owner,
             currentOwner: getTrainingOwner,
-            source: resume.mixed
-              ? 'mixed-check'
-              : resume.review?.purpose === 'return-screening'
-                ? 'screening'
-                : 'coaching',
+            source: metadata.purpose,
             sessionId: id,
-            knownCharacters: checkpointMetadata(resume).knownCharacters,
+            knownCharacters: metadata.knownCharacters,
             repository: repo
           });
-          const adapted = createEvidenceSessionRepositories(
-            repo,
-            owner,
-            checkpointMetadata(resume),
-            audio,
-            {
-              session: resume.record,
-              records,
-              attempts: resume.state.attempts,
-              first: first
-                ? { promptId: resume.state.currentPrompt!.id, presentation: first }
-                : undefined
-            }
-          );
-          attemptRepo = adapted.attemptRepo;
-          sessionRepo = adapted.sessionRepo;
-          captureFirst = adapted.captureFirst;
-          firstPresentation = adapted.firstPresentation;
-          readCheckInterruption = adapted.hasInterruptedFirstListen;
+          evidence = createEvidenceSessionRepositories(repo, owner, metadata, audio, {
+            sessionId: resume.record.id,
+            records,
+            first: first
+              ? { promptId: resume.state.currentPrompt!.id, presentation: first }
+              : undefined
+          });
         } else {
           const existing = await sessionRepo.getSession(id);
           if (existing && existing.status !== 'in-progress') {
@@ -472,7 +457,7 @@
           repository: evidenceRepository
         });
         entryAudio = undefined;
-        const local = createEvidenceSessionRepositories(
+        evidence = createEvidenceSessionRepositories(
           evidenceRepository,
           owner,
           {
@@ -485,11 +470,6 @@
           },
           audio
         );
-        attemptRepo = local.attemptRepo;
-        sessionRepo = local.sessionRepo;
-        captureFirst = local.captureFirst;
-        firstPresentation = local.firstPresentation;
-        readCheckInterruption = local.hasInterruptedFirstListen;
       } else {
         pendingLease = await claimSession(owner, id);
         audio = createEvidenceAudioEngine({
@@ -503,18 +483,16 @@
         database?.close();
         return;
       }
+      readCheckInterruption = evidence?.hasInterruptedFirstListen;
       const checkpointContext = {
         review: reviewPlan,
         mixed: mixedPlan,
         href: intent.checkpointHref
       };
       const ctrl = new GuidedSessionController({
-        ...(resume
-          ? {
-              resume: { state: resume.state, record: resume.record, draft: resume.draft },
-              prompts: resume.state.prompts
-            }
-          : {}),
+        resume: resume ?? undefined,
+        prompts: mixedPlan?.prompts ?? reviewPlan?.prompts ?? resume?.state.prompts,
+        feedback: mixedPlan ? 'after-check' : 'immediate',
         saveCheckpoint: async (state, record, draft) => {
           if (['complete', 'abandoned'].includes(state.phase)) {
             await removeCheckpoint(owner, id);
@@ -524,33 +502,30 @@
             version: 1,
             kind: 'guided',
             id,
-            href: checkpointContext.href,
+            ...checkpointContext,
             savedAt: new Date().toISOString(),
             draft,
             state,
             record,
-            review: checkpointContext.review,
-            mixed: checkpointContext.mixed,
-            first: state.currentPrompt ? firstPresentation(state.currentPrompt.id) : null
+            first:
+              state.currentPrompt && evidence
+                ? evidence.firstPresentation(state.currentPrompt.id)
+                : null
           };
           await saveCheckpoint(owner, JSON.parse(JSON.stringify(value)));
         },
         sessionId: id,
         step: guidedStep,
-        ...(mixedPlan
-          ? {
-              prompts: mixedPlan.prompts,
-              allowProgression: false,
-              feedback: 'after-check' as const
-            }
-          : reviewPlan
-            ? { prompts: reviewPlan.prompts, allowProgression: false }
-            : {}),
+        volume: readDeviceVolume(),
         audioEngine: audio,
-        onPromptPlayback: captureFirst,
-        attemptRepo,
-        sessionRepo,
-        allHistoricalAttempts: allAttempts
+        ...(evidence
+          ? {
+              attemptRepo: evidence.attemptRepo,
+              sessionRepo: evidence.sessionRepo,
+              onPromptPlayback: evidence.captureFirst,
+              allowProgression: false as const
+            }
+          : { attemptRepo, sessionRepo, allHistoricalAttempts: allAttempts })
       });
       if (pendingLease) {
         sessionLeases.set(ctrl, pendingLease);
@@ -593,7 +568,30 @@
     }
   }
 
+  // Mark only this browser history entry, leaving fresh lesson links usable.
+  $effect(() => {
+    if (
+      controller?.phase === 'complete' &&
+      controller.persistenceStatus === 'saved' &&
+      !reviewPlan &&
+      !mixedPlan &&
+      !page.state.lessonComplete
+    ) {
+      void goto(page.url.href, {
+        shallow: true,
+        replace: true,
+        reset: false,
+        persistState: true,
+        state: { lessonComplete: true }
+      });
+    }
+  });
+
   onMount(() => {
+    if (page.state.lessonComplete) {
+      void goto(localizedHref('/morse/learn'), { replace: true, state: { lessonComplete: true } });
+      return;
+    }
     void startSession();
     onVisibility = () => {
       if (document.hidden) entryHidden = true;
@@ -768,6 +766,8 @@
       db = null;
       controller = null;
       if (action === 'repeat') {
+        if (page.state.lessonComplete)
+          await goto(page.url.href, { shallow: true, replace: true, reset: false });
         if (reviewPlan) reviewRound += 1;
         await startSession(Boolean(reviewPlan || mixedPlan), false);
       } else {
@@ -977,7 +977,7 @@
   </div>
 {:else if mixedPlan && !reviewStarted && !initializing}
   <div class="loading-stage review-setup">
-    <section class="mixed-setup">
+    <section class="mixed-setup grid gap-4 max-w-[32rem]">
       <h1>{m.mixed_targets({ characters: mixedPlan.plan.targets.join(', ') })}</h1>
       <p>{m.mixed_setup({ count: mixedPlan.prompts.length })}</p>
       <p>{m.mixed_support_hint()}</p>
@@ -1024,18 +1024,9 @@
       {/if}
       {#if reviewPlan || mixedPlan}<TrainingSyncStatus
           expanded={!mixedPlan || ['paused', 'complete'].includes(controller.phase)}
-          owner={learningSyncState.owner}
-          pending={learningSyncState.pending}
-          rejected={learningSyncState.rejected}
-          blocked={learningSyncState.blocked}
-          error={learningSyncState.error}
-          syncing={learningSyncState.syncing}
-          synced={learningSyncState.synced}
+          {...learningSyncState}
         />{:else}<TrainingSyncStatus
-          owner={trainingSyncState.owner}
-          pending={trainingSyncState.pending}
-          error={trainingSyncState.error}
-          syncing={trainingSyncState.syncing}
+          {...trainingSyncState}
           synced={trainingSyncState.synced && ['complete', 'abandoned'].includes(controller.phase)}
         />{/if}
     {/if}
@@ -1076,7 +1067,9 @@
     pauseDetails={mixedPlan ? checkRules : undefined}
   >
     {#if controller.phase !== 'complete'}
-      <div class="session-status" data-saving={m.lesson_saving()}>{@render storageStatus()}</div>
+      <div class="session-status contents" data-saving={m.lesson_saving()}>
+        {@render storageStatus()}
+      </div>
     {/if}
     {#if controller.phase === 'paused' && !resumeAfterExit}
       <div class="paused-banner" class:check-paused={Boolean(mixedPlan)}>
@@ -1157,7 +1150,11 @@
       {#if checkInterrupted}<p class="save-status" role="status">{m.check_practice_only()}</p>{/if}
       <!-- A mixed check keeps one editor between sounds. Completing the check removes it. -->
       {#each controller.currentPrompt ? [controller.currentPrompt] : [] as prompt (mixedPlan?.plan.id ?? prompt.id)}
+        <!-- Reviews and checks require unrestricted recall. Guided keys follow the whole lesson. -->
         <RecognitionPrompt
+          lessonCharacters={reviewPlan || mixedPlan
+            ? undefined
+            : getLessonCharacterSet(controller.state.step)}
           phase={controller.phase}
           typed={['recall', 'short-group'].includes(prompt.spec.kind)}
           onSkip={mixedPlan ? () => handleSubmitAnswer('', 'keyboard') : undefined}
@@ -1225,11 +1222,6 @@
 {/if}
 
 <style>
-  .mixed-setup {
-    display: grid;
-    gap: var(--space-4);
-    max-width: 32rem;
-  }
   .mixed-setup h1 {
     font-size: var(--text-2xl);
     font-weight: 600;
@@ -1284,9 +1276,6 @@
     justify-content: center;
     gap: var(--space-2);
     margin: 0;
-  }
-  .session-status {
-    display: contents;
   }
   /* Reserve the translated saving line above the question through each autosave. */
   .session-status:has(~ :global(.phone-response)) {

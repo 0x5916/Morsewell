@@ -74,6 +74,7 @@ try {
       await expect(page.locator('main').getByRole('link', { name: 'Login' })).toBeVisible();
       await access(page, 401);
       await login(page, owner);
+      await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
       if (viewport.width > 800) {
         await page.getByRole('button', { name: owner, exact: true }).press('Enter');
         await page.getByRole('menuitem', { name: 'Admin', exact: true }).press('Enter');
@@ -93,7 +94,7 @@ try {
       await expect(
         page.getByRole('heading', { name: 'Learner report · ' + learner })
       ).toBeVisible();
-      await expect(page.getByText('Passage practice', { exact: true })).toBeVisible();
+      await expect(page.getByText('Practice: Lesson 2', { exact: true })).toBeVisible();
       await expect(page.getByText('88%', { exact: true })).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)

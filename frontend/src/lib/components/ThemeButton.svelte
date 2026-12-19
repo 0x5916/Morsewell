@@ -21,7 +21,7 @@
   title={action}
   onclick={() => setTheme(current.next)}
 >
-  <span class="face" aria-hidden="true">
+  <span class="grid items-center gap-x-2" aria-hidden="true">
     {#each Object.entries(modes) as [value, mode] (value)}
       <span class="glyph" data-mode={value}><mode.icon size={20} /></span>
       <span class="label" data-mode={value}>{mode.label()}</span>
@@ -30,11 +30,6 @@
 </button>
 
 <style>
-  .face {
-    display: grid;
-    align-items: center;
-    column-gap: var(--space-2);
-  }
   .glyph {
     display: grid;
     grid-area: 1 / 1;

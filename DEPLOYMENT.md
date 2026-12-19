@@ -73,6 +73,8 @@ Fill at least:
 | `JWT_SECRET`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`                   | Base64 JWT secret (at least 32 decoded bytes) and the required Resend sender settings.                                                 |
 | `PUBLIC_API_BASE`, `CORS_ORIGINS`, `PGADMIN_DEFAULT_*` | Browser-facing API URL and origins (recreate the container after public setting changes) and the separate pgAdmin login.              |
 
+Optionally set `PUBLIC_DISCORD_INVITE_URL` to a public invite such as `https://discord.gg/CODE` or `https://discord.com/invite/CODE`. Leave it empty to hide the forum link and the Discord page in What’s New. Run `make check` to validate the format. Recreate the frontend container after changes. The URL is public and both links use the same runtime value.
+
 A `production` enrollment requires `PUBLIC_API_BASE` and every `CORS_ORIGINS` entry to use `https://`; scripts refuse otherwise. Optional settings (Google sign-in, owner email, proxy attribution, empty `CLOUDFLARED_TUNNEL_TOKEN`) are documented in [backend/README.md](backend/README.md) and [example.env](example.env); keep `AUTH_TRUSTED_PROXY_CIDRS` empty unless the owner approves exact proxy CIDRs. Never source `.env` as shell code. Create the enrollment (see [Deployment enrollment](#deployment-enrollment)), then validate with `MORSEWELL_EXPECT_ENV=production make check`.
 
 ### 3. Deploy and verify

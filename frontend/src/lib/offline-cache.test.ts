@@ -15,7 +15,10 @@ function html(body: string): Response {
   return new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
-function fixture(network = html('network')) {
+function fixture(
+  network = html('network'),
+  options: { belongsToBuild?: (html: string) => boolean } = {}
+) {
   const entries = new Map<string, Response>();
   const cache = {
     match: vi.fn(async (key: string) => entries.get(key)?.clone()),
@@ -33,7 +36,8 @@ function fixture(network = html('network')) {
     assets: ['/_app/immutable/app.js'],
     routes: ['/en/morse/learn'],
     storage,
-    fetch
+    fetch,
+    ...options
   });
   return { entries, cache, storage, fetch, handle, network };
 }
@@ -175,6 +179,14 @@ describe('offline cache response and storage boundaries', () => {
       expect(await response?.text()).toBe('network');
     }
   );
+
+  it("does not replace this build's cached shell with another deployment's HTML", async () => {
+    const f = fixture(html('new deployment'), { belongsToBuild: (body) => body === 'our build' });
+    f.entries.set(route, html('our build'));
+    expect(await (await f.handle(navigation()))?.text()).toBe('new deployment');
+    expect(f.cache.put).not.toHaveBeenCalled();
+    expect((await await f.entries.get(route)?.text()) ?? 'missing').toBe('our build');
+  });
 
   it('returns 503 when both network and fallback cache read fail', async () => {
     const f = fixture();

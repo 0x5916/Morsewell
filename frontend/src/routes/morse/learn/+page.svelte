@@ -13,6 +13,7 @@
     reviewChars: string[];
     remainingMasteries: RetainedMastery[];
     practiceHint: string;
+    answerSummary: string;
     hasAttempts: boolean;
     courseComplete: boolean;
   }
@@ -36,6 +37,7 @@
 </script>
 
 <script lang="ts">
+  import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { createAttemptRepository } from '#lib/data/attempt-repository.ts';
@@ -61,7 +63,7 @@
     guidedRepeatHint,
     isOptionalCheck
   } from '#lib/components/learning/recommendation-copy.ts';
-  import { recentConfusionPairs } from '#lib/training/v2/progress-summary.ts';
+  import { recentAnswerCounts, recentConfusionPairs } from '#lib/training/v2/progress-summary.ts';
   import { deriveCourseGuidance } from '#lib/training/v2/course-guidance.ts';
   import { isRecommendationLessonLocked } from '#lib/training/v2/lesson-access.ts';
   import type { CharacterMastery, TrainingSessionRecord } from '#lib/training/v2/types.ts';
@@ -90,6 +92,7 @@
   let masteryMap = $state.raw<Map<string, CharacterMastery>>(retained?.masteryMap ?? new Map());
   let reviewChars = $state<string[]>(retained?.reviewChars ?? []);
   let remainingMasteries = $state.raw<CharacterMastery[]>(retained?.remainingMasteries ?? []);
+  let answerSummary = $state(retained?.answerSummary ?? '');
   let practiceHint = $state(retained?.practiceHint ?? '');
   let hasAttempts = $state(retained?.hasAttempts ?? false);
   let courseComplete = $state(retained?.courseComplete ?? false);
@@ -208,6 +211,8 @@
         history: allAttempts
       });
       currentStep = guidance.currentStep;
+      const counts = recentAnswerCounts(recentAttempts);
+      answerSummary = counts.total ? m.guided_recent_answers(counts) : '';
       practiceHint = guidedRepeatHint(recentConfusionPairs(recentAttempts), currentStep);
       unlockedStep = guidance.unlockedStep;
       masteryMap = guidance.masteryMap;
@@ -233,6 +238,7 @@
           masteryMap,
           reviewChars,
           remainingMasteries,
+          answerSummary,
           practiceHint,
           hasAttempts,
           courseComplete
@@ -319,7 +325,7 @@
   <LearnHero
     embedded
     {secondary}
-    hint={practiceHint}
+    hint={answerSummary}
     kind={heroKind}
     step={activeStep}
     introducedChar={activeIntroduced}
@@ -368,29 +374,25 @@
 
 {#snippet lessonRequirements()}
   {#if !loading && !heroError && remainingMasteries.length > 0}
+    {#if practiceHint}<p class="type-sm text-secondary">{practiceHint}</p>{/if}
     <LessonRequirements {unlockTitle} {remainingMasteries} />
   {/if}
 {/snippet}
 
 <div class="lessons-page training-page">
-  <div class="learn-home-container">
-    <header class="learn-header">
+  <div class="learn-home-container flex flex-col items-stretch gap-6 w-full my-0 mx-auto">
+    <header class="flex-col text-left flex items-baseline justify-between flex-wrap gap-2">
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
+      {#if page.state.lessonComplete}<p role="status">{m.lesson_result_title()}</p>{/if}
       {#if !loading && !heroError}
-        <span class="path-meta">
+        <span class="type-sm text-secondary">
           {m.learn_path_unlocked({ count: currentStep, total: LESSONS.length })}
         </span>
       {/if}
     </header>
 
     <LearningRefreshNotice />
-    <TrainingSyncStatus
-      owner={trainingSyncState.owner}
-      pending={trainingSyncState.pending}
-      error={trainingSyncState.error}
-      syncing={trainingSyncState.syncing}
-      synced={trainingSyncState.synced}
-    />
+    <TrainingSyncStatus {...trainingSyncState} />
 
     <CoursePath
       {currentStep}
@@ -408,28 +410,5 @@
 <style>
   .learn-home-container :global(.learning-overview h2) {
     font-size: var(--text-xl);
-  }
-  .learn-home-container {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-6);
-    width: 100%;
-    margin: 0 auto;
-  }
-
-  .learn-header {
-    flex-direction: column;
-    text-align: left;
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .path-meta {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
   }
 </style>

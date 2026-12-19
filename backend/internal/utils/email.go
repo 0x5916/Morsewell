@@ -44,3 +44,11 @@ func SendVerificationEmail(toEmail string, code string) error {
 	_, err := client.Emails.Send(verificationEmail(toEmail, code))
 	return err
 }
+
+func SendPasswordResetEmail(email, code string) error {
+	message := verificationEmail(email, code)
+	message.Subject = "Reset your Morsewell password"
+	message.Text = strings.Join([]string{"Use this code to reset your Morsewell password:", code, "", "This code expires in 10 minutes. If you didn't request it, ignore this email.", "", EmailSignature}, "\n")
+	_, err := resend.NewClient(configs.App.ResendAPIKey).Emails.Send(message)
+	return err
+}

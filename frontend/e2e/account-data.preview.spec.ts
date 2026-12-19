@@ -8,7 +8,6 @@ const sectionNames = [
   'Appearance & language',
   'Sound defaults',
   'Sync & storage',
-  'Learning evidence',
   'Account',
   'Account data',
   'Advanced preferences'
@@ -45,7 +44,7 @@ const legacySession = {
 async function settings(
   page: Page,
   password: boolean,
-  initial?: { hash: string; profileReady: Promise<void> }
+  initial?: { hash: string; profileReady: Promise<void>; unverified?: boolean }
 ) {
   const accessToken = tokenFor(operatorId);
   await page.addInitScript((token) => {
@@ -103,7 +102,7 @@ async function settings(
         json: {
           username: 'operator',
           email: 'operator@example.invalid',
-          email_verified: true,
+          email_verified: !initial?.unverified,
           call_sign: null,
           password_enabled: password,
           google_linked: !password
@@ -119,7 +118,12 @@ async function settings(
       });
     if (path === '/v1/settings/email-preferences')
       return route.fulfill({
-        json: { email: 'operator@example.invalid', verified: true, support: true, product: false }
+        json: {
+          email: 'operator@example.invalid',
+          verified: !initial?.unverified,
+          support: !initial?.unverified,
+          product: false
+        }
       });
     if (path === '/v1/training/snapshot')
       return route.fulfill({
@@ -203,7 +207,7 @@ test('desktop Settings sidebar restores a deferred account link and follows brow
   await page.goForward();
   await expect(active).toHaveText('Sound defaults');
   const scrollDistance = await page
-    .locator('#learning-evidence')
+    .locator('#sync-storage')
     .evaluate(
       (section) =>
         Math.ceil(
@@ -213,7 +217,7 @@ test('desktop Settings sidebar restores a deferred account link and follows brow
     );
   await page.mouse.move(900, 350);
   await page.mouse.wheel(0, scrollDistance);
-  await expect(active).toHaveText('Learning evidence');
+  await expect(active).toHaveText('Sync & storage');
   await rail.getByRole('link', { name: 'Account data' }).click();
   await expect(active).toHaveText('Account data');
   await expectAligned();
@@ -266,7 +270,7 @@ test.describe('mobile Settings directory', () => {
     await page.goto('/en/settings#device-recovery');
     const back = page.getByRole('link', { name: 'Back to Settings' });
     await expect(page.locator('#device-recovery h3')).toBeInViewport();
-    await expect(page.locator('#learning-evidence')).toBeHidden();
+    await expect(page.locator('#sync-storage')).toBeVisible();
     await back.tap();
     const directory = page.getByRole('navigation', { name: 'Settings', exact: true });
     await expect(directory.getByRole('link')).toHaveText(
@@ -301,13 +305,31 @@ test.describe('mobile Settings directory', () => {
     await page.setViewportSize({ width: 960, height: 680 });
     await expect(directory.getByRole('link')).toHaveText(sectionNames);
     await expect(directory.locator('a[aria-current="location"]')).toHaveText('Account data');
-    await expect(page.locator('#learning-evidence')).toBeVisible();
+    await expect(page.locator('#sync-storage')).toBeVisible();
     await expect(back).toBeHidden();
     await page.setViewportSize({ width: 959, height: 680 });
     await expect(back).toBeVisible();
-    await expect(page.locator('#learning-evidence')).toBeHidden();
+    await expect(page.locator('#sync-storage')).toBeHidden();
     await expect(section).toBeVisible();
   });
+});
+
+test('the learning recovery link opens one sync section and logout identifies the guest copy', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settings(page, true, { hash: '#learning-evidence', profileReady: Promise.resolve() });
+  const sync = page.locator('#sync-storage');
+  await expect(sync.getByRole('button', { name: 'Sync now' })).toHaveCount(1);
+  await expect(sync).toContainText('History synced to your account.');
+  await page.goto('/en/more');
+  await page.getByRole('button', { name: 'Logout' }).click();
+  await expect(page.getByText(/Signed out on this device/)).toBeVisible();
+  await page.getByRole('link', { name: 'Clear guest progress' }).click();
+  await sync.getByRole('button', { name: 'Clear guest progress' }).click();
+  await expect(sync).toContainText('Account progress and pending uploads are unaffected.');
+  await sync.getByRole('button', { name: 'Cancel' }).click();
+  await expect(sync.getByRole('button', { name: 'Confirm clearing' })).toHaveCount(0);
 });
 
 test('guests have no account data actions', async ({ page }) => {
@@ -547,4 +569,60 @@ test('switching accounts discards an open deletion confirmation and an in-flight
   await section.getByRole('button', { name: 'Delete account' }).click();
   await expect(dialog.getByLabel('Current Password')).toHaveValue('');
   await expect(dialog.getByRole('button', { name: 'Delete account' })).toBeDisabled();
+});
+
+test('verification explains delivery failure, respects cooldown and unlocks preferences', async ({
+  page
+}) => {
+  await page.clock.install();
+  const initial = { hash: '#account', profileReady: Promise.resolve(), unverified: true };
+  await settings(page, true, initial);
+  let sends = 0;
+  await page.route('**/v1/auth/send-verification-email', (route) => {
+    sends++;
+    if (sends === 1)
+      return route.fulfill({
+        status: 500,
+        json: { code: 'VERIFICATION_SEND_FAILED', error: 'private provider detail' }
+      });
+    if (sends === 2)
+      return route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '12', 'Access-Control-Expose-Headers': 'Retry-After' },
+        json: { code: 'VERIFICATION_RATE_LIMITED' }
+      });
+    return route.fulfill({ json: { message: 'Verification email sent' } });
+  });
+  await page.route('**/v1/auth/verify-email', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ code: '012345' });
+    initial.unverified = false;
+    return route.fulfill({ json: { message: 'Email verified' } });
+  });
+  const send = page.getByRole('button', { name: 'Send verification code' });
+  const countdown = page.getByRole('button', { name: /Request another code in/ });
+  const prefs = page.getByRole('region', { name: 'Email preferences' }).getByRole('checkbox');
+  await expect(prefs).toHaveCount(2);
+  await expect(prefs.first()).toBeDisabled();
+  await send.click();
+  await expect(page.getByText(/Check your email address and try again/)).toBeVisible();
+  await expect(page.getByText('private provider detail')).toHaveCount(0);
+  const support = page.locator('a[href="mailto:contact@morsewell.com"]');
+  await expect(support).toBeVisible();
+  await expect(countdown).toBeDisabled();
+  await page.clock.fastForward(55_000);
+  await expect(countdown).toBeDisabled();
+  await page.clock.fastForward(5_000);
+  await send.click();
+  await expect(support).toHaveCount(0);
+  await expect(countdown).toBeDisabled();
+  await page.clock.fastForward(13_000);
+  await send.click();
+  await expect(page.getByText(/Code sent. Enter the six digits/)).toBeVisible();
+  await expect(countdown).toBeDisabled();
+  await page.getByLabel('Verification code', { exact: true }).fill('012345');
+  await page.getByRole('button', { name: 'Verify email' }).click();
+  await expect(page.getByText('Email is verified.')).toBeVisible();
+  await expect(prefs.first()).toBeEnabled();
+  await expect(prefs.last()).toBeEnabled();
+  expect(sends).toBe(3);
 });

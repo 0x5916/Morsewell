@@ -11,6 +11,7 @@
     normalizePlaybackSettings,
     type PlaybackSettings
   } from '#lib/practice/playback.ts';
+  import { localizedHref } from '#lib/i18n.svelte.ts';
   import { user } from '#lib/auth.ts';
   import GuestNotice from '#lib/components/GuestNotice.svelte';
   import { computeSettingsPlacement, type SettingsPlacement } from './player-settings-placement';
@@ -280,7 +281,9 @@
   let settings = $derived(normalizePlaybackSettings({ charWpm, effWpm, freq, volume, startDelay }));
   let elapsedTime = $derived(Math.max(timer, 0));
   let totalTime = $derived(
-    playback.plan?.totalDuration ?? calculateDuration(text, settings.charWpm, settings.effWpm)
+    playback.plan
+      ? playback.offset + playback.plan.totalDuration
+      : calculateDuration(text, settings.charWpm, settings.effWpm)
   );
 
   $effect(() => {
@@ -354,7 +357,7 @@
   <!-- Safe-area probe: the placement script reads env(safe-area-inset-*) here. -->
   <div class="safe-area-probe" aria-hidden="true" bind:this={safeProbeEl}></div>
   {#if label}
-    <div class="player-header">
+    <div class="player-header flex justify-between items-baseline">
       <p class="card-title player-label">{label}</p>
     </div>
   {/if}
@@ -369,7 +372,7 @@
   >
     <div class="player-playhead-fill" style="width: {started ? progress * 100 : 0}%"></div>
   </div>
-  <div class="player-top">
+  <div class="player-top flex flex-col items-stretch">
     <div class="player-buttons">
       <div class="player-media-controls">
         {#if showTransportExtras}
@@ -401,7 +404,7 @@
           {:else}
             <Play size={practiceStart ? 18 : 16} />
           {/if}
-          <span class="player-play-label">
+          <span class="player-play-label grid min-w-0 text-center">
             {#each reservedPlayLabels as reservedLabel (reservedLabel)}
               <span class="player-play-reserve" aria-hidden="true">{reservedLabel}</span>
             {/each}
@@ -418,15 +421,22 @@
           >
             <SkipForward size={16} />
           </button>
-          <span class="player-inline-timer" class:player-timer-delay={timer < 0 && started}>
+          <span
+            class="player-inline-timer ml-auto font-mono type-xs tabular-nums text-accent whitespace-nowrap text-right min-w-0"
+            class:player-timer-delay={timer < 0 && started}
+          >
             {formatClock(elapsedTime)} / {formatClock(totalTime)}
           </span>
         {/if}
       </div>
       {@render afterTransport?.()}
       {#if showSettings}
-        <div class="player-settings-region">
-          <details class="player-settings-menu" bind:this={settingsEl} bind:open={settingsOpen}>
+        <div class="player-settings-region contents">
+          <details
+            class="player-settings-menu ml-auto flex"
+            bind:this={settingsEl}
+            bind:open={settingsOpen}
+          >
             <summary
               class={practiceLayout
                 ? 'audio-settings-summary training-disclosure'
@@ -508,10 +518,13 @@
                   onchange={(event) => commitSetting('startDelay', event)}
                 />
               </label>
-              {#if !$user}
-                <div class="player-settings-auth-hint">
-                  <GuestNotice />
-                </div>
+              {#if practiceLayout}
+                <p class="type-sm text-secondary">
+                  {m.practice_audio_visit()}
+                  <a class="link standalone-target" href={localizedHref('/settings#sound-defaults')}
+                    >{m.settings_sound_defaults()}</a
+                  >
+                </p>
               {/if}
             </div>
           </details>
@@ -526,12 +539,15 @@
               })}
             </p>
           {/if}
+          {#if !$user && practiceStart}
+            <GuestNotice class="type-sm text-secondary mt-2" />
+          {/if}
         </div>
       {/if}
     </div>
   </div>
   {#if playback.failed}
-    <p class="player-error" role="alert">
+    <p class="player-error flex items-center gap-2 m-0 text-status-bad type-sm" role="alert">
       <CircleAlert size={16} aria-hidden="true" />
       {m.player_audio_error()}
     </p>
@@ -544,15 +560,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-  }
-
-  .player-error {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0;
-    color: var(--status-bad);
-    font-size: var(--text-sm);
   }
 
   /* Reads env(safe-area-inset-*) for the placement script; out of flow and
@@ -570,9 +577,6 @@
   }
 
   .player-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
     gap: 0.5rem;
   }
 
@@ -586,9 +590,6 @@
   }
 
   .player-top {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
     gap: 0.75rem;
   }
 
@@ -634,27 +635,10 @@
     min-height: var(--player-control-height);
   }
 
-  .player-inline-timer {
-    margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-    color: var(--accent);
-    white-space: nowrap;
-    text-align: right;
-    min-width: 0;
-  }
-
   /* The one labelled control: play/pause is the button people look for. */
   .player-play-btn {
     flex: 0 0 auto;
     max-width: 100%;
-  }
-
-  .player-play-label {
-    display: grid;
-    min-width: 0;
-    text-align: center;
   }
 
   .player-play-label > span {
@@ -665,11 +649,6 @@
     visibility: hidden;
     /* Primary and quiet controls have different weights; keep sizing stable. */
     font-weight: 600;
-  }
-
-  .player-settings-menu {
-    margin-left: auto;
-    display: flex;
   }
 
   .player-settings-trigger {
@@ -739,13 +718,6 @@
     gap: 0.35rem;
   }
 
-  .player-settings-auth-hint {
-    margin: 0.1rem 0 0;
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    line-height: 1.45;
-  }
-
   .player-volume-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -796,10 +768,6 @@
       font-size: var(--text-xs);
       letter-spacing: -0.01em;
     }
-  }
-
-  .player-settings-region {
-    display: contents;
   }
   .practice-layout,
   .practice-layout .player-top,

@@ -146,7 +146,7 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	ctx := t.Context()
 	var output strings.Builder
 	applyEmbedded(t, dsn, ApplyOptions{Output: &output})
-	for _, want := range []string{"applied_version=1 name=baseline", "applied_version=2 name=normalize_legacy_indexes"} {
+	for _, want := range []string{"applied_version=1 name=baseline", "applied_version=2 name=normalize_legacy_indexes", "applied_version=3 name=learning_reset_metadata"} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("migrate output %q missing %q", output.String(), want)
 		}
@@ -156,7 +156,7 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if want := [3]string{"database_version=2", "required_version=2", "pending=none"}; status.Lines() != want {
+	if want := [3]string{"database_version=3", "required_version=3", "pending=none"}; status.Lines() != want {
 		t.Fatalf("status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err != nil {
@@ -209,8 +209,8 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if index != 2 {
-		t.Fatalf("history rows = %d, want 2", index)
+	if index != len(migrations) {
+		t.Fatalf("history rows = %d, want %d", index, len(migrations))
 	}
 }
 
@@ -228,8 +228,8 @@ func TestApplyMigrationsIsIdempotentAndPreservesData(t *testing.T) {
 	if users := querySingle[int](t, db, "SELECT count(*) FROM users WHERE username = 'existing-user'"); users != 1 {
 		t.Fatalf("seeded user count = %d, want 1", users)
 	}
-	if history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); history != 2 {
-		t.Fatalf("history rows = %d, want 2", history)
+	if history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); history != 3 {
+		t.Fatalf("history rows = %d, want 3", history)
 	}
 }
 
@@ -288,10 +288,10 @@ func TestNewerDatabaseSchemaIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "newer than this build supports (2)") {
+	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "newer than this build supports (3)") {
 		t.Fatalf("status problems = %v, want newer-than-build message", err)
 	}
-	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "newer than this build supports (2)") {
+	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "newer than this build supports (3)") {
 		t.Fatalf("verify error = %v, want newer-than-build message", err)
 	}
 }
@@ -306,7 +306,7 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [3]string{"database_version=none", "required_version=2", "pending=1,2"}; status.Lines() != want {
+	if want := [3]string{"database_version=none", "required_version=3", "pending=1,2,3"}; status.Lines() != want {
 		t.Fatalf("pre-adopt status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "schema_migrations table is missing") {
@@ -325,14 +325,14 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err := Adopt(ctx, dsn, AdoptOptions{Confirmed: true, Output: &output}); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
-	if !strings.Contains(output.String(), "adopted_version=1 name=baseline") || !strings.Contains(output.String(), "applied_version=2 name=normalize_legacy_indexes") {
+	if !strings.Contains(output.String(), "adopted_version=1 name=baseline") || !strings.Contains(output.String(), "applied_version=2 name=normalize_legacy_indexes") || !strings.Contains(output.String(), "applied_version=3 name=learning_reset_metadata") {
 		t.Fatalf("adopt output = %q", output.String())
 	}
 	status, err = SchemaStatus(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [3]string{"database_version=2", "required_version=2", "pending=none"}; status.Lines() != want {
+	if want := [3]string{"database_version=3", "required_version=3", "pending=none"}; status.Lines() != want {
 		t.Fatalf("post-adopt status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err != nil {
@@ -341,8 +341,8 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err := VerifySchema(ctx, dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err != nil {
 		t.Fatalf("post-adopt verify: %v", err)
 	}
-	if rows := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); rows != 2 {
-		t.Fatalf("history rows = %d, want 2", rows)
+	if rows := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); rows != 3 {
+		t.Fatalf("history rows = %d, want 3", rows)
 	}
 	// The pending normalisation migration must have run after adoption.
 	if unique := querySingle[bool](t, db, `
@@ -529,5 +529,34 @@ func TestConcurrentMigrationFailsWithClearError(t *testing.T) {
 	err = ApplyMigrations(t.Context(), dsn, ApplyOptions{LockTimeout: 200 * time.Millisecond, StatementTimeout: 5 * time.Second, Output: io.Discard})
 	if err == nil || !strings.Contains(err.Error(), "another migration is running") {
 		t.Fatalf("concurrent ApplyMigrations error = %v, want another-migration-running error", err)
+	}
+}
+
+func TestResetMetadataUpgrade(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{Migrations: embeddedMigrations(t)[:2]})
+	db := openTestDB(t, dsn)
+	mustExec(t, db, `
+		INSERT INTO users(id, username, email, password)
+		SELECT gen_random_uuid(), name, name || '@example.invalid', ''
+		FROM unnest(ARRAY['initial','edited','missing','zero']) AS name;
+		INSERT INTO page_settings(id,user_id,lang,cur_lesson,updated_at)
+		SELECT gen_random_uuid(),id,'de',7,CASE WHEN username='zero' THEN
+			'0001-01-01T00:00:00Z'::timestamptz ELSE '2026-12-01T00:00:00Z' END
+		FROM users WHERE username <> 'missing';
+		INSERT INTO training_sync_state(user_id,feed_epoch,last_revision)
+		SELECT id,CASE WHEN username='initial' THEN 1 ELSE 3 END,17 FROM users;
+		INSERT INTO learning_evidence_sync_state(user_id,feed_epoch,last_revision)
+		SELECT user_id,feed_epoch,last_revision FROM training_sync_state;`)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	mustExec(t, db, "UPDATE page_settings SET updated_at = now()")
+	applyEmbedded(t, dsn, ApplyOptions{})
+	for _, table := range []string{"training_sync_state", "learning_evidence_sync_state"} {
+		count := querySingle[int](t, db, `SELECT count(*) FROM `+table+` s JOIN users u ON s.user_id=u.id
+			WHERE last_revision=17 AND feed_epoch=CASE WHEN username='initial' THEN 1 ELSE 3 END
+			AND reset_at IS NOT DISTINCT FROM CASE WHEN username='edited' THEN '2026-12-01T00:00:00Z'::timestamptz END`)
+		if count != 4 {
+			t.Errorf("%s: %d of 4 generations preserved with expected legacy metadata", table, count)
+		}
 	}
 }

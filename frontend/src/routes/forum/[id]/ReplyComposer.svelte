@@ -69,7 +69,7 @@
   <form class="composer-form is-inline" bind:this={formEl} onsubmit={onSubmit}>
     {#if target}
       <p class="composer-target">
-        <span class="composer-target-label">
+        <span class="type-sm text-secondary">
           {m.forum_replying_to({ username: target.username })}
         </span>
         {#if target.preview}
@@ -120,11 +120,6 @@
     gap: 0.15rem;
     margin: 0;
     min-width: 0;
-  }
-
-  .composer-target-label {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
   }
 
   .composer-target-preview {

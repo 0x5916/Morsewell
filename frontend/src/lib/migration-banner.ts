@@ -19,6 +19,7 @@ export interface MigrationBannerInput {
   hasUnclaimedCheckpoints: boolean;
   training: {
     pending: number;
+    rejected?: number;
     error: string | null;
     syncing: boolean;
     synced: boolean;
@@ -57,6 +58,7 @@ export function resolveMigrationBanner(input: MigrationBannerInput): MigrationBa
 
   const syncFailed =
     Boolean(input.training.error) ||
+    (input.training.rejected ?? 0) > 0 ||
     input.learning.rejected > 0 ||
     input.learning.blocked > 0 ||
     Boolean(input.learning.error) ||
@@ -76,8 +78,9 @@ export function resolveMigrationBanner(input: MigrationBannerInput): MigrationBa
   if (input.signedIn) {
     if (syncFailed) kind = 'sync-failed';
     else if (syncPending) kind = 'sync-pending';
-    else if (input.hasUnimportedDeviceData || input.hasUnclaimedCheckpoints)
-      kind = 'signed-in-unclaimed';
+    // Guest checkpoints are not importable into an account, so they never raise
+    // the critical unimported-history warning; only importable evidence does.
+    else if (input.hasUnimportedDeviceData) kind = 'signed-in-unclaimed';
     else if (input.hasHistory || input.hasCheckpoints) kind = 'signed-in-ok';
     else if (input.contextError) kind = 'unknown';
     else kind = 'signed-in-empty';

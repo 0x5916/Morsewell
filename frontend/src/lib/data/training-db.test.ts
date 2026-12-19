@@ -1,9 +1,10 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { openLearningPilotDb } from './learning-pilot';
+import { openLearningEvidenceDb } from './learning-evidence';
 import { IDBFactory } from 'fake-indexeddb';
 import {
   closeTrainingDb,
   deleteTrainingDb,
-  isIndexedDbAvailable,
   openTrainingDb,
   TRAINING_DB_OPEN_TIMEOUT_MS,
   reqToPromise,
@@ -22,6 +23,22 @@ describe('IndexedDB Foundation (training-db)', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it.each([openLearningPilotDb, openLearningEvidenceDb])(
+    'aborts blocked upgrades in %s after the caller has given up',
+    async (open) => {
+      const abort = vi.fn();
+      const close = vi.fn();
+      const request = { result: { close }, transaction: { abort } } as unknown as IDBOpenDBRequest;
+      vi.spyOn(fakeIndexedDB, 'open').mockReturnValueOnce(request);
+      const rejected = expect(open(fakeIndexedDB)).rejects.toThrow('blocked');
+      request.onblocked?.call(request, new Event('blocked') as IDBVersionChangeEvent);
+      await rejected;
+      request.onupgradeneeded?.call(request, new Event('upgradeneeded') as IDBVersionChangeEvent);
+      expect(abort).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+    }
+  );
 
   it('rejects a stalled open at its deadline and allows a fresh retry', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -104,10 +121,12 @@ describe('IndexedDB Foundation (training-db)', () => {
     }
   );
 
-  it('detects indexedDB availability safely', () => {
-    expect(isIndexedDbAvailable(fakeIndexedDB)).toBe(true);
-    // When no window/indexedDB is present in a pure node environment:
-    expect(isIndexedDbAvailable()).toBe(false);
+  it('rejects unavailable or denied IndexedDB access without a synchronous throw', async () => {
+    await expect(openTrainingDb()).rejects.toThrow('unavailable');
+    vi.spyOn(fakeIndexedDB, 'open').mockImplementationOnce(() => {
+      throw new DOMException('Storage denied', 'SecurityError');
+    });
+    await expect(openTrainingDb(fakeIndexedDB)).rejects.toMatchObject({ name: 'SecurityError' });
   });
 
   it('creates all required object stores and indexes on first open', async () => {

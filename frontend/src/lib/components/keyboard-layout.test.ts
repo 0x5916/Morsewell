@@ -3,35 +3,39 @@ import {
   availableCharacters,
   isSupportedCharacter,
   KEY_ROWS,
-  SUPPORTED_CHARACTERS,
-  SUPPORTED_PUNCTUATION,
-  UTILITY_KEYS
+  SUPPORTED_CHARACTERS
 } from './keyboard-layout';
 import { MORSE } from '../training/sequence';
 
 describe('single-layer keyboard layout', () => {
   it('renders every supported character exactly once', () => {
-    const rendered = [...KEY_ROWS.flatMap((row) => row.keys), ...UTILITY_KEYS];
+    const rendered = KEY_ROWS.flatMap((row) => row.keys);
     expect(rendered.slice().sort()).toEqual([...SUPPORTED_CHARACTERS].sort());
     expect(new Set(rendered).size).toBe(rendered.length);
   });
 
   it('stays a single layer: all supported characters are directly accessible', () => {
-    const rendered = new Set([...KEY_ROWS.flatMap((row) => row.keys), ...UTILITY_KEYS]);
+    const rendered = new Set(KEY_ROWS.flatMap((row) => row.keys));
     for (const character of Object.keys(MORSE)) expect(rendered.has(character)).toBe(true);
   });
 
   it('keeps the QWERTY letter rows and digit strip in their standard order', () => {
-    expect(KEY_ROWS.map((row) => row.id)).toEqual(['digits', 'qwerty', 'home', 'bottom']);
+    expect(KEY_ROWS.map((row) => row.id)).toEqual([
+      'digits',
+      'qwerty',
+      'home',
+      'bottom',
+      'utility'
+    ]);
     expect(KEY_ROWS[0].keys.join('')).toBe('1234567890');
     expect(KEY_ROWS[1].keys.join('')).toBe('QWERTYUIOP');
     expect(KEY_ROWS[2].keys.join('')).toBe('ASDFGHJKL');
     expect(KEY_ROWS[3].keys.join('')).toBe('ZXCVBNM');
+    expect(KEY_ROWS[4].keys).toEqual(['?', '/', ',', '.']);
   });
 
-  it('lists the supported punctuation in a fixed utility order', () => {
-    expect([...SUPPORTED_PUNCTUATION]).toEqual(['.', ',', '/', '?']);
-    expect([...UTILITY_KEYS]).toEqual(['.', ',', '/', '?']);
+  it('uses the final fixed staggered rows', () => {
+    expect(KEY_ROWS.map((row) => row.offset)).toEqual([0, 0, 0.5, 1, 0]);
   });
 
   it('accepts every supported character and rejects unsupported ones', () => {

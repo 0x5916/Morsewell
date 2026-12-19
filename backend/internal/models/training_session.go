@@ -57,11 +57,12 @@ func (s *TrainingSession) BeforeCreate(_ *gorm.DB) error {
 
 // TrainingSyncState serializes an account's writers and tracks committed history.
 type TrainingSyncState struct {
-	UserID           uuid.UUID `gorm:"type:uuid;primaryKey"`
-	User             *User     `gorm:"constraint:OnDelete:CASCADE;"`
-	LastRevision     int64     `gorm:"not null;default:0"`
-	FeedEpoch        int       `gorm:"not null;default:1"`
-	BackfillComplete bool      `gorm:"not null;default:false"`
+	UserID           uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	User             *User      `gorm:"constraint:OnDelete:CASCADE;"`
+	LastRevision     int64      `gorm:"not null;default:0"`
+	FeedEpoch        int        `gorm:"not null;default:1"`
+	BackfillComplete bool       `gorm:"not null;default:false"`
+	ResetAt          *time.Time `gorm:"column:reset_at"`
 }
 
 func (TrainingSyncState) TableName() string { return "training_sync_state" }

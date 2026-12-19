@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCALE_PREFERENCE_STORAGE_KEY } from './locale';
+import { AUTH_STORAGE_KEYS } from './storageKeys';
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: navigation.goto }));
@@ -123,5 +124,24 @@ describe('locale startup', () => {
   it('does not flag canonicalization without browser globals', () => {
     vi.stubGlobal('window', undefined);
     expect(i18n.hasPendingLocaleCanonicalization()).toBe(false);
+  });
+
+  it('stores account language under its owner-scoped key and ignores guest preferences', () => {
+    const token = (subject: string) =>
+      `header.${btoa(JSON.stringify({ sub: subject, exp: Math.floor(Date.now() / 1000) + 3600 }))}.signature`;
+    const alice = '11111111-1111-4111-8111-111111111111';
+    const bob = '22222222-2222-4222-8222-222222222222';
+    storage.set('PARAGLIDE_LOCALE_PREF', 'de');
+    storage.set(AUTH_STORAGE_KEYS.username, 'alice');
+    storage.set(AUTH_STORAGE_KEYS.accessToken, token(alice));
+    i18n.initLang('en');
+    expect(i18n.langPreference.value).toBe('auto');
+    i18n.setLangPreference('ja', { navigate: false });
+    expect(storage.get(`PARAGLIDE_LOCALE_PREF.account:${alice}`)).toBe('ja');
+    expect(storage.get('PARAGLIDE_LOCALE_PREF')).toBe('de');
+    storage.set(AUTH_STORAGE_KEYS.username, 'bob');
+    storage.set(AUTH_STORAGE_KEYS.accessToken, token(bob));
+    i18n.initLang('en');
+    expect(i18n.langPreference.value).toBe('auto');
   });
 });

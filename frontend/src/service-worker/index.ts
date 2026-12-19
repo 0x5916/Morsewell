@@ -21,12 +21,25 @@ const NETWORK_ONLY = new Set([
   '/recover-device.html',
   '/retire-legacy-worker.js'
 ]);
+const IMMUTABLE_PATHS = immutable.map(
+  ({ path }) => new URL(path, self.registration.scope).pathname
+);
 const BUILD_ASSETS = [
   // Generated files are relative to the worker's application scope.
-  ...immutable.map(({ path }) => new URL(path, self.registration.scope).pathname),
+  ...IMMUTABLE_PATHS,
   ...assets.map(({ path }) => asset(path)).filter((path) => !NETWORK_ONLY.has(path))
 ];
 const PRECACHE_ASSETS = [...BUILD_ASSETS, ...CORE_ROUTES, ...localizedPaths(CORE_ROUTES)];
+
+// A navigation served by another deployment references hashed assets this
+// worker never precached. Caching that HTML would leave offline reloads with a
+// shell whose entry and chunks are absent; keep serving our own cached shell.
+function belongsToBuild(html: string): boolean {
+  const references = html.match(/\/_app\/immutable\/[^\s"'<>)]+/g) ?? [];
+  return (
+    references.length > 0 && references.every((reference) => IMMUTABLE_PATHS.includes(reference))
+  );
+}
 
 const handleRequest = createOfflineCache({
   origin: self.location.origin,
@@ -34,7 +47,8 @@ const handleRequest = createOfflineCache({
   assets: BUILD_ASSETS,
   routes: [...ROUTE_PATHS, ...localizedPaths(ROUTE_PATHS)],
   storage: caches,
-  fetch: (request) => fetch(request)
+  fetch: (request) => fetch(request),
+  belongsToBuild
 });
 
 self.addEventListener('install', (event: ExtendableEvent) => {

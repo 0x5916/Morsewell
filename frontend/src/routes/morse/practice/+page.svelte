@@ -8,7 +8,13 @@
   import InfoTip from '#lib/components/InfoTip.svelte';
   import SavedSessions from '#lib/components/learning/SavedSessions.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
-  import { readClientCwSettings, readStoredLesson } from '#lib/cwSync.ts';
+  import {
+    readClientCwSettings,
+    readPracticeSetup,
+    savePracticeSetup,
+    readDeviceVolume,
+    saveDeviceVolume
+  } from '#lib/cwSync.ts';
   import { createSessionRepository } from '#lib/data/session-repository.ts';
   import { closeTrainingDb, openTrainingDb } from '#lib/data/training-db.ts';
   import { waitForHistoryRestore, type HistoryRestore } from '#lib/history-restore.ts';
@@ -18,6 +24,7 @@
   import { createPracticeSessionRecord, type CopyAttempt } from '#lib/practice/copy-attempt.ts';
   import { createCopyCheckpointStore } from '#lib/practice/copy-checkpoint.svelte.ts';
   import { createPracticeDeparture } from '#lib/practice/departure.ts';
+  import type { PracticeContext } from '#lib/training/contextual-practice.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import type { TrainingSessionRecord } from '#lib/training/v2/types.ts';
   import {
@@ -43,12 +50,21 @@
   let destroyed = false;
   let historyRestore: HistoryRestore | null = null;
 
-  let defaults = $state({ lesson: 1, charWpm: 20, effWpm: 12, freq: 600, startDelay: 0.5 });
+  let defaults = $state({
+    initialMode: 'groups' as PracticeContext,
+    lesson: 1,
+    volume: 1,
+    charWpm: 20,
+    effWpm: 12,
+    freq: 600,
+    startDelay: 0.5
+  });
 
   function loadDefaults() {
     const cw = readClientCwSettings();
     defaults = {
-      lesson: readStoredLesson(LESSONS.length),
+      ...readPracticeSetup(LESSONS.length),
+      volume: readDeviceVolume(),
       charWpm: cw.char_wpm,
       effWpm: cw.eff_wpm,
       freq: cw.freq,
@@ -265,7 +281,7 @@
 </svelte:head>
 
 <div class="practice-page training-page">
-  <header class="practice-header">
+  <header class="practice-header flex items-center justify-between flex-wrap gap-2">
     <div class="practice-title">
       <h1 class="page-title training-title">{m.nav_practice()}</h1>
       <InfoTip
@@ -281,13 +297,7 @@
       >{/if}
   </header>
 
-  <TrainingSyncStatus
-    owner={trainingSyncState.owner}
-    pending={trainingSyncState.pending}
-    error={trainingSyncState.error}
-    syncing={trainingSyncState.syncing}
-    synced={trainingSyncState.synced}
-  />
+  <TrainingSyncStatus {...trainingSyncState} />
   {#if copyStore.blocked}<p role="alert">{m.session_resume_error()}</p>
     <button class="btn-ghost" onclick={() => void copyStore.load()}>{m.common_retry()}</button>
   {:else if copyStore.saveError}<p role="alert">{m.session_save_error()}</p>
@@ -309,6 +319,8 @@
     {#key practiceOwner}
       <ContinuousCopyPractice
         resume={copyStore.restore}
+        onSetup={savePracticeSetup}
+        onVolume={saveDeviceVolume}
         onCheckpoint={copyStore.checkpoint}
         bind:this={practice}
         {...defaults}
@@ -346,11 +358,6 @@
 
 <style>
   .practice-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-2);
     margin-bottom: min(var(--space-8), 5vw);
     --tip-trigger-size: 48px;
   }

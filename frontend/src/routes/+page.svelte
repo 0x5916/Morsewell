@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import WhatsNew from '#lib/components/WhatsNew.svelte';
   import {
     ArrowRight,
     ChevronRight,
@@ -27,8 +28,12 @@
   import * as m from '#lib/paraglide/messages.js';
   import { subscribeTrainingSync, trainingSyncState } from '#lib/training-sync.svelte.ts';
   import { getTrainingOwner, tryGetTrainingOwner } from '#lib/training-owner.ts';
+  import { consumeTrainingVisit, hasLegacyLearningActivity } from '#lib/whats-new.ts';
 
   const snapshot = $derived(learningData.snapshot);
+  const learningSettled = $derived(
+    learningData.snapshot !== null || learningData.phase === 'failed'
+  );
 
   // Keep the prerendered landing page until local history chooses a layout.
   // Authenticated learners get a neutral dashboard placeholder instead of the
@@ -56,6 +61,22 @@
   let shellOwner: string | null = null;
   let activeDb: IDBDatabase | null = null;
   let recentReview = $state(false);
+  let afterTraining = $state(false);
+  let legacyActivity = $state(false);
+  // Use loaded local history, never the pre-paint home-history-hint, to identify existing learners.
+  const hasExistingActivity = $derived(
+    Boolean(
+      legacyActivity ||
+      dashboard?.hasActivity ||
+      dashboard?.unfinishedSession ||
+      dashboard?.savedSession ||
+      snapshot?.hasProspectiveEvidence ||
+      snapshot?.knownCharacters.length
+    )
+  );
+  const hasActiveTraining = $derived(
+    Boolean(dashboard?.unfinishedSession || dashboard?.savedSession)
+  );
   const lessonLink = $derived(
     homeLessonLink({
       dashboard,
@@ -161,6 +182,8 @@
   });
 
   onMount(() => {
+    legacyActivity = hasLegacyLearningActivity();
+    afterTraining = consumeTrainingVisit();
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync(({ owner, version }) => {
@@ -178,7 +201,30 @@
   });
 </script>
 
-{#if page.state.accountDeleted && !$user}
+<WhatsNew
+  automatic
+  ready={!loading && learningSettled}
+  hasActivity={hasExistingActivity}
+  activeTraining={hasActiveTraining}
+  {afterTraining}
+/>
+
+{#if page.state.signedOut && !$user}
+  <div class="page-narrow py-3" role="status">
+    {#if page.state.signedOut === 'blocked'}
+      <CircleAlert size={18} aria-hidden="true" />{m.auth_storage_error()}
+    {:else}
+      <p class="flex items-center gap-2">
+        <CircleCheck class="shrink-0" size={18} aria-hidden="true" />{m.guest_signed_out()}
+      </p>
+      {#if page.state.signedOut === 'waiting'}<p class="mt-2">{m.guest_sync_waiting()}</p>{/if}
+      <a
+        class="link inline-flex items-center min-h-(--answer-target-min)"
+        href={href('/settings#sync-storage')}>{m.guest_clear()}</a
+      >
+    {/if}
+  </div>
+{:else if page.state.accountDeleted && !$user}
   <p class="page-narrow deletion-notice" role="status">
     {#if page.state.accountDeleted === 'cleanup-failed'}
       <CircleAlert size={18} aria-hidden="true" />{m.settings_account_data_cleanup_error()}
@@ -195,16 +241,16 @@
   {#if homeView === 'placeholder'}
     <p class="sr-only" role="status">{m.common_loading()}</p>
   {/if}
-  <div class="home-boot-heading">
+  <div class="flex items-center justify-between gap-3 min-h-[2.5rem]">
     <span class="skeleton home-boot-title"></span>
     <span class="skeleton home-boot-link"></span>
   </div>
-  <div class="home-boot-links">
+  <div class="home-boot-links grid gap-3">
+    <span class="skeleton home-boot-card"></span>
     <span class="skeleton home-boot-card"></span>
     <span class="skeleton home-boot-card"></span>
   </div>
-  <span class="skeleton home-boot-reference"></span>
-  <div class="home-boot-progress">
+  <div class="grid gap-4">
     <span class="skeleton home-boot-progress-title"></span>
     <span class="skeleton home-boot-progress-body"></span>
   </div>
@@ -212,14 +258,17 @@
 {#if dashboardVisible}
   <div class="page-narrow page-stack home-dashboard">
     <LearningRefreshNotice />
-    <header class="home-heading">
+    <header class="flex items-center justify-between flex-wrap gap-y-1 gap-x-3">
       <h1 class="page-title">{m.home_dashboard_title()}</h1>
       <a class="link browse-lessons" href={href('/morse/learn')}>
         {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
       </a>
     </header>
+    {#if !$user && trainingSyncState.owner === 'unclaimed'}<p class="field-hint">
+        {m.guest_progress()}
+      </p>{/if}
     <nav aria-label={m.home_go_title()}>
-      <ul class="training-links">
+      <ul class="training-links grid gap-3 m-0 p-0 list-none">
         <li>
           <a
             class="training-link training-link--recommended"
@@ -229,7 +278,10 @@
             <Radio size={24} aria-hidden="true" />
             <span>
               <strong class="training-title">{lessonLink.title}</strong>
-              {#if lessonLink.hint}<span class="lesson-hint">{lessonLink.hint}</span>{/if}
+              {#if lessonLink.hint}<span
+                  class="lesson-hint block mt-2 type-sm leading-normal text-accent"
+                  >{lessonLink.hint}</span
+                >{/if}
             </span>
             <ChevronRight size={18} aria-hidden="true" />
           </a>
@@ -243,19 +295,21 @@
               <ChevronRight size={18} aria-hidden="true" />
             </a>
           </li>{/if}
+        <li>
+          <a class="training-link" href={href('/morse')}>
+            <MorseTableIcon size={24} aria-hidden="true" />
+            <strong class="training-title">{m.morse_title()}</strong>
+            <ChevronRight size={18} aria-hidden="true" />
+          </a>
+        </li>
       </ul>
-      <a class="reference-link" href={href('/morse')}>
-        <MorseTableIcon size={20} aria-hidden="true" />
-        <span>
-          <strong>{m.morse_title()}</strong>
-        </span>
-        <ChevronRight size={18} aria-hidden="true" />
-      </a>
     </nav>
     <section class="home-progress" aria-labelledby="home-progress-title">
-      <div class="progress-heading">
+      <div class="progress-heading flex items-center justify-between flex-wrap gap-3">
         <h2 id="home-progress-title">{m.nav_progress()}</h2>
-        <a class="link" href={href('/morse/progress')}>{m.home_view_progress()}</a>
+        <a class="link" href={href('/morse/progress')}
+          >{m.home_view_progress()}<ArrowRight size={16} aria-hidden="true" /></a
+        >
       </div>
       {#if loading}
         <div class="skeleton progress-skeleton" role="status">
@@ -270,13 +324,7 @@
         <p class="body-text">{m.progress_empty_description()}</p>
       {/if}
       {#if dashboard}
-        <TrainingSyncStatus
-          owner={trainingSyncState.owner}
-          pending={trainingSyncState.pending}
-          error={trainingSyncState.error}
-          syncing={trainingSyncState.syncing}
-          synced={trainingSyncState.synced}
-        />
+        <TrainingSyncStatus {...trainingSyncState} />
       {/if}
     </section>
   </div>
@@ -294,26 +342,13 @@
   .deletion-notice :global(svg) {
     flex: none;
   }
-  .home-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-3);
-  }
-  .browse-lessons {
+  .browse-lessons,
+  .progress-heading a {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
     min-height: var(--answer-target-min);
     font-size: var(--text-sm);
-  }
-  .training-links {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   .training-link.training-link--recommended {
     background: var(--accent-cta);
@@ -330,8 +365,7 @@
   .training-link.training-link--recommended .lesson-hint {
     color: var(--on-accent);
   }
-  .training-link,
-  .reference-link {
+  .training-link {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
@@ -339,57 +373,46 @@
     min-height: var(--answer-target-min);
     color: var(--text-primary);
     text-decoration: none;
-  }
-  .training-link {
-    padding: var(--space-5);
+    overflow-wrap: anywhere;
+    padding: var(--space-4);
     border: 1px solid var(--border-card);
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     height: 100%;
   }
-  .reference-link {
-    padding: var(--space-4);
-    margin-top: var(--space-2);
-  }
-  .training-link:hover,
-  .reference-link:hover {
+  .training-link:hover {
     background: var(--bg-inset);
   }
-  .training-link :global(svg),
-  .reference-link :global(svg) {
+  .training-link :global(svg) {
     color: var(--accent);
+  }
+  .training-link--recommended {
+    padding: var(--space-6) var(--space-4);
+  }
+  .training-link--recommended .training-title {
+    font-size: var(--text-xl);
   }
   .training-title {
     font-size: var(--text-lg);
     font-weight: 600;
   }
-  .lesson-hint {
-    display: block;
-    margin-top: var(--space-2);
-    font-size: var(--text-sm);
-    line-height: var(--leading-normal);
-    color: var(--accent);
-  }
   .home-progress {
     display: grid;
-    gap: var(--space-4);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
   }
   .progress-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-3);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-2);
   }
   .progress-heading h2 {
     margin: 0;
     font-size: var(--text-xl);
     font-weight: 600;
-  }
-  .progress-heading a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--answer-target-min);
   }
   .progress-skeleton {
     min-height: 8rem;
@@ -406,13 +429,6 @@
   :global(html[data-home-hint='history']) .home-boot {
     display: block;
   }
-  .home-boot-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: 2.5rem;
-  }
   .home-boot-title {
     width: min(16rem, 50%);
     height: 2rem;
@@ -421,23 +437,10 @@
     width: 7rem;
     height: 1.25rem;
   }
-  .home-boot-links {
-    display: grid;
-    gap: var(--space-3);
-  }
   .home-boot-card {
     display: block;
     min-height: 5.5rem;
     border-radius: var(--radius-md);
-  }
-  .home-boot-reference {
-    display: block;
-    min-height: 3.25rem;
-    border-radius: var(--radius-md);
-  }
-  .home-boot-progress {
-    display: grid;
-    gap: var(--space-4);
   }
   .home-boot-progress-title {
     width: 10rem;
@@ -448,14 +451,18 @@
     min-height: 8rem;
     border-radius: var(--radius-md);
   }
-  @media (min-width: 600px) {
+  @media (min-width: 36rem) {
+    .training-links,
     .home-boot-links {
-      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-  }
-  @media (min-width: 600px) {
-    .training-links {
-      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    .training-links li:first-child,
+    .training-links li:nth-child(2):last-child,
+    .home-boot-card:first-child {
+      grid-column: 1/-1;
+    }
+    .home-progress {
+      padding: var(--space-5);
     }
   }
 </style>

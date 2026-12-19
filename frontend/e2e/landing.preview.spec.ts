@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installDeterministicAudioClock } from './audio-clock';
 
 test.use({ hasTouch: true });
 for (const theme of ['light', 'dark'] as const)
@@ -8,7 +9,7 @@ for (const theme of ['light', 'dark'] as const)
       await page.emulateMedia({ colorScheme: theme });
       await page.goto('/en');
       const banner = page.locator('.migration-banner');
-      await expect(banner.getByRole('heading')).toHaveText('OpenCW is now Morsewell!');
+      await expect(banner.getByRole('heading')).toHaveText('Used OpenCW before?');
       await expect(banner).toContainText('Progress saves in this browser');
       await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(
         'Learn the code. Communicate well.'
@@ -21,28 +22,41 @@ for (const theme of ['light', 'dark'] as const)
       await expect(
         page.getByRole('link', { name: 'Already know Morse? Practice' })
       ).toHaveAttribute('href', '/en/morse/practice');
-      await expect(page.locator('.welcome-demo')).toHaveCount(0);
       const preview = page.getByRole('region', { name: 'How the lessons build' });
       const rows = preview.getByRole('list').getByRole('listitem');
       await expect(rows.locator('strong')).toHaveText(['Lesson 1', 'Lesson 2', 'Lesson 3']);
       await expect(rows.locator('span')).toHaveText(['Start with K and M.', 'Add R.', 'Add S.']);
-      const footer = page.locator('.site-footer--full');
-      await expect(footer).toBeVisible();
-      await expect(
-        footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
-      ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
-      await expect(
-        footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
-      ).toHaveText(['About', 'Resources & settings', 'Privacy policy']);
-      await expect(page.locator('.welcome').getByRole('link', { name: 'Sign in' })).toHaveCount(0);
-      const languages = footer.getByRole('group', { name: 'Language' });
-      await expect(languages.getByRole('button')).toHaveText([
-        'English',
-        'Deutsch',
-        '日本語',
-        '简体中文',
-        '繁體中文'
+      await expect(rows.getByRole('button')).toHaveText([
+        'K',
+        'M',
+        'K',
+        'M',
+        'R',
+        'K',
+        'M',
+        'R',
+        'S'
       ]);
+      const footer = page.getByRole('contentinfo');
+      await expect(page.locator('.welcome').getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+      if (width < 960) await expect(footer).toBeHidden();
+      else {
+        await expect(footer).toBeVisible();
+        await expect(
+          footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
+        ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
+        await expect(
+          footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
+        ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
+        const languages = footer.getByRole('group', { name: 'Language' });
+        await expect(languages.getByRole('button')).toHaveText([
+          'English',
+          'Deutsch',
+          '日本語',
+          '简体中文',
+          '繁體中文'
+        ]);
+      }
       const mobileMenu = page.locator('.navbar-mobile button');
       if (width < 960) {
         await expect(mobileMenu).toBeVisible();
@@ -110,7 +124,7 @@ for (const theme of ['light', 'dark'] as const)
         await page.goto('/en');
         if (signedIn) {
           await expect(page.locator('.home-dashboard')).toBeVisible();
-          await expect(page.getByRole('contentinfo')).toHaveCount(0);
+          await expect(page.getByRole('contentinfo')).toBeHidden();
           await expect(page.locator('.navbar')).toBeHidden();
           const tabs = page.locator('.bottom-nav');
           await expect(tabs.getByRole('link', { name: 'Home' })).toHaveAttribute(
@@ -194,6 +208,22 @@ for (const theme of ['light', 'dark'] as const)
       });
     }
 
+test('a tap over the lesson link only dismisses the mobile menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/en', { waitUntil: 'networkidle' });
+  const link = page.locator('.warmup a');
+  await link.evaluate((a) =>
+    window.scrollBy({ top: a.getBoundingClientRect().top - 580, behavior: 'instant' })
+  );
+  const box = (await link.boundingBox())!;
+  const trigger = page.getByRole('button', { name: 'Menu', exact: true });
+  await trigger.tap();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(page).toHaveURL(/\/en$/);
+});
+
 test('mobile dropdowns clear the header and fit a short viewport', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 320 });
   await page.goto('/en', { waitUntil: 'networkidle' });
@@ -220,7 +250,7 @@ test('mobile dropdowns clear the header and fit a short viewport', async ({ page
 });
 
 test('footer controls share rows when translated links wrap', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 844 });
+  await page.setViewportSize({ width: 960, height: 844 });
   await page.goto('/de');
   await expect(page.locator('.migration-banner')).toBeVisible();
   const footer = page.getByRole('contentinfo');
@@ -229,7 +259,7 @@ test('footer controls share rows when translated links wrap', async ({ page }) =
   const project = columns.last();
   const rowItems = await project.getByRole('link').all();
   await expect(explore).toHaveCount(4);
-  expect(rowItems).toHaveLength(3);
+  expect(rowItems).toHaveLength(4);
   for (const [row, item] of rowItems.entries()) {
     const left = await explore.nth(row).boundingBox();
     const right = await item.boundingBox();
@@ -242,7 +272,10 @@ test('Home footer is reachable after the lesson preview', async ({ page }) => {
   await page.goto('/en');
   await expect(page.locator('.migration-banner')).toBeVisible();
   const footer = page.getByRole('contentinfo');
-  await expect(footer).not.toBeInViewport();
+  const preview = page.locator('.lesson-preview');
+  expect((await footer.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await preview.boundingBox())!.y + (await preview.boundingBox())!.height
+  );
   await page.keyboard.press('End');
   // At the document end, scroll offsets round to a pixel while the footer can end on a fraction.
   await expect(footer).toBeInViewport({ ratio: 0.99 });
@@ -254,13 +287,13 @@ test('Home footer is reachable after the lesson preview', async ({ page }) => {
     expect((await choices.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
   }
   await page.keyboard.press('Home');
-  await expect(footer).not.toBeInViewport();
+  await expect(page.locator('.welcome-hero')).toBeInViewport();
 });
 
 test('footer language choices persist and the lesson button fits in every locale', async ({
   page
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto('/en');
   // The announcement mounts client-side, so it also confirms hydration before input.
   await expect(page.locator('.migration-banner')).toBeVisible();
@@ -287,4 +320,73 @@ test('footer language choices persist and the lesson button fits in every locale
       false
     );
   }
+});
+
+test('guest can sample a lesson and try unscored recognition before entering lesson one', async ({
+  page,
+  browserName
+}) => {
+  // Headless Linux Firefox can leave the oscillator waiting on a missing audio device.
+  if (browserName === 'firefox' && process.platform === 'linux') {
+    await installDeterministicAudioClock(page);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/en', { waitUntil: 'networkidle' });
+  const sample = page.getByRole('button', { name: 'Hear R' }).first();
+  await sample.tap();
+  await expect(sample).toHaveClass(/playing/);
+  await expect(sample).not.toHaveClass(/playing/);
+  const warmup = page.getByRole('region', { name: 'What did you hear?' });
+  const k = warmup.getByRole('button', { name: 'K', exact: true });
+  await expect(k).toBeDisabled();
+  await warmup.getByRole('button', { name: 'Play sound' }).tap();
+  await expect(k).toBeEnabled();
+  await page.keyboard.press('Space');
+  await expect(k).toBeDisabled();
+  await expect(k).toBeEnabled();
+  await page.keyboard.press('k');
+  await expect(warmup.getByRole('status')).toHaveText(/^(Correct · K|That was M\.)$/);
+  const next = warmup.getByRole('button', { name: 'Play next sound' });
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(k).toBeEnabled();
+  await k.tap();
+  await expect(next).toBeFocused();
+  const { origins } = await page.context().storageState({ indexedDB: true });
+  // Playwright omits opt-in IndexedDB data from the default origin type.
+  type Database = { stores: { name: string; records: unknown[] }[] };
+  const stores = origins
+    .flatMap((origin) => ('indexedDB' in origin ? (origin.indexedDB as Database[]) : []))
+    .flatMap((db) => db.stores);
+  for (const name of ['records', 'outbox', 'owned_sessions', 'owned_attempts', 'owned_mastery']) {
+    expect(stores.find((store) => store.name === name)?.records, name).toEqual([]);
+  }
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.locator('.home-dashboard')).toHaveCount(0);
+  await warmup.getByRole('link', { name: 'Start lesson 1' }).tap();
+  await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
+});
+
+test('guest sections follow desktop height and size to content on phones', async ({ page }) => {
+  await page.goto('/en', { waitUntil: 'networkidle' });
+  const sections = page.locator('.welcome > section');
+  const heights = () =>
+    sections.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+  for (const [width, height] of [
+    [1024, 640],
+    [1440, 900],
+    [1920, 1080]
+  ]) {
+    await page.setViewportSize({ width, height });
+    const available = height - (await page.locator('.navbar').boundingBox())!.height;
+    for (const size of await heights()) {
+      expect(size).toBeGreaterThan(available * 0.85);
+      expect(size).toBeLessThanOrEqual(available);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 740 });
+  const phone = await heights();
+  await page.setViewportSize({ width: 390, height: 930 });
+  expect(await heights()).toEqual(phone);
 });

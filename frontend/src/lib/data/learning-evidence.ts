@@ -1,6 +1,6 @@
 /** Prospective evidence only: no migration or promotion of historical attempts. */
 import { payloadKey } from './owned-training';
-import { reqToPromise } from './training-db';
+import { getIndexedDbFactory, openDatabase, reqToPromise, withTransaction } from './training-db';
 import { notifyTrainingDataChange } from './training-data-events';
 import type { HistoryStateMeta } from '../learning-history-status';
 
@@ -154,79 +154,22 @@ function normalized(value: unknown, key = ''): unknown {
 }
 export const evidenceKey = (record: EvidenceRecord) => payloadKey(normalized(record));
 
-async function transaction<T>(
+function transaction<T>(
   db: IDBDatabase,
   mode: IDBTransactionMode,
   operation: (stores: Record<string, IDBObjectStore>) => Promise<T>
 ): Promise<T> {
-  const tx = db.transaction(['records', 'outbox', 'meta'], mode);
-  const done = new Promise<DOMException | null>((resolve) => {
-    tx.oncomplete = () => resolve(null);
-    tx.onabort = () =>
-      resolve(tx.error ?? new DOMException('Evidence transaction aborted', 'AbortError'));
-  });
-  try {
-    const result = await operation(
-      Object.fromEntries(['records', 'outbox', 'meta'].map((name) => [name, tx.objectStore(name)]))
-    );
-    const error = await done;
-    if (error) throw error;
-    return result;
-  } catch (error) {
-    try {
-      tx.abort();
-    } catch {
-      /* Already settled. */
-    }
-    await done;
-    throw error;
-  }
+  return withTransaction(db, ['records', 'outbox', 'meta'], mode, operation);
 }
-export function openLearningEvidenceDb(
+
+export async function openLearningEvidenceDb(
   factory?: IDBFactory,
   name = LEARNING_EVIDENCE_DB_NAME
 ): Promise<IDBDatabase> {
-  const idb = factory ?? (typeof window === 'undefined' ? undefined : window.indexedDB);
-  if (!idb) return Promise.reject(new Error('Evidence storage unavailable'));
-  return new Promise((resolve, reject) => {
-    const request = idb.open(name, 1);
-    let cancelled = false;
-    const fail = (error: Error) => {
-      cancelled = true;
-      clearTimeout(timer);
-      reject(error);
-    };
-    const timer = setTimeout(() => {
-      fail(new Error('Evidence storage timed out'));
-      try {
-        request.transaction?.abort();
-      } catch {
-        /* Settled. */
-      }
-    }, 10000);
-    request.onupgradeneeded = () => {
-      if (cancelled) {
-        request.transaction?.abort();
-        return;
-      }
-      for (const store of ['records', 'outbox'])
-        request.result
-          .createObjectStore(store, { keyPath: ['owner', 'id'] })
-          .createIndex('owner', 'owner');
-      request.result.createObjectStore('meta', { keyPath: ['owner', 'key'] });
-    };
-    request.onsuccess = () => {
-      clearTimeout(timer);
-      const db = request.result;
-      if (cancelled) {
-        db.close();
-        return;
-      }
-      db.onversionchange = () => db.close();
-      resolve(db);
-    };
-    request.onerror = () => fail(request.error ?? new Error('Cannot open evidence storage'));
-    request.onblocked = () => fail(new Error('Evidence storage is blocked by another tab'));
+  return openDatabase(getIndexedDbFactory(factory).open(name, 1), (db) => {
+    for (const store of ['records', 'outbox'])
+      db.createObjectStore(store, { keyPath: ['owner', 'id'] }).createIndex('owner', 'owner');
+    db.createObjectStore('meta', { keyPath: ['owner', 'key'] });
   });
 }
 const stringList = (value: unknown): string[] =>
@@ -503,6 +446,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
             })
           );
         await reqToPromise(s.meta.put({ owner, key: 'order', value: order }));
+        if (imported) await bumpContentRevision(s);
         current();
         return imported;
       });

@@ -36,7 +36,7 @@ The root [AGENTS.md](../AGENTS.md) also applies. This file retains frontend impl
 
 - Assessed recognition must never show dot/dash notation, Morse spelling, or animated equalizers that decode the answer during recall.
 - Success/error feedback must include text and icons; color alone is insufficient.
-- Primary training targets must be at least 44 × 44 CSS px, preferably 48 × 48, with at least 8px between targets.
+- Primary training targets must be at least 44 × 44 CSS px, preferably 48 × 48, with at least 8px between targets; the in-app training keyboard is the sole documented exception in [PRODUCT.md](../PRODUCT.md).
 - Space replays the active prompt, guarded against scrolling and text composition; Enter submits or continues from feedback.
 - Keep every control keyboard-focusable with visible `--focus-ring` and no keyboard traps.
 - Suppress animations with `prefers-reduced-motion: reduce`; use static transitions.

@@ -31,13 +31,20 @@
   const recommendation = $derived.by(() => {
     switch (view.reason) {
       case 'next':
-        return m.lesson_result_unlocked({ step: view.nextStep!, characters: view.nextCharacters });
+        return m.lesson_result_unlocked({
+          completed: summary.step,
+          step: view.nextStep!,
+          characters: view.nextCharacters
+        });
       case 'accuracy':
         return m.lesson_result_accuracy_hint({
           percent: Math.round(DEFAULT_MASTERY_POLICY.targetAccuracy * 100)
         });
       case 'characters':
-        return m.lesson_result_weak({ characters: summary.weakCharacters.join(', ') });
+        return m.lesson_result_weak({
+          step: summary.step,
+          characters: summary.weakCharacters.join(', ')
+        });
       case 'attempts':
         return m.lesson_result_more_answers();
       case 'sessions':
@@ -51,9 +58,12 @@
   }
 </script>
 
-<section class="result" aria-label={m.lesson_result_label()}>
+<section
+  class="result w-full max-w-[30rem] flex flex-col gap-6 py-4"
+  aria-label={m.lesson_result_label()}
+>
   <header>
-    <p class="lesson-label">
+    <p class="text-start mb-4 type-sm text-secondary">
       {m.home_lesson_title({ step: summary.step, characters: view.lessonCharacters })}
     </p>
     <h1 tabindex="-1" {@attach focusHeading}>
@@ -72,7 +82,7 @@
               total: summary.scoredAttempts
             })}
       </dt>
-      <dd class="value" class:unmeasured={view.accuracyPercent === null}>
+      <dd class="value m-0" class:unmeasured={view.accuracyPercent === null}>
         {view.accuracyPercent === null
           ? m.lesson_result_insufficient()
           : `${view.accuracyPercent}%`}
@@ -83,9 +93,9 @@
       {recommendation}
     </p>{/if}
 
-  <div class="storage">{@render storageStatus?.()}</div>
+  <div class="storage type-sm text-secondary">{@render storageStatus?.()}</div>
 
-  <footer>
+  <footer class="flex flex-col gap-2">
     {#if persistenceStatus === 'saved'}<button
         type="button"
         class="btn-primary"
@@ -121,7 +131,9 @@
 
   <details class="result-details ui-disclosure">
     <summary>{m.lesson_result_details()}</summary>
-    {#if persistenceStatus === 'saved' && summary.coaching}<p class="detail">
+    {#if persistenceStatus === 'saved' && summary.coaching}<p
+        class="detail text-secondary type-sm mt-2"
+      >
         {#if summary.coaching.kind === 'accuracy'}{m.lesson_session_aim({
             percent: Math.round(DEFAULT_MASTERY_POLICY.targetAccuracy * 100)
           })}
@@ -139,7 +151,7 @@
             text={m.lesson_result_latency_hint()}
           />
         </dt>
-        <dd class="value" class:unmeasured={view.latencySeconds === null}>
+        <dd class="value m-0" class:unmeasured={view.latencySeconds === null}>
           {view.latencySeconds === null
             ? m.lesson_result_insufficient()
             : m.lesson_result_seconds({ seconds: view.latencySeconds })}
@@ -152,27 +164,13 @@
             text={m.lesson_result_replays_hint()}
           />
         </dt>
-        <dd>{summary.totalReplays}</dd>
+        <dd class="m-0">{summary.totalReplays}</dd>
       </div>
     </dl>
   </details>
 </section>
 
 <style>
-  .lesson-label {
-    text-align: start;
-    margin: 0 0 var(--space-4);
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-  }
-  .result {
-    width: 100%;
-    max-width: 30rem;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-6);
-    padding-block: var(--space-4);
-  }
   h1 {
     display: flex;
     align-items: center;
@@ -209,19 +207,11 @@
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
-  dd {
-    margin: 0;
-  }
   .value {
     font-family: var(--font-mono);
     font-size: var(--text-2xl);
     font-weight: 600;
     overflow-wrap: anywhere;
-  }
-  .detail {
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    margin-top: var(--space-2);
   }
   .unmeasured {
     font-family: var(--font-ui);
@@ -258,15 +248,6 @@
   }
   .result-details {
     text-align: start;
-  }
-  .storage {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-  }
-  footer {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
   }
   footer button {
     width: 100%;

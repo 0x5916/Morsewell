@@ -36,53 +36,17 @@ export function upgradeTrainingDatabase(
   transaction?: IDBTransaction
 ): void {
   if (oldVersion < 1) {
-    // 1. Attempts: immutable record of every prompt response
-    if (!db.objectStoreNames.contains(TRAINING_STORES.attempts)) {
-      const attemptStore = db.createObjectStore(TRAINING_STORES.attempts, {
-        keyPath: 'id'
-      });
-      attemptStore.createIndex('sessionId', 'sessionId', { unique: false });
-      attemptStore.createIndex('targetCharacter', 'targetCharacter', {
-        unique: false
-      });
-      attemptStore.createIndex('createdAt', 'createdAt', { unique: false });
+    function createStore(name: TrainingStoreName, keyPath: string, indexes: string[] = []) {
+      if (db.objectStoreNames.contains(name)) return;
+      const store = db.createObjectStore(name, { keyPath });
+      for (const field of indexes) store.createIndex(field, field);
     }
-
-    // 2. Sessions: records of guided training sessions
-    if (!db.objectStoreNames.contains(TRAINING_STORES.sessions)) {
-      const sessionStore = db.createObjectStore(TRAINING_STORES.sessions, {
-        keyPath: 'id'
-      });
-      sessionStore.createIndex('step', 'step', { unique: false });
-      sessionStore.createIndex('startedAt', 'startedAt', { unique: false });
-    }
-
-    // 3. Mastery: derived character-level automaticity and review status
-    if (!db.objectStoreNames.contains(TRAINING_STORES.mastery)) {
-      const masteryStore = db.createObjectStore(TRAINING_STORES.mastery, {
-        keyPath: 'character'
-      });
-      masteryStore.createIndex('status', 'status', { unique: false });
-      masteryStore.createIndex('updatedAt', 'updatedAt', { unique: false });
-    }
-
-    // 4. Outbox: pending events to sync with the server
-    if (!db.objectStoreNames.contains(TRAINING_STORES.outbox)) {
-      const outboxStore = db.createObjectStore(TRAINING_STORES.outbox, {
-        keyPath: 'eventId'
-      });
-      outboxStore.createIndex('createdAt', 'createdAt', { unique: false });
-    }
-
-    // 5. Settings: client-side learning preferences & audio overrides
-    if (!db.objectStoreNames.contains(TRAINING_STORES.settings)) {
-      db.createObjectStore(TRAINING_STORES.settings, { keyPath: 'key' });
-    }
-
-    // 6. Meta: migrations, last sync timestamps, schema markers
-    if (!db.objectStoreNames.contains(TRAINING_STORES.meta)) {
-      db.createObjectStore(TRAINING_STORES.meta, { keyPath: 'key' });
-    }
+    createStore(TRAINING_STORES.attempts, 'id', ['sessionId', 'targetCharacter', 'createdAt']);
+    createStore(TRAINING_STORES.sessions, 'id', ['step', 'startedAt']);
+    createStore(TRAINING_STORES.mastery, 'character', ['status', 'updatedAt']);
+    createStore(TRAINING_STORES.outbox, 'eventId', ['createdAt']);
+    createStore(TRAINING_STORES.settings, 'key');
+    createStore(TRAINING_STORES.meta, 'key');
   }
   if (oldVersion < 2) {
     const attempts = db.createObjectStore(OWNED_STORES.attempts, { keyPath: ['ownerKey', 'id'] });

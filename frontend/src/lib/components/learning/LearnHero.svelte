@@ -45,11 +45,11 @@
 </script>
 
 {#snippet activeHeading(heading: string, characters: string, status: string)}
-  <div class="hero-heading">
+  <div class="flex items-start gap-3 min-w-0 w-full">
     <span class={['hero-character', characters.length > 1 && 'has-multiple']}
       >{characters.split('').join(', ')}</span
     >
-    <div class="hero-heading-copy">
+    <div class="grid gap-1 min-w-0">
       <h2 class="hero-title">{heading}</h2>
       {#if status}
         <p class={['hero-status', kind === 'review-due' && 'is-review']}>{status}</p>
@@ -85,7 +85,7 @@
     <div class="skeleton hero-skeleton-desc" aria-hidden="true"></div>
     <div class="skeleton hero-skeleton-btn" aria-hidden="true"></div>
   {:else if kind === 'error'}
-    <div class="hero-error" role="alert">
+    <div class="hero-error flex items-start gap-3" role="alert">
       <AlertCircle size={24} />
       <div>
         <h2 class="hero-title">{m.learn_data_error_title()}</h2>
@@ -177,14 +177,6 @@
     background: transparent;
   }
 
-  .hero-heading {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    min-width: 0;
-    width: 100%;
-  }
-
   .hero-character {
     display: inline-flex;
     flex-shrink: 0;
@@ -206,12 +198,6 @@
     font-size: var(--text-lg);
   }
 
-  .hero-heading-copy {
-    display: grid;
-    gap: var(--space-1);
-    min-width: 0;
-  }
-
   .hero-status {
     margin: 0;
     color: var(--learning-current);
@@ -224,7 +210,7 @@
 
   .hero-eyebrow {
     font-size: var(--text-xs);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--learning-current);
   }
 
@@ -239,7 +225,7 @@
   .hero-title {
     margin: 0;
     font-size: var(--text-xl);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--text-primary);
     line-height: var(--leading-tight);
   }
@@ -266,9 +252,6 @@
   }
 
   .hero-error {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
     color: var(--learning-error);
   }
 

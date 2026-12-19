@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Only interpolate these four fields. Reject quotes, escapes and line breaks
+# Only interpolate allowlisted public fields. Reject quotes, escapes and line breaks
 # before writing JavaScript. Never run envsubst on nginx's own variables.
 invalid=0
 validate() {
@@ -15,6 +15,10 @@ validate() {
 }
 
 api=${PUBLIC_API_BASE:?PUBLIC_API_BASE is required}
+discord=${PUBLIC_DISCORD_INVITE_URL:-}
+if [ -n "$discord" ]; then
+    validate PUBLIC_DISCORD_INVITE_URL "$discord" 'https://(discord[.]gg|discord[.]com/invite)/[A-Za-z0-9_-]+/?'
+fi
 google=${PUBLIC_GOOGLE_CLIENT_ID:-}
 test_site=${PUBLIC_TEST_ENVIRONMENT:-false}
 official=${PUBLIC_OFFICIAL_URL:-https://morsewell.com}
@@ -55,6 +59,7 @@ mkdir -p "$policy"
 cat > "$root/runtime-config.js" <<CONFIG
 globalThis.__morsewell = {
   PUBLIC_API_BASE: "$api",
+  PUBLIC_DISCORD_INVITE_URL: "$discord",
   PUBLIC_GOOGLE_CLIENT_ID: "$google",
   PUBLIC_TEST_ENVIRONMENT: "$test_site",
   PUBLIC_OFFICIAL_URL: "$official"

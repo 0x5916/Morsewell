@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
   import { ChevronRight, CloudCheck, CloudUpload, HardDrive, CircleAlert } from '@lucide/svelte';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -13,9 +14,7 @@
     synced = false,
     expanded = false,
     onSync,
-    onImport,
-    unclaimedCount = 0,
-    importing = false
+    onDiscard
   }: {
     owner: string;
     pending: number;
@@ -28,9 +27,7 @@
     synced?: boolean;
     expanded?: boolean;
     onSync?: () => void;
-    onImport?: () => void;
-    unclaimedCount?: number;
-    importing?: boolean;
+    onDiscard?: () => void;
   } = $props();
 
   const needsAttention = $derived(
@@ -40,25 +37,26 @@
 </script>
 
 {#if expanded}
-  <aside class="history-sync" aria-live="polite">
+  <aside class="w-full text-secondary type-sm" aria-live="polite">
     {#if owner === 'unclaimed'}
       <p class="sync-state">
         <HardDrive size={16} aria-hidden="true" />{m.history_saved_device()}
-      </p>
-    {:else if error}
-      <p class="sync-state">
-        <CircleAlert size={16} aria-hidden="true" />{m.history_sync_error()}
       </p>
     {:else if syncing}
       <p class="sync-state">
         <CloudUpload size={16} aria-hidden="true" />{m.history_syncing()}
       </p>
-    {:else if pending > 0 || rejected > 0 || blocked > 0}
+    {:else if error || pending > 0 || rejected > 0 || blocked > 0}
+      {#if error}<p class="sync-state">
+          <CircleAlert size={16} aria-hidden="true" />{m.history_sync_error()}
+        </p>{/if}
       <ul class="sync-state sync-issues">
         {#if pending > 0}<li>
-            <CloudUpload size={16} aria-hidden="true" />{m.history_sync_pending({
-              count: pending
-            })}
+            <CloudUpload size={16} aria-hidden="true" />{pending === 1
+              ? m.history_sync_pending_one()
+              : m.history_sync_pending({
+                  count: pending
+                })}
           </li>{/if}
         {#if rejected > 0}<li>
             <CircleAlert size={16} aria-hidden="true" />{m.history_sync_rejected({
@@ -71,7 +69,12 @@
             })}
           </li>{/if}
       </ul>
-    {:else if !synced}
+      {#if rejected > 0 && onDiscard}
+        <button type="button" class="btn-ghost" onclick={onDiscard}>
+          {m.history_sync_discard_rejected()}
+        </button>
+      {/if}
+    {:else if !synced || online.current === false}
       <p class="sync-state">
         <HardDrive size={16} aria-hidden="true" />{m.history_saved_device()}
       </p>
@@ -81,26 +84,31 @@
       </p>
     {/if}
     {#if owner !== 'unclaimed' && onSync}
-      <button type="button" class="btn-ghost" disabled={syncing} onclick={onSync}
-        >{m.history_sync_now()}</button
+      <button
+        type="button"
+        class="btn-ghost"
+        disabled={syncing || online.current === false}
+        onclick={onSync}>{m.history_sync_now()}</button
       >
-    {/if}
-    {#if owner !== 'unclaimed' && unclaimedCount > 0 && onImport}
-      <p>{m.history_import_hint({ count: unclaimedCount })}</p>
-      <button type="button" class="btn-ghost" disabled={importing} onclick={onImport}>
-        {importing ? m.history_importing() : m.history_import()}
-      </button>
+      {#if online.current === false}<p role="status">{m.history_sync_offline()}</p>{/if}
     {/if}
   </aside>
 {:else if needsAttention}
-  <aside class="history-sync" aria-live="polite">
-    <a class="sync-details" href={`${localizedHref('/settings')}#sync-storage`}>
+  <aside class="w-full text-secondary type-sm" aria-live="polite">
+    <a
+      class="sync-details flex items-center gap-2 min-h-(--answer-target-min) text-secondary no-underline"
+      href={`${localizedHref('/settings')}#sync-storage`}
+    >
       {#if error || rejected > 0 || blocked > 0}
         <CircleAlert size={16} aria-hidden="true" />
         <span>{m.history_sync_attention()}</span>
       {:else}
         <CloudUpload size={16} aria-hidden="true" />
-        <span>{m.history_sync_waiting({ count: pending })}</span>
+        <span
+          >{pending === 1
+            ? m.history_sync_waiting_one()
+            : m.history_sync_waiting({ count: pending })}</span
+        >
       {/if}
       <ChevronRight size={16} aria-hidden="true" />
     </a>
@@ -108,11 +116,6 @@
 {/if}
 
 <style>
-  .history-sync {
-    width: 100%;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
   .sync-state {
     display: flex;
     align-items: center;
@@ -132,17 +135,10 @@
   p {
     line-height: var(--leading-normal);
   }
-  .sync-details {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--answer-target-min);
-    color: var(--text-secondary);
-    text-decoration: none;
-  }
   .sync-details span {
     flex: 1;
   }
+  .sync-state :global(svg),
   .sync-details :global(svg) {
     flex-shrink: 0;
   }

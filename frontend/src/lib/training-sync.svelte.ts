@@ -2,7 +2,7 @@ import { getTrainingOwner, subscribeTrainingEpoch } from './training-owner';
 import { requestTrainingData } from './account-data';
 export { getTrainingOwner } from './training-owner';
 import { getAuthSession, isAuthSessionCurrent, user } from './auth';
-import { SvelteSet } from 'svelte/reactivity';
+import { createSyncState } from './sync-state.svelte';
 import { openTrainingDb } from './data/training-db';
 import {
   createTrainingSyncRepository,
@@ -11,32 +11,18 @@ import {
 } from './data/training-sync-repository';
 import { synchronizeTraining, TrainingSyncError } from './training-sync-engine';
 import { REQUEST_TIMEOUT_MS, RequestTimeoutError } from './request-timeout';
-import { WAKE_TRIGGER_COALESCE_MS, isSyncFresh } from './sync-policy';
+import { listenForWake, isSyncFresh } from './sync-policy';
 
-export interface TrainingSyncSnapshot {
-  owner: string;
-  pending: number;
-  error: string | null;
-  syncing: boolean;
-  synced: boolean;
-  /** Page-facing version: bumps for owner changes and content updates pages read. */
-  version: number;
-  /** Learning-projection version: bumps only for projected training content. */
-  dataVersion: number;
-  lastSyncedAt: string | null;
-}
-class SyncState implements TrainingSyncSnapshot {
-  owner = $state('unclaimed');
-  pending = $state(0);
-  error = $state<string | null>(null);
-  syncing = $state(false);
-  synced = $state(false);
-  version = $state(0);
-  dataVersion = $state(0);
-  lastSyncedAt = $state<string | null>(null);
-}
-export const trainingSyncState = new SyncState();
-const listeners = new SvelteSet<(state: TrainingSyncSnapshot) => void>();
+const {
+  state: trainingSyncState,
+  publish,
+  subscribe: subscribeTrainingSync,
+  diagnostics,
+  snapshotDiagnostics: trainingSyncDiagnostics,
+  countTrigger
+} = createSyncState({ rejected: 0 });
+export { trainingSyncState, subscribeTrainingSync, trainingSyncDiagnostics };
+export type TrainingSyncSnapshot = typeof trainingSyncState;
 let mounts = 0;
 let disposeRuntime: (() => void) | null = null;
 let controller = new AbortController();
@@ -50,71 +36,32 @@ let inFlight: {
 let timer: ReturnType<typeof setTimeout> | undefined;
 let failures = 0;
 let mounted = false;
-let lastWakeAt = 0;
-const diagnostics = {
-  rounds: 0,
-  networkRounds: 0,
-  skippedFresh: 0,
-  forcedRounds: 0,
-  coalescedTriggers: 0,
-  contentPublications: 0,
-  statusPublications: 0,
-  triggers: {} as Record<string, number>,
-  lastRoundMs: 0,
-  lastSkipReason: null as string | null
-};
-export function trainingSyncDiagnostics() {
-  return { ...diagnostics, triggers: { ...diagnostics.triggers } };
-}
-function countTrigger(reason: string) {
-  diagnostics.triggers[reason] = (diagnostics.triggers[reason] ?? 0) + 1;
-}
-
-const snapshot = (): TrainingSyncSnapshot => ({
-  owner: trainingSyncState.owner,
-  pending: trainingSyncState.pending,
-  error: trainingSyncState.error,
-  syncing: trainingSyncState.syncing,
-  synced: trainingSyncState.synced,
-  version: trainingSyncState.version,
-  dataVersion: trainingSyncState.dataVersion,
-  lastSyncedAt: trainingSyncState.lastSyncedAt
-});
-function publish(patch: Partial<TrainingSyncSnapshot>) {
-  Object.assign(trainingSyncState, patch);
-  const next = snapshot();
-  for (const listener of listeners) listener(next);
-}
-export function subscribeTrainingSync(listener: (state: TrainingSyncSnapshot) => void) {
-  listeners.add(listener);
-  listener(snapshot());
-  return () => {
-    listeners.delete(listener);
-  };
-}
 async function readStatus(owner: string) {
   const db = await openTrainingDb();
   try {
     const repo = createTrainingSyncRepository(db, owner);
-    const [pending, rejected, lastSyncedAt] = await Promise.all([
+    const [pending, failures, lastSyncedAt] = await Promise.all([
       repo.countPending(),
       repo.getFailures(),
       repo.getLastSyncedAt()
     ]);
-    return { pending, error: rejected[0]?.permanentError ?? null, lastSyncedAt };
+    return { pending, rejected: failures.length, error: null, lastSyncedAt };
   } finally {
     db.close();
   }
 }
 async function refreshStatus(owner: string, generation: number) {
-  const { pending, error, lastSyncedAt } = await readStatus(owner);
-  if (mounted && getAuthSession().generation === generation && getTrainingOwner() === owner)
+  const { pending, rejected, error, lastSyncedAt } = await readStatus(owner);
+  if (mounted && getAuthSession().generation === generation && getTrainingOwner() === owner) {
+    const effectiveError = error ?? trainingSyncState.error;
     publish({
       pending,
-      error: error ?? trainingSyncState.error,
+      rejected,
+      error: effectiveError,
       lastSyncedAt,
-      ...(pending > 0 ? { synced: false } : {})
+      ...(pending > 0 || rejected > 0 || effectiveError !== null ? { synced: false } : {})
     });
+  }
 }
 
 function currentOwner(): string | null {
@@ -238,13 +185,14 @@ export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promis
         backoff = () => scheduleRetry(cause);
     }
 
-    const syncSucceeded = error === null;
     let pending = trainingSyncState.pending;
+    let rejected = trainingSyncState.rejected;
     let lastSyncedAt = trainingSyncState.lastSyncedAt;
     if (current()) {
       try {
         const status = await readStatus(owner);
         pending = status.pending;
+        rejected = status.rejected;
         error = status.error ?? error;
         lastSyncedAt = status.lastSyncedAt;
       } catch {
@@ -259,13 +207,23 @@ export async function syncTrainingNow(options: TrainingSyncOptions = {}): Promis
     // An idle subscriber can retry immediately, including from inside publish().
     publish({
       pending,
+      rejected,
       error,
       lastSyncedAt,
-      synced: pending === 0 && error === null,
+      synced: pending === 0 && error === null && rejected === 0,
       syncing: false
     });
-    if (entry.rerun && syncSucceeded && !inFlight && current())
-      void syncTrainingNow({ force: options.force || entry.rerunForce, reason: 'rerun' });
+    // A local save that arrived while this round was in flight is its own
+    // trigger; the previous round's outcome must not drop it. A subscriber may
+    // have started the next round synchronously from publish(), in which case
+    // hand the queued rerun to that round instead of starting a third one.
+    if (entry.rerun && current()) {
+      const active = inFlight as typeof entry | null;
+      if (active) {
+        active.rerun = true;
+        active.rerunForce ||= options.force === true || entry.rerunForce;
+      } else void syncTrainingNow({ force: options.force || entry.rerunForce, reason: 'rerun' });
+    }
   });
   inFlight = entry;
   clearTimeout(timer);
@@ -296,8 +254,28 @@ export async function importUnclaimedTraining(): Promise<number> {
     const installation = await getTrainingInstallationId(db);
     if (!isAuthSessionCurrent(session) || getTrainingOwner() !== owner)
       throw new DOMException('Training owner changed', 'AbortError');
-    const count = await createTrainingSyncRepository(db, owner).importUnclaimed(installation);
-    if (isAuthSessionCurrent(session)) void syncTrainingNow({ reason: 'local' });
+    // The repository's post-commit notification triggers one automatic upload.
+    return await createTrainingSyncRepository(db, owner).importUnclaimed(
+      installation,
+      () => isAuthSessionCurrent(session) && getTrainingOwner() === owner
+    );
+  } finally {
+    db.close();
+  }
+}
+
+/** Acknowledge permanently rejected uploads and stop retrying them. */
+export async function discardRejectedTraining(): Promise<number> {
+  const owner = currentOwner();
+  if (!owner?.startsWith('account:')) return 0;
+  const session = getAuthSession();
+  const db = await openTrainingDb();
+  try {
+    const count = await createTrainingSyncRepository(db, owner).discardRejected();
+    if (mounted && isAuthSessionCurrent(session) && currentOwner() === owner) {
+      await refreshStatus(owner, session.generation);
+      if (count > 0 && currentOwner() === owner) void syncTrainingNow({ reason: 'local' });
+    }
     return count;
   } finally {
     db.close();
@@ -329,6 +307,7 @@ export function initializeTrainingSync(): () => void {
       publish({
         owner,
         pending: 0,
+        rejected: 0,
         error: null,
         syncing: false,
         synced: false,
@@ -351,11 +330,7 @@ export function initializeTrainingSync(): () => void {
       if (owner !== getTrainingOwner()) return;
       // Evidence and pilot data are not part of the learning snapshot, and
       // outbox bookkeeping cannot change projected training content.
-      if (scope === 'learning-evidence' || scope === 'settings') {
-        diagnostics.statusPublications++;
-        return;
-      }
-      if (!content) {
+      if (scope === 'learning-evidence' || scope === 'settings' || !content) {
         diagnostics.statusPublications++;
         return;
       }
@@ -382,22 +357,10 @@ export function initializeTrainingSync(): () => void {
           event.data?.content !== false
         );
       };
-    const wake = (reason: string) => {
-      if (document.visibilityState === 'hidden') return;
-      const now = Date.now();
-      if (now - lastWakeAt < WAKE_TRIGGER_COALESCE_MS) {
-        diagnostics.coalescedTriggers++;
-        return;
-      }
-      lastWakeAt = now;
-      void syncTrainingNow({ reason });
-    };
-    const online = () => wake('online');
-    const focus = () => wake('wake');
-    const visibility = () => wake('wake');
-    window.addEventListener('online', online);
-    window.addEventListener('focus', focus);
-    document.addEventListener('visibilitychange', visibility);
+    const stopWake = listenForWake(
+      (reason) => void syncTrainingNow({ reason }),
+      () => diagnostics.coalescedTriggers++
+    );
     disposeRuntime = () => {
       mounted = false;
       controller.abort();
@@ -406,9 +369,7 @@ export function initializeTrainingSync(): () => void {
       unsubscribeEpoch();
       unsubscribeData();
       channel?.close();
-      window.removeEventListener('online', online);
-      window.removeEventListener('focus', focus);
-      document.removeEventListener('visibilitychange', visibility);
+      stopWake();
     };
   }
   return () => {

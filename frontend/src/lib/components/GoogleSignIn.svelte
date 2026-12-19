@@ -103,7 +103,11 @@
   {:else}
     <div inert={disabled || flowState.busy} hidden={flowState.needsUsername}>
       {#key authRevision}
-        <div {@attach mountGoogleButton} class="google-button" tabindex="-1"></div>
+        <div
+          {@attach mountGoogleButton}
+          class="google-button flex justify-center"
+          tabindex="-1"
+        ></div>
       {/key}
       {#if buttonState === 'loading'}<p class="body-text" role="status">
           {m.google_loading()}
@@ -149,7 +153,11 @@
 </div>
 
 {#if !flowState.needsUsername}
-  {#if buttonState === 'ready'}<p class="login-divider">{m.login_or()}</p>{/if}
+  {#if buttonState === 'ready'}<p
+      class="login-divider flex items-center gap-3 mb-5 type-sm text-muted"
+    >
+      {m.login_or()}
+    </p>{/if}
   {@render passwordForm()}
 {/if}
 
@@ -160,20 +168,8 @@
     gap: var(--space-3);
     margin-bottom: var(--space-5);
   }
-  .google-button {
-    display: flex;
-    justify-content: center;
-  }
   .google-button:not(:empty) {
     min-height: 44px;
-  }
-  .login-divider {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin: 0 0 var(--space-5);
-    font-size: var(--text-sm);
-    color: var(--text-muted);
   }
   .login-divider::before,
   .login-divider::after {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Delete } from '@lucide/svelte';
   import type { phoneKeyboard } from './phone-keyboard.svelte';
-  import { availableCharacters, KEY_ROWS, UTILITY_KEYS } from './keyboard-layout';
+  import { availableCharacters, KEY_ROWS } from './keyboard-layout';
   import * as m from '#lib/paraglide/messages.js';
 
   type KeySource = 'keyboard' | 'full-alphabet' | 'touch';
@@ -11,7 +11,6 @@
     field,
     onEdit,
     lessonCharacters,
-    restrictToLesson = false,
     multiline = false,
     disabled = false
   }: {
@@ -19,13 +18,11 @@
     field: HTMLInputElement | HTMLTextAreaElement | null;
     onEdit: (value: string, source: KeySource) => void;
     lessonCharacters?: readonly string[];
-    /** Disable characters the current curriculum has not taught yet. */
-    restrictToLesson?: boolean;
     multiline?: boolean;
     disabled?: boolean;
   } = $props();
 
-  const available = $derived(availableCharacters(restrictToLesson ? lessonCharacters : undefined));
+  const available = $derived(availableCharacters(lessonCharacters));
   const symbolNames: Record<string, () => string> = {
     '.': m.training_key_period,
     ',': m.training_key_comma,
@@ -100,45 +97,61 @@
     <div class="keys">
       {#each KEY_ROWS as row (row.id)}
         <div class="key-row" data-row={row.id}>
-          {#each row.keys as key (key)}
+          {#if row.offset > 0}
+            <span class="key-spacer" style="grid-column: span {row.offset * 2}" aria-hidden="true"
+            ></span>
+          {/if}
+          {#if row.id === 'utility'}
+            {#each row.keys.slice(0, 2) as key (key)}
+              <button
+                type="button"
+                class="key character"
+                disabled={!available.has(key)}
+                aria-label={symbolNames[key]?.()}
+                onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+              >
+            {/each}
             <button
               type="button"
-              class="key character"
-              disabled={!available.has(key)}
-              aria-label={symbolNames[key]?.()}
-              onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+              class="key space"
+              disabled={!multiline}
+              aria-label={m.lesson_key_space()}
+              onclick={(event) => press(event, ' ')}
             >
-          {/each}
+              <span class="cap">{m.lesson_key_space()}</span>
+            </button>
+            {#each row.keys.slice(2) as key (key)}
+              <button
+                type="button"
+                class="key character"
+                disabled={!available.has(key)}
+                aria-label={symbolNames[key]?.()}
+                onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+              >
+            {/each}
+          {:else}
+            {#each row.keys as key (key)}
+              <button
+                type="button"
+                class="key character"
+                disabled={!available.has(key)}
+                aria-label={symbolNames[key]?.()}
+                onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
+              >
+            {/each}
+          {/if}
+          {#if row.id === 'bottom'}
+            <button
+              type="button"
+              class="key backspace"
+              aria-label={m.training_key_backspace()}
+              onclick={(event) => press(event, 'Backspace')}
+            >
+              <span class="cap"><Delete size={20} aria-hidden="true" /></span>
+            </button>
+          {/if}
         </div>
       {/each}
-      <div class="key-row" data-row="utility">
-        {#each UTILITY_KEYS as key (key)}
-          <button
-            type="button"
-            class="key character punctuation"
-            disabled={!available.has(key)}
-            aria-label={symbolNames[key]?.()}
-            onclick={(event) => press(event, key)}><span class="cap">{key}</span></button
-          >
-        {/each}
-        <button
-          type="button"
-          class="key space"
-          disabled={!multiline}
-          aria-label={m.lesson_key_space()}
-          onclick={(event) => press(event, ' ')}
-        >
-          <span class="cap">{m.lesson_key_space()}</span>
-        </button>
-        <button
-          type="button"
-          class="key backspace"
-          aria-label={m.training_key_backspace()}
-          onclick={(event) => press(event, 'Backspace')}
-        >
-          <span class="cap"><Delete size={20} aria-hidden="true" /></span>
-        </button>
-      </div>
     </div>
   </div>
 {/if}
@@ -146,29 +159,33 @@
 <style>
   .training-keyboard {
     container-type: inline-size;
+    /*
+     * The fixed ten-unit keyboard has equal one-unit character keys, a
+     * two-unit Backspace and a six-unit Space. Below 440px a unit is narrower
+     * than 44px; keys still fill their unit and keep a 48px hit height.
+     * PRODUCT.md documents the narrow-screen exception.
+     */
     --key-gap: 2px;
     --key-height: 44px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
-    padding: var(--key-gap);
+    padding-block: var(--key-gap);
     border-radius: var(--radius-lg);
     background: var(--bg-inset);
     scroll-margin-block-end: calc(var(--bottom-nav-height, 0px) + var(--space-2));
   }
   .key-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(20, minmax(0, 1fr));
   }
-  /* Stagger the short letter rows at the same key width as the full rows. */
-  .key-row[data-row='home'] {
-    margin-inline: 5%;
-  }
-  .key-row[data-row='bottom'] {
-    margin-inline: 15%;
+  .key-spacer {
+    visibility: hidden;
+    pointer-events: none;
   }
   .key {
     display: grid;
-    flex: 1 1 0;
+    grid-column: span 2;
     min-width: 0;
     /* The visual gutter belongs to the button, so taps between caps still register. */
     padding: var(--key-gap);
@@ -189,17 +206,11 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
   }
-  .key-row[data-row='utility'] {
-    gap: var(--key-gap);
+  .space {
+    grid-column: span 12;
   }
-  .key-row[data-row='utility'] .punctuation {
-    flex: 0 0 9%;
-  }
-  .key-row[data-row='utility'] .space {
-    flex: 1 1 auto;
-  }
-  .key-row[data-row='utility'] .backspace {
-    flex: 0 0 14%;
+  .backspace {
+    grid-column: span 4;
   }
   .space,
   .backspace {
@@ -223,6 +234,7 @@
     cursor: default;
   }
   .key:disabled .cap {
+    opacity: 0.6;
     background: var(--control-disabled-bg);
     color: var(--control-disabled-fg);
     border-color: var(--border);
@@ -230,11 +242,6 @@
   @media (prefers-contrast: more) {
     .key:enabled .cap {
       border-color: var(--border-control);
-    }
-  }
-  @media (max-width: 359px) {
-    .training-keyboard {
-      --key-gap: 1px;
     }
   }
 </style>

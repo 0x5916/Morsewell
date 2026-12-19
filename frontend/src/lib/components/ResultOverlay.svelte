@@ -112,7 +112,9 @@
 >
   <div class="overlay-panel">
     <header class="overlay-head">
-      <h2 id={titleId} class="overlay-title">{m.trainer_result_title()}</h2>
+      <h2 id={titleId} class="min-w-0 m-0 type-lg leading-snug font-semibold text-primary">
+        {m.trainer_result_title()}
+      </h2>
       <button
         class="overlay-close btn-icon"
         type="button"
@@ -140,16 +142,16 @@
 
     <div class="overlay-score overlay-{grade}">
       <p class="overlay-pct">{pct}</p>
-      <div class="overlay-score-body">
-        <p class="overlay-grade">{m.practice_passage_accuracy()}</p>
-        <p class="overlay-rule">
+      <div class="overlay-score-body flex flex-col min-w-0">
+        <p class="m-0 type-base font-semibold text-primary">{m.practice_passage_accuracy()}</p>
+        <p class="overlay-rule m-0 type-xs text-secondary">
           {contentLabel ?? m.practice_history_groups({ step: lessonNum })}
         </p>
       </div>
     </div>
 
-    <section class="overlay-diff-section">
-      <h3 class="diff-count">
+    <section class="overlay-diff-section py-4 px-5 flex flex-col gap-3">
+      <h3 class="m-0 type-base font-semibold">
         {comparison.differences === 0
           ? m.practice_diff_match()
           : comparison.usesUnicodeUnits
@@ -174,7 +176,7 @@
                   ><td colspan="2">
                     <details>
                       <summary>{m.practice_diff_omitted_run({ count: row.count })}</summary>
-                      <div class="omitted-groups">
+                      <div class="omitted-groups flex flex-wrap gap-2 py-2">
                         {#each row.groups as group, groupIndex (groupIndex)}
                           <span
                             >{#each group as token, i (i)}<span
@@ -228,7 +230,7 @@
     </details>
     <details class="overlay-source">
       <summary>{m.practice_score_method()}</summary>
-      <p class="overlay-rule">
+      <p class="overlay-rule m-0 type-xs text-secondary">
         {comparison.usesUnicodeUnits
           ? m.practice_score_unicode_explanation()
           : m.practice_score_explanation()}
@@ -246,7 +248,7 @@
       </div>
     {/if}
 
-    <footer class="overlay-actions">
+    <footer class="overlay-actions flex flex-wrap gap-2">
       <button
         type="button"
         class={savePending ? 'btn-ghost' : 'btn-primary'}
@@ -328,15 +330,6 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .overlay-title {
-    min-width: 0;
-    margin: 0;
-    font-size: var(--text-lg);
-    line-height: var(--leading-snug);
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
   /* Score strip: a readout, not a hero. */
   .overlay-score {
     display: grid;
@@ -380,23 +373,7 @@
   }
 
   .overlay-score-body {
-    display: flex;
-    flex-direction: column;
     gap: 0.15rem;
-    min-width: 0;
-  }
-
-  .overlay-grade {
-    margin: 0;
-    font-size: var(--text-base);
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .overlay-rule {
-    margin: 0;
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
   }
 
   .overlay-source {
@@ -438,18 +415,6 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .overlay-diff-section {
-    padding: var(--space-4) var(--space-5);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .diff-count {
-    margin: 0;
-    font-size: var(--text-base);
-    font-weight: 600;
-  }
 
   .corrections {
     border-collapse: collapse;
@@ -483,26 +448,17 @@
     color: var(--text-primary);
     background: var(--status-ok-tint);
     text-decoration: underline;
-    font-weight: 700;
+    font-weight: 600;
   }
   .word-space {
     font: var(--text-xs) var(--font-ui);
     padding-inline: var(--space-1);
-  }
-  .omitted-groups {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    padding-block: var(--space-2);
   }
   .omitted-groups > span {
     max-width: 100%;
   }
 
   .overlay-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
     padding: var(--space-3) var(--space-5) var(--space-5);
     border-top: 1px solid var(--border);
   }

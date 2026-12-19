@@ -25,6 +25,7 @@
     trainingSyncState
   } from '#lib/training-sync.svelte.ts';
   import { tryGetTrainingOwner } from '#lib/training-owner.ts';
+  import { user } from '#lib/auth.ts';
 
   let { children }: { children: Snippet } = $props();
   let mounted = $state(false);
@@ -35,13 +36,22 @@
   let locallyDismissed = $state<string | null>(null);
   let dismissalNonce = $state(0);
   let retrying = $state(false);
+  let authUser = $state<string | null>(null);
 
   const input = $derived.by<MigrationBannerInput>(() => {
-    const current = context;
+    // The owner is read from storage, so subscribe to the auth store and sync
+    // owners explicitly: a cross-tab logout or login must invalidate the cached
+    // context even when every sync counter was already neutral.
+    void authUser;
+    void trainingSyncState.owner;
+    void learningSyncState.owner;
     const resolved = tryGetTrainingOwner();
+    const owner = resolved.ok ? resolved.owner : '';
+    // A context read for a previous owner must never render for the new one.
+    const current = context && context.owner === owner ? context : null;
     return {
-      signedIn: current?.signedIn ?? (resolved.ok && resolved.owner.startsWith('account:')),
-      owner: current?.owner ?? (resolved.ok ? resolved.owner : ''),
+      signedIn: current ? current.signedIn : resolved.ok && owner.startsWith('account:'),
+      owner: current?.owner ?? owner,
       contextLoaded: current !== null,
       contextError: current?.error ?? false,
       hasHistory: current?.hasHistory ?? false,
@@ -50,6 +60,7 @@
       hasUnclaimedCheckpoints: current?.hasUnclaimedCheckpoints ?? false,
       training: {
         pending: trainingSyncState.pending,
+        rejected: trainingSyncState.rejected,
         error: trainingSyncState.error,
         syncing: trainingSyncState.syncing,
         synced: trainingSyncState.synced
@@ -148,11 +159,12 @@
 
   async function refresh(delay = 0) {
     clearTimeout(refreshTimer);
+    // Invalidate any in-flight read as soon as a newer refresh is scheduled.
+    const version = ++refreshVersion;
     if (delay > 0) {
       refreshTimer = setTimeout(() => void refresh(), delay);
       return;
     }
-    const version = ++refreshVersion;
     try {
       const next = await loadMigrationBannerContext();
       if (!alive || version !== refreshVersion) return;
@@ -223,12 +235,16 @@
     mounted = true;
     window.addEventListener('keydown', onCriticalKeydown);
     void refresh();
+    const stopAuth = user.subscribe((current) => {
+      authUser = current?.username ?? null;
+    });
     const stopTraining = subscribeTrainingSync(scheduleRefresh);
     const stopLearning = subscribeLearningSync(scheduleRefresh);
     return () => {
       alive = false;
       window.removeEventListener('keydown', onCriticalKeydown);
       clearTimeout(refreshTimer);
+      stopAuth();
       stopTraining();
       stopLearning();
     };
@@ -251,7 +267,6 @@
   {#if visible && bannerState && context}
     <aside
       class="migration-banner"
-      class:critical={bannerState.critical}
       class:compact
       class:warning={bannerState.tone === 'warning'}
       class:danger={bannerState.tone === 'danger'}
@@ -280,9 +295,11 @@
       <p id="migration-banner-body" class="migration-body">
         {bodyFor(bannerState.kind)}
         {#if showRegister}
-          <a class="link" href={localizedHref('/register')}>{m.migration_register_cta()}</a>
+          <a class="link standalone-target" href={localizedHref('/register')}
+            >{m.migration_register_cta()}</a
+          >
         {:else if compact}
-          <a class="link" href={`${localizedHref('/settings')}#sync-storage`}
+          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
             >{m.migration_sync_details_cta()}</a
           >
         {/if}
@@ -354,19 +371,6 @@
     color: var(--text-primary);
   }
 
-  /* Critical recovery messages are presented in a fixed, dismissible rail so
-     their late async resolution cannot shift the page content (CLS). */
-  .critical {
-    position: fixed;
-    inset-inline: 0;
-    top: calc(env(safe-area-inset-top) + var(--space-3));
-    z-index: 80;
-    width: min(calc(100vw - 2 * var(--space-4)), 46rem);
-    max-height: min(70dvh, 40rem);
-    overflow: auto;
-    margin-inline: auto;
-    box-shadow: var(--shadow-overlay);
-  }
   .compact {
     margin: var(--space-6) 0 0;
     padding: var(--space-3) 0 0;

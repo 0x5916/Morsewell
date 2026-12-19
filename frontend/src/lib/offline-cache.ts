@@ -5,6 +5,8 @@ interface OfflineCacheOptions {
   routes: readonly string[];
   storage: Pick<CacheStorage, 'open'>;
   fetch: (request: Request) => Promise<Response>;
+  /** Reject documents whose referenced build assets this worker cannot serve. */
+  belongsToBuild?: (html: string) => boolean;
 }
 
 /** Cache public build resources only; account/API traffic stays with the network. */
@@ -48,12 +50,16 @@ export function createOfflineCache(options: OfflineCacheOptions) {
           response.headers.get('Cache-Control') ?? ''
         );
         const html = response.headers.get('Content-Type')?.split(';')[0].trim() === 'text/html';
-        if (
-          response.status === 200 &&
-          !response.redirected &&
-          publicResponse &&
-          (!document || html)
-        ) {
+        let store =
+          response.status === 200 && !response.redirected && publicResponse && (!document || html);
+        if (store && document && html && options.belongsToBuild) {
+          try {
+            store = options.belongsToBuild(await response.clone().text());
+          } catch {
+            store = false;
+          }
+        }
+        if (store) {
           // Await the one write path, but keep a usable response if storage fails.
           await cache?.put(key, response.clone()).catch(() => {});
         }

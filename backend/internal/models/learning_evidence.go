@@ -28,10 +28,11 @@ type LearningEvidenceRecord struct {
 func (LearningEvidenceRecord) TableName() string { return "learning_evidence_records" }
 
 type LearningEvidenceSyncState struct {
-	UserID       uuid.UUID `gorm:"type:uuid;primaryKey"`
-	User         *User     `gorm:"constraint:OnDelete:CASCADE;"`
-	LastRevision int64     `gorm:"not null;default:0"`
-	FeedEpoch    int       `gorm:"not null;default:1"`
+	UserID       uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	User         *User      `gorm:"constraint:OnDelete:CASCADE;"`
+	LastRevision int64      `gorm:"not null;default:0"`
+	FeedEpoch    int        `gorm:"not null;default:1"`
+	ResetAt      *time.Time `gorm:"column:reset_at"`
 }
 
 func (LearningEvidenceSyncState) TableName() string { return "learning_evidence_sync_state" }

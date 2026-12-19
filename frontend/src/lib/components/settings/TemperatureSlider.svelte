@@ -65,7 +65,7 @@
     position: relative;
     appearance: none;
     width: 100%;
-    height: 2.25rem;
+    height: 44px;
     background: transparent;
     cursor: pointer;
   }
@@ -134,7 +134,7 @@
     font-size: var(--text-sm);
   }
   button {
-    min-height: 2rem;
+    min-height: 44px;
     cursor: pointer;
   }
   button:first-child {

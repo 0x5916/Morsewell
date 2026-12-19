@@ -72,12 +72,31 @@ npx --no-install @sveltejs/mcp svelte-autofixer ./src/lib/components/learning/Au
 
 The autofixer reports issues and suggestions without editing source. Review both lists and rerun after fixes; exit code 0 alone does not mean the analysis is clean. The installed CLI fetches official documentation from `svelte.dev` at startup, so it still requires network access. This manual review runs separately from `npm run verify`.
 
+The footer, Settings and What’s New use the release in [VERSION](../VERSION). The isolated Docker build uses the frontend package version. When bumping the release, run `npm version --no-git-tag-version "$(cat ../VERSION)"` from `frontend/` to keep both in sync. The checkout build checks that they match.
+
 [Dockerfile](Dockerfile) runs verification before building. To build and serve the image:
 
 ```sh
 docker build -t morsewell-frontend .
 docker run -e PUBLIC_API_BASE=http://localhost:8080/v1 -p 3000:80 morsewell-frontend
 ```
+
+## Typography and narrow-screen keyboard
+
+Rendered text uses one UI stack (`--font-ui`) with explicit Latin, CJK and
+`sans-serif` fallbacks. Headings share the 600 semibold weight and CJK headings
+use normal tracking. `--font-mono` is reserved for functional reading and input:
+Morse text, character keys, call signs, timers, counts, WPM/Hz readouts and
+keyboard shortcuts. Checked computed styles across every route and locale must
+resolve only to these two stacks.
+
+The in-app phone keyboard is the documented exception to the 44 × 44 touch
+target and 8px spacing rule in [PRODUCT.md](../PRODUCT.md). Its fixed ten-unit
+layout uses equal one-unit character keys, a two-unit Backspace, a six-unit
+Space, a half-unit inset for the A row and a one-unit inset for the Z row.
+Below 440px a one-unit key is narrower than 44px (32px at 320px) and adjacent
+hit areas touch; every key is 48px high and multi-unit keys exceed 44px. Do not
+change key geometry between training modes or lessons.
 
 ## Documentation and source ownership
 

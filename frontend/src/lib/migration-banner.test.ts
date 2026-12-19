@@ -87,6 +87,14 @@ describe('migration banner state', () => {
     });
   });
 
+  it('surfaces permanently rejected training without a useless retry action', () => {
+    expect(
+      resolveMigrationBanner(
+        input({ signedIn: true, owner: 'account:a', training: { ...base.training, rejected: 1 } })
+      )
+    ).toMatchObject({ kind: 'sync-failed', critical: true, canRetry: false });
+  });
+
   it('directs signed-in users with history to verify sync status', () => {
     expect(
       resolveMigrationBanner(input({ signedIn: true, owner: 'account:a', hasHistory: true }))
@@ -97,14 +105,13 @@ describe('migration banner state', () => {
     });
   });
 
-  it('warns signed-in users about unimported device history and guest checkpoints', () => {
+  it('warns signed-in users about unimported device history', () => {
     expect(
       resolveMigrationBanner(
         input({
           signedIn: true,
           owner: 'account:a',
-          hasUnimportedDeviceData: true,
-          hasUnclaimedCheckpoints: true
+          hasUnimportedDeviceData: true
         })
       )
     ).toMatchObject({
@@ -112,6 +119,18 @@ describe('migration banner state', () => {
       critical: true,
       tone: 'warning'
     });
+  });
+
+  it('does not raise a critical warning for non-importable guest checkpoints alone', () => {
+    expect(
+      resolveMigrationBanner(
+        input({
+          signedIn: true,
+          owner: 'account:a',
+          hasUnclaimedCheckpoints: true
+        })
+      )
+    ).toMatchObject({ kind: 'signed-in-empty', critical: false });
   });
 
   it('surfaces pending sync with a retry action', () => {

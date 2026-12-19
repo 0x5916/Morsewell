@@ -7,10 +7,8 @@
     getGuestEvidenceImportStatus,
     importGuestLearningEvidence
   } from '#lib/learning-sync.svelte.ts';
-  import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
-  import { SvelteSet } from 'svelte/reactivity';
   import {
     assertAuthSessionCurrent,
     clearAuthSession,
@@ -20,7 +18,7 @@
     user,
     type AuthSession
   } from '#lib/auth.ts';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { createSessionScope } from '#lib/session-scope.ts';
   import {
@@ -33,6 +31,7 @@
   } from '#lib/training-sync.svelte.ts';
   import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import {
+    ApiError,
     deleteAccount,
     type AccountDeletionProof,
     saveCWSettings,
@@ -55,9 +54,13 @@
     normalizeLesson,
     readClientCwSettings,
     readClientPageSettings,
+    clearPracticeLesson,
+    readDeviceVolume,
+    saveDeviceVolume,
     readStoredLesson,
     restoreSettingsFromServer,
-    saveClientCwSettings
+    saveClientCwSettings,
+    savePageLanguagePreference
   } from '#lib/cwSync.ts';
   import { localizeApiError } from '#lib/errorLocalization.ts';
   import type { AudioEngine } from '#lib/audio/engine.ts';
@@ -98,6 +101,22 @@
   let verificationCode = $state('');
   let verificationSendLoading = $state(false);
   let verificationSendError = $state('');
+  let verificationDeliveryFailed = $state(false);
+  let retrySeconds = $state(0);
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Issuance consumes the account cooldown even if delivery fails or the address changes.
+  function setVerificationCooldown(seconds: number) {
+    clearTimeout(retryTimer);
+    const deadline = Date.now() + seconds * 1000;
+    function tick() {
+      retrySeconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      if (retrySeconds) retryTimer = setTimeout(tick, 1000);
+    }
+    tick();
+  }
+
+  onDestroy(() => clearTimeout(retryTimer));
   let verificationSent = $state(false);
   let verificationCheckLoading = $state(false);
   let verificationCheckError = $state('');
@@ -115,6 +134,7 @@
   let initialCharWpm = $state(20);
   let effWpm = $state(12);
   let initialEffWpm = $state(12);
+  let volume = $state(1);
   let freq = $state(600);
   let initialFreq = $state(600);
   let startDelay = $state(0);
@@ -125,13 +145,12 @@
 
   let loading = $state(true);
   let loadError = $state('');
-  let unclaimedCount = $state(0);
+  let unclaimedCount = $state<number | null>(null);
   let unclaimedError = $state(false);
-  let importing = $state(false);
-  let importError = $state(false);
   let guestEvidence = $state({ count: 0, blocked: false });
-  let evidenceImport = $state<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle');
-  let evidenceCountError = $state(false);
+  let guestImport = $state<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle');
+  const available = $derived((unclaimedCount ?? 0) + guestEvidence.count);
+  const importing = $derived(guestImport === 'busy');
   let syncMounted = false;
   let countVersion = 0;
   let lastAuthLoaded: string | null = null;
@@ -139,20 +158,7 @@
     JSON.stringify([getAuthSession().generation, $user?.username ?? null])
   );
   const sessionScope = createSessionScope();
-  const timers = new SvelteSet<ReturnType<typeof setTimeout>>();
-  onDestroy(() => {
-    sessionScope.dispose();
-    for (const timer of timers) clearTimeout(timer);
-  });
-
-  function later(callback: () => void, delay: number): void {
-    const current = sessionScope.capture();
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      if (current()) callback();
-    }, delay);
-    timers.add(timer);
-  }
+  onDestroy(sessionScope.dispose);
 
   async function loadUnclaimedCount() {
     const owner = getTrainingOwner();
@@ -166,8 +172,7 @@
         getGuestEvidenceImportStatus()
       ]);
       if (!current()) return;
-      unclaimedError = history.status === 'rejected';
-      evidenceCountError = evidence.status === 'rejected';
+      unclaimedError = history.status === 'rejected' || evidence.status === 'rejected';
       if (history.status === 'fulfilled') unclaimedCount = history.value;
       if (evidence.status === 'fulfilled') guestEvidence = evidence.value;
     } catch {
@@ -196,11 +201,10 @@
         previousGeneration = generation;
         identity = nextIdentity;
         countVersion++;
-        unclaimedCount = 0;
+        unclaimedCount = null;
         guestEvidence = { count: 0, blocked: false };
-        evidenceImport = 'idle';
-        evidenceCountError = false;
-        unclaimedError = importError = importing = false;
+        guestImport = 'idle';
+        unclaimedError = false;
       }
       const nextRevision = `${identity}:${state.version}`;
       if (revision === nextRevision) return;
@@ -224,34 +228,36 @@
 
   async function importHistory() {
     const owner = getTrainingOwner();
-    if (importing || owner === 'unclaimed') return;
-    const sessionCurrent = sessionScope.capture();
-    const current = () => syncMounted && sessionCurrent() && owner === getTrainingOwner();
-    importing = true;
-    importError = false;
+    if (
+      guestImport !== 'confirm' ||
+      !owner.startsWith('account:') ||
+      owner !== trainingSyncState.owner ||
+      owner !== learningSyncState.owner ||
+      unclaimedError
+    )
+      return;
+    const session = getAuthSession();
+    const current = () => isAuthSessionCurrent(session) && owner === getTrainingOwner();
+    const history = unclaimedCount;
+    guestImport = 'busy';
     try {
-      await importUnclaimedTraining();
-      if (current()) await loadUnclaimedCount();
+      // Each journal queues its own upload on commit. Check the captured
+      // account and epoch again before starting the second transaction.
+      if (guestEvidence.count) await importGuestLearningEvidence();
+      if (history && current()) await importUnclaimedTraining();
+      if (current() && syncMounted) guestImport = 'done';
     } catch {
-      if (current()) importError = true;
+      if (current() && syncMounted) guestImport = 'error';
     } finally {
-      if (current()) importing = false;
+      if (current() && syncMounted) await loadUnclaimedCount();
     }
   }
 
-  async function importEvidence() {
-    if (evidenceImport !== 'confirm' || getTrainingOwner() === 'unclaimed') return;
-    const current = sessionScope.capture();
-    evidenceImport = 'busy';
-    try {
-      await importGuestLearningEvidence();
-      if (current()) {
-        evidenceImport = 'done';
-        await loadUnclaimedCount();
-      }
-    } catch {
-      if (current()) evidenceImport = 'error';
-    }
+  function syncHistory() {
+    const options = { force: true, reason: 'manual' };
+    void syncTrainingNow(options);
+    void syncLearningNow(options);
+    void loadUnclaimedCount();
   }
 
   let toneAudio: AudioEngine | null = null;
@@ -268,6 +274,7 @@
   );
 
   onMount(() => {
+    volume = readDeviceVolume();
     toneAudio = createEvidenceAudioEngine({
       source: 'reference',
       onError: () => {
@@ -285,6 +292,7 @@
     cwError = '';
     try {
       const plan = buildAudioPlan('AAA', {
+        volume,
         frequency: freq,
         charWpm,
         effWpm: Math.min(effWpm, charWpm)
@@ -305,6 +313,13 @@
       freq !== initialFreq ||
       startDelay !== initialStartDelay
   );
+
+  beforeNavigate((navigation) => {
+    if (!cwDirty && !pageDirty && !emailDirty && !callSignDirty) return;
+    if (navigation.to?.url.pathname === page.url.pathname && !navigation.willUnload) return;
+    if (navigation.type === 'leave' || !window.confirm(m.settings_discard_edits()))
+      navigation.cancel();
+  });
 
   $effect(() => {
     const identity = accountIdentity;
@@ -336,6 +351,7 @@
 
   function resetEmailVerificationState() {
     verificationCode = '';
+    verificationDeliveryFailed = false;
     verificationSent = false;
     verificationSuccess = false;
     verificationSendError = '';
@@ -344,7 +360,7 @@
 
   function showSavedFlag(setter: (value: boolean) => void, durationMs: number = 3000) {
     setter(true);
-    later(() => setter(false), durationMs);
+    sessionScope.later(() => setter(false), durationMs);
   }
 
   async function resetProgress(signal: AbortSignal) {
@@ -414,8 +430,7 @@
     loadInFlightFor = requestedOwner;
     const current = sessionScope.begin();
     loadInFlightFence = current;
-    for (const timer of timers) clearTimeout(timer);
-    timers.clear();
+    sessionScope.clearTimers();
     const ownerChanged = requestedOwner !== loadedOwner;
     loadError = '';
     if (ownerChanged) {
@@ -431,6 +446,7 @@
       callSignSaved = emailSaved = pageSaved = cwSaved = false;
       callSignError = emailError = pageError = cwError = '';
       verificationSendLoading = verificationCheckLoading = false;
+      setVerificationCooldown(0);
       resetEmailVerificationState();
       loading = true;
     }
@@ -461,13 +477,13 @@
       passwordEnabled = info.password_enabled;
       googleLinked = info.google_linked ?? null;
       resetEmailVerificationState();
-      applyCwState(cw);
-      if (getTrainingOwner() === requestedOwner) applyPageState(page);
-      else pageLesson = initialPageLesson = 1;
+      if (ownerChanged || !cwDirty) applyCwState(cw);
+      if (getTrainingOwner() !== requestedOwner) pageLesson = initialPageLesson = 1;
+      else if (ownerChanged || !pageDirty) applyPageState(page);
     } catch (e) {
       if (!current()) return;
       // Keep local-only sections usable when the account API is unreachable.
-      applyLocalSettings();
+      if (ownerChanged) applyLocalSettings();
       loadError = localizeApiError(e, () => m.settings_load_error());
     } finally {
       if (current()) {
@@ -506,10 +522,14 @@
     }
   }
 
-  // Language applies immediately through the shared synchronization helper.
-  // Saving advanced preferences covers the stored lesson only.
+  // Language applies immediately and persists for the account so other
+  // devices pick it up; saving advanced preferences still covers the lesson.
   function applyLanguageChange(next: LocalePreference) {
     applyPageLanguagePreference(next, setLangPreference);
+    const current = sessionScope.capture();
+    void savePageLanguagePreference(next, LESSONS.length).catch((err) => {
+      if (current()) pageError = localizeApiError(err, () => m.settings_save_error());
+    });
   }
 
   async function saveEmail(e: SubmitEvent) {
@@ -541,7 +561,7 @@
 
   async function requestEmailVerificationCode() {
     const current = sessionScope.capture();
-    if (emailSaving || verificationSendLoading || verificationCheckLoading) return;
+    if (emailSaving || verificationSendLoading || verificationCheckLoading || retrySeconds) return;
     const submittedEmail = initialEmail;
     if (emailDirty) {
       verificationSendError = m.settings_email_verify_save_email_first();
@@ -553,6 +573,8 @@
     }
 
     verificationSendLoading = true;
+    verificationDeliveryFailed = false;
+    verificationCheckError = '';
     verificationSendError = '';
     verificationSent = false;
     verificationSuccess = false;
@@ -560,12 +582,20 @@
     try {
       await sendVerificationEmail();
       if (!current()) return;
+      setVerificationCooldown(60);
       if (emailDirty || initialEmail !== submittedEmail) return;
+      verificationCode = '';
       verificationSent = true;
-      later(() => (verificationSent = false), 8000);
     } catch (err) {
       if (!current()) return;
-      verificationSendError = localizeApiError(err, () => m.settings_save_error());
+      if (err instanceof ApiError && err.code === 'VERIFICATION_RATE_LIMITED') {
+        setVerificationCooldown(err.retryAfterSeconds ?? 60);
+        return;
+      }
+      verificationDeliveryFailed =
+        !(err instanceof ApiError) || err.code === 'VERIFICATION_SEND_FAILED';
+      if (verificationDeliveryFailed && err instanceof ApiError) setVerificationCooldown(60);
+      verificationSendError = localizeApiError(err, () => m.api_error_verification_send_failed());
     } finally {
       if (current()) verificationSendLoading = false;
     }
@@ -596,10 +626,9 @@
       await verifyEmail(code);
       if (!current() || emailDirty || initialEmail !== submittedEmail) return;
       emailVerified = true;
-      verificationCode = '';
-      verificationSent = false;
+      resetEmailVerificationState();
       verificationSuccess = true;
-      later(() => (verificationSuccess = false), 5000);
+      sessionScope.later(() => (verificationSuccess = false), 5000);
     } catch (err) {
       if (!current()) return;
       verificationCheckError = localizeApiError(err, () => m.settings_save_error());
@@ -679,6 +708,7 @@
       applyClientPageSettings(pagePayload, LESSONS.length, setLangPreference, {
         applyLanguage: false
       });
+      clearPracticeLesson();
       initialPageLesson = pagePayload.cur_lesson;
       if (pageLesson !== pagePayload.cur_lesson) return;
       showSavedFlag((value) => {
@@ -692,6 +722,12 @@
     }
   }
 </script>
+
+<svelte:window
+  ononline={() => {
+    if (loadError) void loadAll();
+  }}
+/>
 
 {#snippet sectionHeading(detail: boolean, label: string, id?: string)}
   <svelte:element this={detail ? 'h1' : 'h2'} {id} class={detail ? 'page-title' : 'card-title'}
@@ -742,7 +778,13 @@
         tone: guidedSound.freqHz
       })}
     </p>
-    <form onsubmit={saveCW} class="settings-form">
+    <form
+      onsubmit={saveCW}
+      class="settings-form"
+      onwheelcapture={(event) => {
+        if (event.target instanceof HTMLInputElement) event.target.blur();
+      }}
+    >
       <label class="field">
         <span class="label-text">{m.trainer_label_char_wpm()}</span>
         <input type="number" bind:value={charWpm} min="5" max="50" class="input" />
@@ -753,7 +795,7 @@
       </label>
       <div class="field">
         <label class="label-text" for="settings-frequency">{m.trainer_label_freq()}</label>
-        <div class="settings-tone-action">
+        <div class="settings-tone-action grid grid-cols-[minmax(0,1fr)_auto] gap-3 items-stretch">
           <input
             id="settings-frequency"
             type="number"
@@ -779,12 +821,32 @@
         <span class="label-text">{m.trainer_label_start_delay()}</span>
         <input type="number" bind:value={startDelay} min="0" max="10" step="0.5" class="input" />
       </label>
+      <label class="field">
+        <span class="label-text"
+          >{m.settings_device_volume({ percent: Math.round(volume * 100) })}</span
+        >
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value={volume}
+          oninput={(event) => {
+            volume = event.currentTarget.valueAsNumber;
+            saveDeviceVolume(volume);
+            toneAudio?.setVolume?.(volume);
+          }}
+        />
+      </label>
       {#if cwError}
         <ErrorAlert message={cwError} />
       {/if}
       {#if cwDirty || cwSaving || cwSaved}
-        <div class="settings-action-row">
-          <SaveButton saving={cwSaving} saved={cwSaved} />
+        <div class="settings-action-row flex items-center justify-end gap-3">
+          {#if cwDirty && !cwSaving}<span class="type-sm bg-surface" role="status"
+              >{m.settings_unsaved()}</span
+            >{/if}
+          <SaveButton saving={cwSaving} saved={cwSaved && !cwDirty} />
         </div>
       {/if}
     </form>
@@ -795,74 +857,50 @@
   {#key trainingSyncState.owner}
     <SettingsData
       {detail}
-      owner={trainingSyncState.owner}
-      pending={trainingSyncState.pending}
-      syncing={trainingSyncState.syncing}
-      synced={trainingSyncState.synced}
-      error={trainingSyncState.error ??
-        (importError || unclaimedError ? m.history_sync_error() : null)}
-      onSync={() => void syncTrainingNow({ force: true, reason: 'manual' })}
-      onImport={() => void importHistory()}
-      {unclaimedCount}
-      {importing}
-    />
-  {/key}
-{/snippet}
-
-{#snippet evidence(detail: boolean)}
-  <section class="panel panel--ledger" id="learning-evidence">
-    {@render sectionHeading(detail, m.learning_overview_heading())}
-    <p class="body-text">{m.learning_guest_boundary()}</p>
-    <TrainingSyncStatus
-      expanded
-      owner={learningSyncState.owner}
-      pending={learningSyncState.pending}
-      rejected={learningSyncState.rejected}
-      blocked={learningSyncState.blocked}
-      syncing={learningSyncState.syncing}
-      synced={learningSyncState.synced}
-      error={learningSyncState.error}
-      onSync={() => void syncLearningNow({ force: true, reason: 'manual' })}
-    />
-    {#if learningSyncState.owner !== 'unclaimed'}
-      {#if guestEvidence.blocked}<p class="body-text">{m.learning_import_other()}</p>
-      {:else if guestEvidence.count > 0}
-        <p class="body-text">{m.learning_import_hint({ count: guestEvidence.count })}</p>
-        {#if evidenceImport === 'confirm' || evidenceImport === 'busy'}
-          <p class="body-text">{m.learning_import_confirm()}</p>
-          <div class="evidence-import-actions">
-            <button
-              type="button"
-              class="btn-primary"
-              disabled={evidenceImport === 'busy'}
-              onclick={() => void importEvidence()}
-              >{evidenceImport === 'busy'
-                ? m.history_importing()
-                : m.learning_import_action()}</button
-            >
-            <button
-              type="button"
-              class="btn-ghost"
-              disabled={evidenceImport === 'busy'}
-              onclick={() => (evidenceImport = 'idle')}>{m.learning_import_cancel()}</button
-            >
+      {...trainingSyncState}
+      learning={learningSyncState}
+      synced={unclaimedCount !== null &&
+        trainingSyncState.synced &&
+        !available &&
+        !importing &&
+        !unclaimedError &&
+        guestImport !== 'error'}
+      onSync={syncHistory}
+    >
+      {#if $user && trainingSyncState.owner.startsWith('account:') && trainingSyncState.owner === learningSyncState.owner}
+        {#if guestEvidence.blocked}<p class="field-hint">{m.learning_import_other()}</p>{/if}
+        {#if unclaimedError || guestImport === 'error'}
+          <ErrorAlert message={m.learning_import_error()} />
+        {:else if guestImport === 'done' && !available}
+          <p class="body-text mt-2" role="status">{m.learning_import_done()}</p>
+        {/if}
+        {#if importing}
+          <p role="status">{m.history_importing()}</p>
+        {:else if available && !unclaimedError}
+          <div class="grid gap-2 justify-items-start mt-4">
+            <h3 class="card-title">{m.guest_progress()}</h3>
+            <p class="body-text">{m.history_import_hint({ count: available })}</p>
+            {#if guestImport === 'confirm'}
+              <p class="body-text">{m.learning_import_confirm({ username: $user.username })}</p>
+              {#if guestEvidence.count}<p class="field-hint">{m.learning_guest_boundary()}</p>{/if}
+              <div class="evidence-import-actions flex flex-wrap gap-2">
+                <button type="button" class="btn-primary" onclick={importHistory}
+                  >{m.learning_import_action()}</button
+                >
+                <button type="button" class="btn-ghost" onclick={() => (guestImport = 'idle')}
+                  >{m.learning_import_cancel()}</button
+                >
+              </div>
+            {:else}
+              <button type="button" class="btn-primary" onclick={() => (guestImport = 'confirm')}
+                >{m.history_import()}</button
+              >
+            {/if}
           </div>
-        {:else}<div class="evidence-import-actions">
-            <button type="button" class="btn-ghost" onclick={() => (evidenceImport = 'confirm')}
-              >{m.learning_import_action()}</button
-            >
-          </div>{/if}
+        {/if}
       {/if}
-      {#if evidenceImport === 'done'}<p class="body-text" role="status">
-          {m.learning_import_done()}
-        </p>{/if}
-      {#if evidenceImport === 'error'}<p class="body-text" role="alert">
-          {m.learning_import_error()}
-        </p>{:else if evidenceCountError}<p class="body-text" role="alert">
-          {m.history_sync_error()}
-        </p>{/if}
-    {/if}
-  </section>
+    </SettingsData>
+  {/key}
 {/snippet}
 
 {#snippet status()}
@@ -879,7 +917,9 @@
 {#snippet account(detail: boolean)}
   <section class="panel panel--ledger" id="account">
     {@render sectionHeading(detail, m.settings_account_section())}
-    {#if $user}
+    {#if $user && passwordEnabled === null}
+      {#if loadError}{@render status()}{:else}<LoadingSpinner />{/if}
+    {:else if $user}
       <form onsubmit={saveCallSign} class="settings-form">
         <label class="field">
           <span class="label-text">{m.settings_username_label()}</span>
@@ -935,15 +975,23 @@
               type="button"
               class="btn-primary settings-btn-compact"
               onclick={requestEmailVerificationCode}
-              disabled={verificationSendLoading || emailDirty}
+              disabled={verificationSendLoading ||
+                verificationCheckLoading ||
+                emailSaving ||
+                emailDirty ||
+                retrySeconds > 0}
             >
               {verificationSendLoading
                 ? m.settings_saving()
-                : verificationSent
-                  ? m.settings_email_verify_code_sent()
+                : retrySeconds > 0
+                  ? m.settings_email_verify_retry({ seconds: retrySeconds })
                   : m.settings_email_verify_send_code()}
             </button>
           </div>
+
+          {#if verificationSent}
+            <p role="status">{m.settings_email_verify_code_sent()}</p>
+          {/if}
 
           <form onsubmit={submitEmailVerification} class="settings-form settings-verification-form">
             <div class="field">
@@ -963,7 +1011,10 @@
                 <button
                   type="submit"
                   class="btn-primary settings-btn-compact"
-                  disabled={verificationCheckLoading || emailDirty}
+                  disabled={verificationCheckLoading ||
+                    verificationSendLoading ||
+                    emailSaving ||
+                    emailDirty}
                 >
                   {verificationCheckLoading
                     ? m.settings_saving()
@@ -978,6 +1029,9 @@
 
         {#if verificationSendError}
           <ErrorAlert message={verificationSendError} />
+          {#if verificationDeliveryFailed}
+            <a class="link" href="mailto:contact@morsewell.com">contact@morsewell.com</a>
+          {/if}
         {/if}
         {#if verificationCheckError}
           <ErrorAlert message={verificationCheckError} />
@@ -988,7 +1042,7 @@
     {/if}
   </section>
 
-  {#if $user}
+  {#if $user && passwordEnabled !== null}
     {#key [username, initialEmail, emailVerified].join('|')}<EmailPreferences />{/key}
     {#if passwordEnabled === true}
       {#if PUBLIC_GOOGLE_CLIENT_ID && googleLinked !== null}
@@ -1033,7 +1087,7 @@
       <ErrorAlert message={pageError} />
     {/if}
     {#if pageDirty || pageSaving || pageSaved}
-      <div class="settings-action-row">
+      <div class="settings-action-row flex justify-end">
         <SaveButton saving={pageSaving} saved={pageSaved} />
       </div>
     {/if}
@@ -1060,7 +1114,6 @@
   {preferences}
   {sound}
   {sync}
-  {evidence}
   {account}
   {data}
   {advanced}
@@ -1068,11 +1121,6 @@
 />
 
 <style>
-  .evidence-import-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
   .evidence-import-actions button {
     min-height: var(--answer-target-min);
     max-width: 100%;
@@ -1089,6 +1137,21 @@
     flex-direction: column;
     gap: var(--space-3);
     margin-top: var(--space-2);
+  }
+
+  #sound-defaults input[type='range'] {
+    min-height: var(--answer-target-min);
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  #sound-defaults .settings-action-row {
+    position: sticky;
+    bottom: calc(var(--bottom-nav-height, 0px) + var(--space-2));
+    pointer-events: none;
+  }
+  #sound-defaults .settings-action-row :global(button) {
+    pointer-events: auto;
   }
 
   .settings-form + .settings-form {
@@ -1123,22 +1186,12 @@
     flex: 1;
     min-width: 0;
   }
-  .settings-tone-action {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-3);
-    align-items: stretch;
-  }
   .settings-tone-action .input {
     min-width: 0;
   }
   .settings-tone-action .btn-ghost {
     min-height: var(--answer-target-min);
     white-space: nowrap;
-  }
-  .settings-action-row {
-    display: flex;
-    justify-content: flex-end;
   }
 
   @media (max-width: 720px) {

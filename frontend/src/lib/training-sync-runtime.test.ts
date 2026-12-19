@@ -365,4 +365,45 @@ describe('training freshness discovery and exercised failures', () => {
     expect(runtime.trainingSyncState.error).toBeNull();
     expect(runtime.trainingSyncState.synced).toBe(true);
   });
+
+  it('hands a queued rerun to a round started synchronously by a subscriber', async () => {
+    const pending: ((response: Response) => void)[] = [];
+    auth.request.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          pending.push(resolve);
+        })
+    );
+    dispose = runtime.initializeTrainingSync();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    const queued = runtime.syncTrainingNow({ reason: 'local' });
+    let subscriberRound: Promise<void> | undefined;
+    let triggered = false;
+    const unsubscribe = runtime.subscribeTrainingSync((state) => {
+      if (!triggered && state.syncing === false && state.error === null && pending.length === 1) {
+        triggered = true;
+        subscriberRound = runtime.syncTrainingNow({ force: true, reason: 'subscription' });
+      }
+    });
+    const finish = (index: number) =>
+      pending[index](
+        Response.json({ changes: [], has_more: false, next_cursor: `cursor-${index}` })
+      );
+    finish(0);
+    await queued;
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    finish(1);
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    finish(2);
+    await vi.waitFor(() =>
+      expect(runtime.trainingSyncState).toMatchObject({
+        syncing: false,
+        synced: true,
+        error: null
+      })
+    );
+    await subscriberRound;
+    unsubscribe();
+    expect(auth.request).toHaveBeenCalledTimes(3);
+  });
 });

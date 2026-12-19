@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 
-test('the full footer uses the same type and row sizes on phone and desktop', async ({ page }) => {
+test('the full footer uses the same type and row sizes on desktop widths', async ({ page }) => {
   await page.goto('/en');
   const footer = page.getByRole('contentinfo');
   const link = footer.getByRole('link', { name: 'Learn', exact: true });
   const language = footer.getByRole('button', { name: 'English', exact: true });
-  for (const width of [390, 1280]) {
+  for (const width of [960, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     for (const item of [link, language]) {
       await expect(item).toHaveCSS('font-size', '14px');
@@ -73,6 +73,70 @@ test('desktop account and theme controls have separate hit targets at 200% text'
     await page.keyboard.press('Escape');
     await expect(account).toHaveAttribute('aria-expanded', 'false');
   }
+});
+
+test('Home header and the About email stay usable at 320px with 200% text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/en');
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const account = page.locator('.navbar-account .navbar-user-btn');
+  const theme = page.locator('.theme-icon-btn');
+  const [accountBox, themeBox] = await Promise.all([account.boundingBox(), theme.boundingBox()]);
+  if (!accountBox || !themeBox) throw new Error('Missing header control');
+  expect(
+    accountBox.x + accountBox.width <= themeBox.x ||
+      themeBox.x + themeBox.width <= accountBox.x ||
+      accountBox.y + accountBox.height <= themeBox.y ||
+      themeBox.y + themeBox.height <= accountBox.y
+  ).toBe(true);
+  expect(themeBox.x + themeBox.width).toBeLessThanOrEqual(320);
+  expect(
+    await account.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return hit !== null && element.contains(hit);
+    })
+  ).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await page.goto('/en/about');
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const email = page.locator('a[href="mailto:contact@morsewell.com"]');
+  const fragments = await email.evaluate((element) =>
+    Array.from(element.getClientRects(), (rect) => ({ left: rect.left, right: rect.right }))
+  );
+  expect(fragments.length).toBeGreaterThan(0);
+  for (const rect of fragments) {
+    expect(rect.left).toBeGreaterThanOrEqual(0);
+    expect(rect.right).toBeLessThanOrEqual(320);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('release metadata is quiet and sits at the end of the footer and Settings', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/en');
+  const footer = page.getByRole('contentinfo');
+  const footerMeta = footer.locator('.footer-meta .release-info');
+  await expect(footerMeta).toBeVisible();
+  await expect(footer.locator('.project .release-info')).toHaveCount(0);
+  const [languageBox, metaBox] = await Promise.all([
+    footer.locator('.footer-language').boundingBox(),
+    footerMeta.boundingBox()
+  ]);
+  expect(metaBox!.y).toBeGreaterThanOrEqual(languageBox!.y + languageBox!.height);
+  await expect(footerMeta.locator('.release-version')).toHaveCSS('font-size', '12px');
+
+  await page.goto('/en/settings');
+  const settingsRelease = page.locator('.settings-layout > .settings-release');
+  await expect(settingsRelease).toBeVisible();
+  await expect(settingsRelease.locator('.release-version')).toHaveCSS('font-size', '12px');
+  const isLast = await settingsRelease.evaluate(
+    (element) => element === element.parentElement?.lastElementChild
+  );
+  expect(isLast).toBe(true);
 });
 
 const internalRoutes = [
@@ -149,19 +213,8 @@ test('localized Home routes update the shell during client navigation', async ({
     await page.goto(`/${locale}`, { waitUntil: 'networkidle' });
     await expect(page.locator('.navbar-mobile button')).toBeVisible();
     await expect(page.locator('.bottom-nav')).toBeHidden();
-    const footer = page.locator('.site-footer--full');
-    for (const path of [
-      '/morse/learn',
-      '/morse/practice',
-      '/morse/progress',
-      '/forum',
-      '/about',
-      '/privacy',
-      '/more'
-    ]) {
-      await expect(footer.locator(`a[href="/${locale}${path}"]`)).toHaveCount(1);
-    }
-    await footer.locator(`a[href="/${locale}/morse/practice"]`).click();
+    await expect(page.getByRole('contentinfo')).toBeHidden();
+    await page.locator('.welcome a[href$="/morse/practice"]').click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/morse/practice$`));
     await expect(page.locator('.navbar-mobile')).toHaveCount(0);
     await expect(page.locator('.site-footer--full')).toHaveCount(0);
@@ -170,11 +223,11 @@ test('localized Home routes update the shell during client navigation', async ({
     await home.click();
     await expect(page).toHaveURL(new RegExp(`/${locale}$`));
     await expect(page.locator('.navbar-mobile button')).toBeVisible();
-    await expect(footer).toBeVisible();
+    await expect(page.getByRole('contentinfo')).toBeHidden();
   }
   await page.goto('/', { waitUntil: 'networkidle' });
   await expect(page.locator('.navbar-mobile button')).toBeVisible();
-  await expect(page.locator('.site-footer--full')).toBeVisible();
+  await expect(page.getByRole('contentinfo')).toBeHidden();
 });
 
 test('internal More navigation still reaches Learn, Forum and account settings', async ({
@@ -199,7 +252,10 @@ test('guided sessions keep their own controls without shared navigation or foote
   page
 }) => {
   await page.goto('/en/morse/learn/session?step=1', { waitUntil: 'networkidle' });
-  await expect(page.locator('.navbar, .site-footer, .bottom-nav')).toHaveCount(0);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator('.navbar, .site-footer, .bottom-nav')).toHaveCount(0);
+  }
 });
 
 test('resizing across 960px closes a landing menu whose trigger is hidden', async ({ page }) => {
@@ -215,4 +271,26 @@ test('resizing across 960px closes a landing menu whose trigger is hidden', asyn
   await page.setViewportSize({ width: 959, height: 844 });
   await expect(trigger).toBeVisible();
   await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+test('mobile Settings keeps release notes and language available', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/en');
+  await expect(page.locator('.migration-banner')).toBeVisible();
+  await page.locator('.navbar-account button').click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await expect(page.getByRole('contentinfo')).toBeHidden();
+  await page
+    .getByRole('navigation', { name: 'Settings', exact: true })
+    .getByRole('link', { name: 'Appearance & language', exact: true })
+    .click();
+  const releaseInfo = page.locator('.settings-release');
+  await expect(releaseInfo.locator('.release-version')).toContainText('v');
+  const release = releaseInfo.getByRole('button', { name: /What’s new/ });
+  await expect(release).toContainText('What’s new');
+  await release.click();
+  await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('de');
+  await expect(page).toHaveURL(/\/de\/settings(?:#preferences)?$/);
 });

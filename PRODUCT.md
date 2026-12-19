@@ -120,4 +120,14 @@ Accessibility is a fundamental design requirement, particularly because Morse tr
 - Maintain usable layouts across mobile and desktop devices.
 - Avoid introducing visual assistance that compromises auditory assessment.
 
+**Keyboard touch-target exception.** The only exception to the 44 × 44 CSS px
+target and 8px target-spacing rule is the in-app training keyboard. Its fixed
+ten-unit layout keeps character keys equal, gives Backspace two units and Space
+six, places the A row half a unit from the left and the Z row one unit from the
+left. Below 440 CSS px a one-unit key is narrower than 44px (32px at 320px) and
+adjacent key hit areas touch, with the visual gutter inside each key. Character
+keys fill their full column and retain the 48px hit height; Backspace and Space
+exceed 44px; single-unit keys meet 44 × 44 CSS px at 440px and above. No other
+primary control is exempt.
+
 Real-device and screen-reader validation remain open work. No formal WCAG conformance level has been established; do not claim certification or verified compliance.

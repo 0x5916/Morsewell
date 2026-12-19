@@ -2,7 +2,7 @@ import { baseLocale, locales, overwriteGetLocale } from '#lib/paraglide/runtime.
 import { goto } from '$app/navigation';
 import { migrateLegacyPreferences } from '#lib/cookies.ts';
 import {
-  LOCALE_PREFERENCE_STORAGE_KEY,
+  localePreferenceStorageKey,
   matchLocaleCandidate,
   normalizeLocalePreference,
   detectLocaleFromAcceptedLanguages,
@@ -10,6 +10,7 @@ import {
   type Locale,
   type LocalePreference
 } from '#lib/locale.ts';
+import { tryGetTrainingOwner } from '#lib/training-owner.ts';
 
 export const lang = $state<{ value: Locale }>({ value: baseLocale as Locale });
 export const langPreference = $state<{ value: LocalePreference }>({ value: 'auto' });
@@ -59,11 +60,16 @@ async function navigateToLocalizedPathIfNeeded(replace = false): Promise<void> {
   }
 }
 
-/** The preference the visitor stored on this device, if any. */
+function currentPreferenceKey(): string {
+  const resolved = tryGetTrainingOwner();
+  return localePreferenceStorageKey(resolved.ok ? resolved.owner : 'unclaimed');
+}
+
+/** The preference the current visitor or account stored on this device, if any. */
 function readStoredPreference(): LocalePreference {
-  if (typeof localStorage !== 'undefined') {
+  if (typeof window !== 'undefined') {
     try {
-      const stored = localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY);
+      const stored = localStorage.getItem(currentPreferenceKey());
       if (stored) return normalizeLocalePreference(stored);
     } catch {
       // Storage unavailable: fall back to the URL/browser preference.
@@ -146,9 +152,9 @@ export function setLangPreference(
   options: { navigate?: boolean } = {}
 ) {
   langPreference.value = preference;
-  if (typeof localStorage !== 'undefined') {
+  if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem(LOCALE_PREFERENCE_STORAGE_KEY, preference);
+      localStorage.setItem(currentPreferenceKey(), preference);
     } catch {
       // The in-memory preference still applies for this document.
     }

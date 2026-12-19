@@ -96,6 +96,12 @@ test.describe('Morsewell migration data guidance', () => {
 
     const banner = page.locator('.migration-banner[role="alert"]');
     await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute('aria-live', 'assertive');
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toBeVisible();
+    const alertBox = await banner.boundingBox();
+    const titleBox = await heading.boundingBox();
+    expect(alertBox!.y + alertBox!.height).toBeLessThanOrEqual(titleBox!.y);
     await expect(banner).toContainText(
       /Your progress is waiting to sync|Some progress could not sync/
     );

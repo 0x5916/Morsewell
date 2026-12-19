@@ -1,7 +1,7 @@
 import { getEmailPreferences, getSettings, getUserInfo } from '../api';
 import { apiFetch, assertAuthSessionCurrent, getAuthAccountId, getAuthSession } from '../auth';
 import { readClientCwSettings } from '../cwSync';
-import { LOCALE_PREFERENCE_STORAGE_KEY, normalizeLocalePreference } from '../locale';
+import { localePreferenceStorageKey, normalizeLocalePreference } from '../locale';
 import { readStoredTemperature, readStoredTheme } from '../theme.svelte';
 import { getTrainingOwner, trainingEpoch } from '../training-owner';
 import { attemptToWire } from '../training-wire';
@@ -191,7 +191,9 @@ export async function downloadAccountData(cancel: AbortSignal): Promise<void> {
       device: {
         theme: readStoredTheme(),
         palette: readStoredTemperature(),
-        language: normalizeLocalePreference(localStorage.getItem(LOCALE_PREFERENCE_STORAGE_KEY)),
+        language: normalizeLocalePreference(
+          localStorage.getItem(localePreferenceStorageKey(getTrainingOwner()))
+        ),
         sound: readClientCwSettings()
       }
     },

@@ -55,8 +55,20 @@ function readAuth(key: string): string | null {
     : null;
 }
 
+// Token rotation is not a different account. Fence on the account identity
+// (username and immutable JWT subject) so a refresh in another tab does not
+// invalidate this tab's session.
+function accountIdentity(): string {
+  const token = readAuth(AUTH_STORAGE_KEYS.accessToken);
+  const subject = token ? decodeJwtPayload(token)?.sub : null;
+  return JSON.stringify([
+    readAuth(AUTH_STORAGE_KEYS.username),
+    typeof subject === 'string' ? subject : null
+  ]);
+}
+
 function rememberIdentity(): void {
-  storedIdentity = JSON.stringify(Object.values(AUTH_STORAGE_KEYS).map(readAuth));
+  storedIdentity = accountIdentity();
 }
 
 function advanceSession(): void {
@@ -68,8 +80,7 @@ function advanceSession(): void {
 
 /** Snapshot for fencing asynchronous account work. Token refresh keeps this identity. */
 export function getAuthSession(): AuthSession {
-  const identity = JSON.stringify(Object.values(AUTH_STORAGE_KEYS).map(readAuth));
-  if (identity !== storedIdentity) advanceSession();
+  if (accountIdentity() !== storedIdentity) advanceSession();
   return { generation, username: readAuth(AUTH_STORAGE_KEYS.username) };
 }
 
@@ -91,7 +102,7 @@ export function isAuthStorageBlocked(): boolean {
 
 /** Rehydrate user from stored tokens on app start */
 export function initAuth() {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  if (typeof window === 'undefined') return;
   try {
     initAuthUnsafe();
   } catch {
@@ -138,6 +149,18 @@ export async function login(username: string, password: string): Promise<void> {
     'LOGIN_FAILED',
     username
   );
+}
+
+export async function resetPassword(email: string, proof?: { code: string; new_password: string }) {
+  const path = proof ? 'reset-password' : 'request-password-reset';
+  const response = await fetchApiResponse(`${API_BASE}/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, ...proof })
+  });
+  const body = await response.json();
+  if (!response.ok || typeof body?.message !== 'string')
+    throw new Error(extractErrorCodeFromBody(body) ?? 'REQUEST_FAILED');
 }
 
 export interface CredentialAttempt {
@@ -229,11 +252,14 @@ async function postCredentials(
   user.set({ username: resolvedUsername });
 }
 
-async function refreshTokens(session: AuthSession): Promise<boolean> {
+async function refreshTokens(session: AuthSession, rejectedToken?: string): Promise<boolean> {
   assertAuthSessionCurrent(session);
   if (refreshInFlight?.generation === session.generation) return refreshInFlight.promise;
 
-  const request = { generation: session.generation, promise: runTokenRefresh(session) };
+  const request = {
+    generation: session.generation,
+    promise: runTokenRefresh(session, rejectedToken)
+  };
   refreshInFlight = request;
   try {
     return await request.promise;
@@ -242,41 +268,123 @@ async function refreshTokens(session: AuthSession): Promise<boolean> {
   }
 }
 
-async function runTokenRefresh(session: AuthSession): Promise<boolean> {
-  const refreshToken = readAuth(AUTH_STORAGE_KEYS.refreshToken);
-  if (!refreshToken) {
-    await logout();
-    return false;
-  }
-
-  let response: Response;
-  try {
-    response = await fetchApiResponse(`${API_BASE}/auth/refresh`, {
-      method: 'POST',
-      signal: sessionController.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken })
-    });
-  } catch (error) {
+async function runTokenRefresh(session: AuthSession, rejectedToken?: string): Promise<boolean> {
+  const attempt = async (): Promise<boolean> => {
     assertAuthSessionCurrent(session);
-    // A deadline is not a server rejection: retain credentials and let the caller retry.
-    if (error instanceof RequestTimeoutError) throw error;
-    // Network/transport failure: do not force logout.
-    return false;
-  }
-
-  assertAuthSessionCurrent(session);
-  if (!response.ok) {
-    if (response.status === 400 || response.status === 401 || response.status === 403) {
+    // Another tab may have rotated the token while this one waited for the
+    // cross-tab lock. Reuse that pair instead of rotating it again. A token the
+    // server just rejected must still be refreshed even when it looks unexpired
+    // locally (for example a restarted signer or a different server clock).
+    const refreshToken = readAuth(AUTH_STORAGE_KEYS.refreshToken);
+    if (!refreshToken) {
       await logout();
+      return false;
     }
-    return false;
-  }
+    const currentAccess = readAuth(AUTH_STORAGE_KEYS.accessToken) ?? '';
+    if (rejectedToken && currentAccess !== rejectedToken && !isTokenExpired(currentAccess))
+      return true;
+    if (!rejectedToken && !isTokenExpired(currentAccess)) return true;
 
-  const data = await response.json();
-  assertAuthSessionCurrent(session);
-  persistTokens(data.access_token, data.refresh_token, session.username ?? '');
-  return true;
+    let response: Response;
+    try {
+      response = await fetchApiResponse(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        signal: sessionController.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken })
+      });
+    } catch (error) {
+      assertAuthSessionCurrent(session);
+      // A deadline is not a server rejection: retain credentials and let the caller retry.
+      if (error instanceof RequestTimeoutError) throw error;
+      // Network/transport failure: do not force logout.
+      return false;
+    }
+
+    assertAuthSessionCurrent(session);
+    if (!response.ok) {
+      if (
+        (response.status === 400 || response.status === 401 || response.status === 403) &&
+        readAuth(AUTH_STORAGE_KEYS.refreshToken) === refreshToken
+      ) {
+        await logout();
+      }
+      return false;
+    }
+
+    const data = await response.json();
+    assertAuthSessionCurrent(session);
+    // A rotation that raced this response must not overwrite the newer pair.
+    if (readAuth(AUTH_STORAGE_KEYS.refreshToken) !== refreshToken) return true;
+    persistTokens(data.access_token, data.refresh_token, session.username ?? '');
+    return true;
+  };
+
+  const locks =
+    typeof window === 'undefined' || typeof document === 'undefined' ? undefined : navigator.locks;
+  if (locks?.request)
+    return locks.request(
+      'morsewell:auth-refresh',
+      { signal: sessionController.signal },
+      attempt
+    ) as Promise<boolean>;
+  return withStorageRefreshLease(session, attempt);
+}
+
+/**
+ * Serialise refresh rotation across tabs when Web Locks are unavailable. A
+ * short-lived localStorage lease is confirmed by reading it back and expires
+ * if its holder crashes, so one tab's 401 cannot clear a pair another tab is
+ * rotating. Storage that cannot hold a lease falls back to the guarded attempt.
+ */
+async function withStorageRefreshLease(
+  session: AuthSession,
+  attempt: () => Promise<boolean>
+): Promise<boolean> {
+  const key = 'morsewell:auth-refresh-lease';
+  const owner = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const leaseMs = 20_000;
+  const deadline = Date.now() + leaseMs + 500;
+  const read = () => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+  const parse = (value: string | null) => {
+    if (!value) return null;
+    const separator = value.indexOf('|');
+    const expires = Number(value.slice(0, separator));
+    return Number.isFinite(expires) ? { expires, owner: value.slice(separator + 1) } : null;
+  };
+  for (;;) {
+    assertAuthSessionCurrent(session);
+    const held = parse(read());
+    const now = Date.now();
+    if (!held || held.expires <= now) {
+      try {
+        localStorage.setItem(key, `${now + leaseMs}|${owner}`);
+      } catch {
+        return attempt();
+      }
+      if (parse(read())?.owner === owner) {
+        try {
+          return await attempt();
+        } finally {
+          if (parse(read())?.owner === owner) {
+            try {
+              localStorage.removeItem(key);
+            } catch {
+              // The lease expires on its own if storage cannot remove it.
+            }
+          }
+        }
+      }
+    }
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
 }
 
 /** Decode a JWT's payload claim set, or null when the token is malformed. */
@@ -335,7 +443,7 @@ export async function apiFetch(
 
   try {
     if (token && isTokenExpired(token)) {
-      const refreshed = await refreshTokens(session);
+      const refreshed = await refreshTokens(session, token);
       assertAuthSessionCurrent(session);
       token = refreshed ? readAuth(AUTH_STORAGE_KEYS.accessToken) : null;
     }
@@ -349,7 +457,7 @@ export async function apiFetch(
     assertAuthSessionCurrent(session);
 
     if (response.status === 401 && options.retryUnauthorized !== false) {
-      const refreshed = await refreshTokens(session);
+      const refreshed = await refreshTokens(session, token ?? undefined);
       assertAuthSessionCurrent(session);
       if (refreshed) {
         const renewedToken = readAuth(AUTH_STORAGE_KEYS.accessToken);

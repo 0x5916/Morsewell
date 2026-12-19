@@ -30,6 +30,7 @@ export interface PlaybackState {
   busy: boolean;
   progress: number;
   timer: number;
+  offset: number;
   text: string;
   plan: AudioPlan | null;
   failed: boolean;
@@ -42,6 +43,7 @@ export function idlePlayback(text = ''): PlaybackState {
     busy: false,
     progress: 0,
     timer: 0,
+    offset: 0,
     text,
     plan: null,
     failed: false
@@ -181,15 +183,23 @@ export function createPlaybackController(ports: PlaybackPorts) {
       const currentGeneration = ++generation;
       try {
         engine.play(tail);
-        publish({ ...idlePlayback(tail.text), started: true, plan: tail });
+        const skipped = state.offset + offset;
+        publish({
+          ...idlePlayback(tail.text),
+          started: true,
+          plan: tail,
+          offset: skipped,
+          timer: skipped,
+          progress: skipped / (skipped + tail.totalDuration)
+        });
       } catch {
         fail(currentGeneration);
       }
     },
     update() {
       if (!state.started || !state.plan || disposed) return;
-      const elapsed = Math.max(engine.elapsed(), 0);
-      const duration = state.plan.totalDuration + state.plan.startDelay;
+      const elapsed = state.offset + Math.max(engine.elapsed(), 0);
+      const duration = state.offset + state.plan.totalDuration + state.plan.startDelay;
       publish({
         ...state,
         timer: elapsed - state.plan.startDelay,

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import '../app.css';
-  import { user, initAuth, logout, getAuthSession } from '#lib/auth.ts';
+  import { user, initAuth, getAuthSession } from '#lib/auth.ts';
   import { AdminMailSession, setAdminMailSession } from '#lib/admin-mail.svelte.ts';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { AUTH_STORAGE_KEYS, UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
@@ -17,7 +17,8 @@
     DEFAULT_OG_IMAGE_WIDTH,
     SITE_NAME
   } from '#lib/seo.ts';
-  import { goto, afterNavigate } from '$app/navigation';
+  import { logoutToHome } from '#lib/logout-to-home.ts';
+  import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import {
     Dumbbell,
@@ -48,6 +49,7 @@
   import { subscribeTrainingEpoch, tryGetTrainingOwner } from '#lib/training-owner.ts';
   import LocalDataRecovery from '#lib/components/LocalDataRecovery.svelte';
   import { navigationDestination } from '#lib/navigation.ts';
+  import { noteTrainingRoute } from '#lib/whats-new.ts';
   import { ProfileIcon, ProgressIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -168,16 +170,6 @@
     };
   });
 
-  function handleLogout() {
-    // clearAuthSession runs synchronously inside logout(), so the UI is already
-    // signed out; do not hold the guest-state page behind the network response.
-    const pending = logout();
-    const current = scope.capture();
-    void goto(href('/')).then(() => {
-      if (current()) void pending.catch(() => {});
-    });
-  }
-
   function handlePendingTrainingUnload(event: BeforeUnloadEvent) {
     if (hasPendingTrainingPersistence()) {
       event.preventDefault();
@@ -222,7 +214,8 @@
     }
   }
 
-  afterNavigate(() => {
+  afterNavigate(({ to }) => {
+    noteTrainingRoute(to?.route.id);
     void initializeBrowserLanguage().catch(() => {
       // A failed optional canonical navigation must not interrupt app startup.
     });
@@ -276,7 +269,7 @@
   {/each}
 </svelte:head>
 
-<div class="page-wrapper">
+<div class="page-wrapper" style:--bottom-nav-height={`${bottomNavHeight}px`}>
   {#if !isTrainingSession}
     <a class="skip-link" href="#main-content">{m.nav_skip_to_content()}</a>
     <nav class="navbar" aria-label={m.nav_primary()}>
@@ -330,7 +323,7 @@
                   >
                   <button
                     type="button"
-                    onclick={() => void handleLogout()}
+                    onclick={logoutToHome}
                     class="user-dropdown-item"
                     role="menuitem"><LogOut size={14} /> {m.nav_logout()}</button
                   >
@@ -385,7 +378,6 @@
 
   <main
     class="page-content"
-    style:--bottom-nav-height={`${bottomNavHeight}px`}
     class:page-content--session={isTrainingSession}
     class:page-content--home={isHome}
     id="main-content"
@@ -404,7 +396,10 @@
   </main>
 
   {#if !isTrainingSession}
-    <SiteFooter variant={isHome ? 'full' : 'minimal'} primaryLinks={PRIMARY_NAV} />
+    {#if isHome}
+      <SiteFooter variant="full" primaryLinks={PRIMARY_NAV} />
+    {/if}
+    <SiteFooter variant="minimal" primaryLinks={PRIMARY_NAV} />
 
     <!-- The compact shell uses bottom tabs for internal views, including the Home dashboard. -->
     <nav class="bottom-nav" aria-label={m.nav_primary()} bind:offsetHeight={bottomNavHeight}>

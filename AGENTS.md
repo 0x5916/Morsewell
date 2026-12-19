@@ -7,8 +7,11 @@ This repository contains the sound-first Morsewell trainer. See [README.md](READ
 - Keep SvelteKit 3 with Svelte 5, the static adapter, and the Go backend. Do not migrate frameworks or runtimes.
 - Implement one discrete packet per session with explicit acceptance criteria and targeted checks, typically fewer than 400 changed lines.
 - Never force-push, reset across uncommitted work, or clean untracked files without confirmation.
-- Name implementation branches created by DeepSeek Harness with the `deepseek/` prefix (for example
-  `deepseek/simplify-deployment-safety`), and never commit directly to `main`.
+- `main` and `dev` are the only permanent branches. Never commit directly to `main`; integrate
+  completed work into `dev`.
+- Work on temporary agent branches (DeepSeek Harness branches keep the `deepseek/` prefix, for
+  example `deepseek/simplify-deployment-safety`) and integrate them into `dev` after completion.
+  Remove temporary branches and worktrees only once their work is integrated.
 - Backend database schemas, endpoints, authentication semantics, and deployment configuration require an approved API specification and explicit authorization before alteration.
 - Do not add external dependencies without approval.
 - Never declare completion without capturing command exit codes, test counts, and `git status --short`. Report blocked or failing checks accurately.

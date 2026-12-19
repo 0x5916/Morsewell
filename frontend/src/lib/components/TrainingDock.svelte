@@ -16,7 +16,6 @@
     multiline = false,
     disabled = false,
     controls = false,
-    lessonFilter = false,
     docked = true,
     actions
   }: {
@@ -26,9 +25,6 @@
     lessonCharacters?: readonly string[];
     multiline?: boolean;
     disabled?: boolean;
-    /** Offer the stored "Lesson keys only" preference as a visible filter. */
-    lessonFilter?: boolean;
-    /** Show the keyboard-switch row and the on-screen deck. */
     controls?: boolean;
     /** Pin the tray above the keyboard; false keeps the actions in normal flow. */
     docked?: boolean;
@@ -41,9 +37,22 @@
   function trackDock(node: HTMLElement) {
     const root = document.documentElement;
     let frame = 0;
+    const keepFieldClear = () => {
+      const target = field;
+      if (!target || !mode.active || !target.isConnected) return;
+      const overlap = target.getBoundingClientRect().bottom + 12 - node.getBoundingClientRect().top;
+      if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
+    };
     const measure = () => {
       frame = 0;
       root.style.setProperty('--training-dock-height', `${node.getBoundingClientRect().height}px`);
+      // WebKit keeps the old scroll offset when the page gets shorter. Clamp it
+      // first so fixed controls stay hit-testable and the field can be observed.
+      const maxScroll = Math.max(0, root.scrollHeight - window.innerHeight);
+      if (window.scrollY > maxScroll) window.scrollTo({ top: maxScroll, behavior: 'instant' });
+      // The dock owns the bottom edge; after a height change (keyboard switch)
+      // reflow the page and then keep the answer field above it.
+      keepFieldClear();
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -70,8 +79,8 @@
     field?.focus({ preventScroll: true });
     if (start != null && end != null) field?.setSelectionRange(start, end);
     if (event.detail) field?.focus({ preventScroll: true });
-    // A different keyboard changes the dock height; keep the field at the same
-    // place in the visual viewport instead of letting the page scroll clamp move it.
+    // Keep the field's place across the swap when the page can scroll that far.
+    // trackDock corrects any remaining overlap once the new dock height lands.
     if (topBefore !== undefined) {
       requestAnimationFrame(() => {
         if (!field) return;
@@ -83,21 +92,18 @@
 </script>
 
 {#if isDocked}
-  <div class="training-dock" class:docked {@attach trackDock}>
+  <div class="training-dock w-full flex flex-col gap-2" class:docked {@attach trackDock}>
     {#if actions}
-      <div class="dock-actions">{@render actions()}</div>
+      <div class="dock-actions flex flex-wrap gap-2">{@render actions()}</div>
     {/if}
     {#if controls}
-      <div class="dock-bar" class:reserved={disabled}>
-        {#if lessonCharacters && lessonFilter && mode.active}
-          <label class="lesson-filter" inert={disabled}>
-            <input type="checkbox" bind:checked={mode.lessonKeysOnly} {disabled} />
-            {m.training_lesson_keys_only()}
-          </label>
-        {/if}
+      <div
+        class="dock-bar flex flex-wrap items-center gap-y-1 gap-x-3 min-h-[44px]"
+        class:reserved={disabled}
+      >
         <button type="button" class="dock-switch" {disabled} onclick={switchMode}>
           <Keyboard size={16} aria-hidden="true" />
-          <span class="switch-label">
+          <span class="switch-label grid text-start">
             <span class:reserved={disabled || !mode.active}>{m.training_use_system()}</span>
             <span class:reserved={disabled || mode.active}>{m.training_use_app()}</span>
           </span>
@@ -109,7 +115,6 @@
           {field}
           onEdit={onEdit ?? (() => {})}
           {lessonCharacters}
-          restrictToLesson={lessonCharacters ? (lessonFilter ? mode.lessonKeysOnly : true) : false}
           {multiline}
           {disabled}
         />
@@ -117,16 +122,10 @@
     {/if}
   </div>
 {:else if actions}
-  <div class="dock-actions flow">{@render actions()}</div>
+  <div class="dock-actions flex flex-wrap gap-2">{@render actions()}</div>
 {/if}
 
 <style>
-  .training-dock {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
   .training-dock.docked {
     position: fixed;
     z-index: 60;
@@ -134,12 +133,12 @@
     bottom: var(--dock-inset, var(--ime-inset, 0px));
     gap: var(--space-1);
     /* Fixed chrome spacing: keys keep their size when reader text scaling grows. */
-    padding: 8px max(8px, env(safe-area-inset-left, 0px))
-      calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-right, 0px));
+    padding: 8px env(safe-area-inset-right, 0px) calc(8px + env(safe-area-inset-bottom, 0px))
+      env(safe-area-inset-left, 0px);
     border-top: 1px solid var(--border-subtle);
     background: var(--bg-base);
     /* Reserve room for the question and answer field at enlarged text sizes. */
-    max-height: min(100%, max(150px, calc(var(--visible-height, 100dvh) - 10rem - 9svh)));
+    max-height: min(100%, max(150px, calc(var(--visible-height, 100dvh) - 10rem)));
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -152,10 +151,8 @@
     max-width: var(--session-max-width, 42rem);
     margin-inline: auto;
   }
-  .dock-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
+  .docked :is(.dock-bar, .dock-actions) {
+    padding-inline: var(--space-2);
   }
   .dock-actions > :global(.btn-primary),
   .dock-actions > :global(.btn-ghost) {
@@ -175,9 +172,11 @@
     flex-basis: 100%;
   }
   @media (max-width: 379px) {
-    .dock-actions > :global(.btn-primary),
-    .dock-actions > :global(.btn-ghost) {
-      flex-basis: 100%;
+    .docked .dock-actions > :global(.btn-primary),
+    .docked .dock-actions > :global(.btn-ghost) {
+      flex-basis: 8rem;
+      min-width: 0;
+      padding-inline: var(--space-1);
     }
   }
   .dock-actions :global(kbd) {
@@ -185,27 +184,8 @@
     font-size: var(--text-xs);
     opacity: 0.8;
   }
-  .dock-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-    min-height: 44px;
-  }
   .dock-bar .dock-switch {
     margin-inline-start: auto;
-  }
-  .lesson-filter {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 44px;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-  .lesson-filter input {
-    accent-color: var(--accent);
   }
   .dock-switch {
     display: inline-flex;
@@ -223,23 +203,17 @@
   .dock-switch :global(svg) {
     flex: none;
   }
-  .switch-label {
-    display: grid;
-    text-align: start;
-  }
   .switch-label span {
     grid-area: 1 / 1;
   }
   .reserved {
     visibility: hidden;
   }
-  .dock-switch:focus-visible,
-  .lesson-filter input:focus-visible {
+  .dock-switch:focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
   }
-  .dock-switch:disabled,
-  .lesson-filter[inert] {
+  .dock-switch:disabled {
     cursor: default;
     color: var(--text-muted);
   }

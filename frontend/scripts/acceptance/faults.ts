@@ -17,18 +17,11 @@ export function acceptanceTransform(source: string, id: string): string | undefi
   if (path.endsWith('/src/lib/data/training-schema.ts'))
     return replaceOnce(source, "'morsestep_training_v1'", `'${FIXTURE_DB}'`);
   if (path.endsWith('/src/lib/data/training-db.ts')) {
-    source = replaceOnce(
-      source,
-      'export function openTrainingDb(',
-      'export async function openTrainingDb('
-    );
+    const signature =
+      'export async function openTrainingDb(customFactory?: IDBFactory): Promise<IDBDatabase> {';
     return (
       "import { acceptanceDelay } from '/scripts/acceptance/faults.ts';\n" +
-      replaceOnce(
-        source,
-        'Promise<IDBDatabase> {\n  const factory',
-        'Promise<IDBDatabase> {\n  await acceptanceDelay();\n  const factory'
-      )
+      replaceOnce(source, signature, `${signature}\n  await acceptanceDelay();`)
     );
   }
   if (path.endsWith('/src/lib/data/session-repository.ts'))

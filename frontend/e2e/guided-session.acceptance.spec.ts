@@ -59,6 +59,10 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     await expect(prompt).not.toContainText(decoded);
     await finishAudio(page);
     await expect(input).toBeEnabled();
+    if (!touch)
+      await expect(
+        prompt.getByText('Type one character. Your answer is submitted automatically.')
+      ).toBeVisible();
     await expect(prompt.getByRole('heading', { name: 'What did you hear?' })).toBeVisible();
     await expect(transition).toBeHidden();
     await expect(replay).toBeEnabled();
@@ -93,8 +97,8 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     if (touch) {
       await expect(input).toHaveAttribute('inputmode', 'none');
       await expect(prompt.getByRole('checkbox', { name: 'Lesson keys only' })).toHaveCount(0);
-      // Guided recall keeps every supported character available: no answer set is implied.
-      await expect(prompt.locator('.keys .character:enabled')).toHaveCount(40);
+      // Both lesson keys remain enabled across prompts, independent of the answer.
+      await expect(prompt.locator('.keys .character:enabled')).toHaveText(['K', 'M']);
       await expect(prompt.locator('header')).not.toContainText(decoded);
     } else {
       await expect(prompt).not.toContainText(decoded);
@@ -107,7 +111,13 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     await expectPhoneQwerty(page);
   }
   if (touch) await prompt.getByRole('button', { name: expected, exact: true }).tap();
-  else await input.fill(expected);
+  else {
+    // Exercise a stray keystroke. Firefox implements fill() with IME composition events.
+    await input.press('a');
+    await expect(input).toHaveValue('');
+    await expect(prompt.getByText('Use only these lesson characters: K, M.')).toBeVisible();
+    await input.fill(expected);
+  }
   const proceed = prompt.getByRole('button', { name: 'Play next sound', exact: true });
   await expect(proceed).toBeEnabled();
   await expect(replay).toHaveCount(0);
@@ -249,11 +259,20 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
 
   if (!touch) {
     const result = page.getByRole('region', { name: 'Session results' });
+    for (const summary of await result.locator(':scope > details > summary').all())
+      await expect(summary).toHaveCSS('text-align', 'start');
     await expect(result.getByText('5 of 11 scored answers correct')).toBeVisible();
+    await expect(result.getByText(/Lesson 1 is still in progress/)).toBeVisible();
+    await expect(result.locator('.unlock-checks')).toHaveJSProperty('open', true);
     await expect(result.getByText('45%', { exact: true })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Finish for today' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Finish for today' }).click();
+  if (touch) await page.getByRole('button', { name: 'Finish for today' }).click();
+  else {
+    await page.reload();
+    await expect(page.getByRole('status').filter({ hasText: 'Session complete' })).toBeVisible();
+    expect(await readGuidedCheckpoint(page)).toBeNull();
+  }
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
   expect(
     (await readOwnedSessions(page)).filter((session) => session.mode === 'guided')
@@ -261,6 +280,8 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
   if (!touch) {
     await page.goto('/en/morse/progress');
     const activity = page.getByRole('region', { name: 'Recent activity summary' });
+    await expect(activity.getByText('Completed sessions', { exact: true })).toBeVisible();
+    await expect(activity.getByText('Time in completed sessions')).toBeVisible();
     await expect(activity.locator('.accuracy-measure')).toHaveText('45%');
     await page.getByRole('link', { name: 'History', exact: true }).click();
     await expect(page.getByText('45%', { exact: true })).toBeVisible();
@@ -338,6 +359,8 @@ test.describe('guided playback on a phone', () => {
       if (spec.kind === 'recall') {
         const answer = page.getByRole('textbox', { name: 'Type your answer' });
         await expect(answer).toBeEnabled();
+        await expect(button('Comma')).toBeDisabled();
+        await expect(button('N')).toBeEnabled();
         // Punctuation is directly accessible on the single-layer deck.
         await button('Period').tap();
         if (spec.expectedText !== '.') {
