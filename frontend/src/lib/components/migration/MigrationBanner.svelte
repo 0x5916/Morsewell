@@ -267,7 +267,6 @@
   {#if visible && bannerState && context}
     <aside
       class="migration-banner"
-      class:critical={bannerState.critical}
       class:compact
       class:warning={bannerState.tone === 'warning'}
       class:danger={bannerState.tone === 'danger'}
@@ -372,33 +371,6 @@
     color: var(--text-primary);
   }
 
-  /* Critical recovery messages are presented in a fixed, dismissible rail so
-     their late async resolution cannot shift the page content (CLS). */
-  .critical {
-    position: fixed;
-    inset-inline: 0;
-    /* Clear the sticky navbar so the account controls stay usable. */
-    top: calc(env(safe-area-inset-top) + var(--navbar-min-height) + var(--space-3));
-    /* Below the sticky navbar (z-index 50) so its opened account menu stays clickable. */
-    z-index: 40;
-    /* Leave the right-hand account menu column clear at desktop widths. */
-    inset-inline-start: var(--space-4);
-    width: min(calc(100vw - 2 * var(--space-4)), 46rem, calc(100vw - 21rem));
-    max-height: min(70dvh, 40rem);
-    overflow: auto;
-    margin-inline: 0;
-    box-shadow: var(--shadow-overlay);
-  }
-  @media (max-width: 959px) {
-    .critical {
-      width: calc(100vw - 2 * var(--space-4));
-    }
-  }
-  /* The opened account menu is a foreground layer; never draw the alert
-     behind or through its items while it is open. */
-  :global(body:has(.user-dropdown)) .critical {
-    display: none;
-  }
   .compact {
     margin: var(--space-6) 0 0;
     padding: var(--space-3) 0 0;

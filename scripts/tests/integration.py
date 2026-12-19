@@ -50,6 +50,7 @@ Scenario contract mapping (names are the suite test names):
 
 import argparse
 import fcntl
+from pathlib import Path
 import re
 import sys
 import threading
@@ -57,6 +58,13 @@ import time
 
 from integration_support import *  # noqa: F401,F403
 import integration_support as harness
+
+MIGRATIONS_DIR = "backend/internal/databases/migrations"
+
+
+def migration_path(version, name):
+    return f"{MIGRATIONS_DIR}/{version:04d}_{name}.sql"
+
 
 # ---------------------------------------------------------------------------
 # scenarios
@@ -73,7 +81,7 @@ def test_fresh_deployment(suite):
     assert stack.status() == 0
     required = assert_schema_current(stack)
     assert_release(stack, revision=stack.head(), schema_version=required)
-    assert_history_count(stack, 2)
+    assert_history_count(stack, required)
     equal(stack.query_one("SELECT count(*) FROM schema_migrations WHERE version = %d" % required),
           "1", "required migration history row")
     for service in ("db", "backend", "frontend", "pgadmin"):
@@ -98,7 +106,7 @@ def test_existing_installation_adoption_upgrade(suite):
     stack.compose_ok("up", "-d", "db", timeout=DEPLOY_TIMEOUT)
     wait_until("legacy database readiness", stack.db_healthy, HEALTH_TIMEOUT, interval=2)
 
-    baseline_path = os.path.join(stack.repo, "backend", "internal", "databases", "migrations", "0001_baseline.sql")
+    baseline_path = os.path.join(stack.repo, migration_path(1, "baseline"))
     with open(baseline_path, "r", encoding="utf-8") as handle:
         baseline = handle.read()
     expect_ok(stack.psql(baseline), "applying the AutoMigrate baseline as bootstrap admin failed")
@@ -120,8 +128,8 @@ def test_existing_installation_adoption_upgrade(suite):
           "adopt --dry-run must not stamp migration history")
     adopt = stack.script("migrate.sh", "adopt", "--yes", timeout=OP_TIMEOUT)
     contains(adopt.out, "adopted_version=1", "adopt should stamp the baseline")
-    assert_schema_current(stack)
-    assert_history_count(stack, 2)
+    required = assert_schema_current(stack)
+    assert_history_count(stack, required)
     equal(stack.user_count("legacy"), legacy_count, "adoption preserved legacy rows")
     equal(stack.query_int(
         "SELECT count(*) FROM training_profiles WHERE user_id IN "
@@ -138,8 +146,8 @@ def test_existing_installation_adoption_upgrade(suite):
     # update operates on the state the documented runbook describes.
     with open(stack.release_path, "w", encoding="utf-8") as handle:
         handle.write(
-            "version=1\nrevision=%s\nenvironment=test\nschema_version=2\noperation=manual\n"
-            "recorded_at=%s\n" % (stack.base(), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+            "version=1\nrevision=%s\nenvironment=test\nschema_version=%d\noperation=manual\n"
+            "recorded_at=%s\n" % (stack.base(), required, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
     os.chmod(stack.release_path, 0o600)
     stack.compose_ok("up", "-d", "--no-build", timeout=DEPLOY_TIMEOUT)
     stack.wait_ready()
@@ -349,14 +357,15 @@ def test_transactional_migration_failure(suite):
     stack.seed_users(2, "txn")
     base_version = assert_schema_current(stack)
 
+    bad_path = migration_path(base_version + 1, "bad_statement")
     bad_sha = stack.variant_commit(
-        {"backend/internal/databases/migrations/0003_bad_statement.sql":
+        {bad_path:
          "CREATE TABLE it_transaction_partial (id integer);\nSELECT no_such_function_here();\n"},
         "malformed migration", "bad-migration")
     stack.git_ok("checkout", "-q", "--detach", bad_sha)
     stack.build("backend")
     failed = stack.script("migrate.sh", "up", expect=1, timeout=OP_TIMEOUT)
-    contains(failed.out, "0003_bad_statement", "the failing migration should be named in the error")
+    contains(failed.out, Path(bad_path).stem, "the failing migration should be named in the error")
     assert_database_version(stack, base_version, "failed migration must not change the applied schema version")
     equal(stack.query_one("SELECT to_regclass('public.it_transaction_partial') IS NOT NULL"), "f",
           "failed migration must not leave partial objects")
@@ -374,7 +383,7 @@ def test_transactional_migration_failure(suite):
              "update must report that writers remain stopped after migration failure")
     contains(update_failed.out, "earlier migrations may already have committed",
              "update must not claim the database is unchanged")
-    contains(update_failed.out, "0003_bad_statement",
+    contains(update_failed.out, Path(bad_path).stem,
              "update must preserve the original migration error")
     equal(stack.container_running("backend"), False,
           "failed update migration must leave application writers stopped")
@@ -384,7 +393,7 @@ def test_transactional_migration_failure(suite):
 
     stack.reset_to_base()
     good_sha = stack.variant_commit(
-        {"backend/internal/databases/migrations/0003_good_schema.sql":
+        {migration_path(base_version + 1, "good_schema"):
          "CREATE TABLE it_transaction_committed (id integer PRIMARY KEY);\n"},
         "valid migration", "good-migration")
     stack.git_ok("checkout", "-q", "--detach", good_sha)
@@ -412,7 +421,7 @@ def test_interrupted_migration_and_recovery(suite):
 
     # -- h1: kill a migration that is sleeping inside its transaction ----------
     slow_sha = stack.variant_commit(
-        {"backend/internal/databases/migrations/0003_slow_step.sql":
+        {migration_path(base_version + 1, "slow_step"):
          "CREATE TABLE it_interrupted_migration (id integer);\nSELECT pg_sleep(300);\n"},
         "sleeping migration", "slow-migration")
     stack.git_ok("checkout", "-q", "--detach", slow_sha)
@@ -499,9 +508,9 @@ def test_interrupted_migration_and_recovery(suite):
     stack.psql_ok("CREATE TABLE it_slow_gate (id integer)")
     multi_sha = stack.variant_commit(
         {
-            "backend/internal/databases/migrations/0003_first_step.sql":
+            migration_path(base_version + 1, "first_step"):
                 "CREATE TABLE it_interrupted_first (id integer);\n",
-            "backend/internal/databases/migrations/0004_second_step.sql":
+            migration_path(base_version + 2, "second_step"):
                 "CREATE TABLE it_interrupted_second (id integer);\n"
                 "SELECT pg_sleep(300) WHERE to_regclass('public.it_slow_gate') IS NOT NULL;\n",
         },
@@ -1115,7 +1124,6 @@ def test_incompatible_schema_and_privilege_refusal(suite):
 
 def test_bundle_lifecycle(suite, from_source=False):
     """Build fixtures locally, then operate solely from extracted bundles."""
-    from pathlib import Path
     stack = suite.stack("bundle_from_source" if from_source else "bundle_lifecycle")
     if from_source:
         stack.deploy()
@@ -1141,10 +1149,12 @@ def test_bundle_lifecycle(suite, from_source=False):
         if run_cmd(["docker", "image", "inspect", tag]).code:
             expect_ok(run_cmd(["docker", "pull", tag]), "fixture base")
         infra.append(pinned(tag))
+    # Embedded migrations are contiguous from 1. Count before adding the bundle-only step.
+    base_version = len(list((root / MIGRATIONS_DIR).glob("*.sql")))
     versions = ("1",) if from_source else ("1", "2", "3")
     for n in versions:
         if n == "3":
-            (root / "backend/internal/databases/migrations/0003_bundle.sql").write_text(
+            (root / migration_path(base_version + 1, "bundle")).write_text(
                 "CREATE TABLE it_bundle (id integer PRIMARY KEY);\n")
         digests = [frontend, fixture("backend", n), pgadmin, *infra]
         (root / "VERSION").write_text("0.0." + n + "\n")
@@ -1167,7 +1177,7 @@ def test_bundle_lifecycle(suite, from_source=False):
         bundle("1", "update")
         bundle("1", "status")
         equal(stack.user_count("existing"), 2, "source upgrade preserves data")
-        assert_history_count(stack, 2)
+        assert_history_count(stack, base_version)
         return
 
     stack.secrets["JWT_SECRET"] = ""
@@ -1201,7 +1211,7 @@ def test_bundle_lifecycle(suite, from_source=False):
     bundle("1", "rollback")
     bundle("1", "status")
     equal(stack.user_count("bundled"), 2, "bundle rollback preserves data")
-    assert_history_count(stack, 2)
+    assert_history_count(stack, base_version)
     bundle("1", "backup", "--print-path")
     contains(bundle("1", "restore", "--check", "--yes"), "restore rehearsal passed", "restore")
     stack.seed_users(1, "later")
@@ -1212,7 +1222,7 @@ def test_bundle_lifecycle(suite, from_source=False):
 
     bundle("3", "update")
     bundle("3", "status")
-    assert_history_count(stack, 3)
+    assert_history_count(stack, base_version + 1)
     equal(stack.query_one("SELECT to_regclass('public.it_bundle')"), "it_bundle", "migration applied")
     equal(stack.validate_backup(stack.operation()["backup"])["revision"], "1" * 40,
           "backup must identify the pre-migration bundle")

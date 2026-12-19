@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installDeterministicAudioClock } from './audio-clock';
 
 test.use({ hasTouch: true });
 for (const theme of ['light', 'dark'] as const)
@@ -306,8 +307,13 @@ test('footer language choices persist and the lesson button fits in every locale
 });
 
 test('guest can sample a lesson and try unscored recognition before entering lesson one', async ({
-  page
+  page,
+  browserName
 }) => {
+  // Headless Linux Firefox can leave the oscillator waiting on a missing audio device.
+  if (browserName === 'firefox' && process.platform === 'linux') {
+    await installDeterministicAudioClock(page);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/en', { waitUntil: 'networkidle' });
   const sample = page.getByRole('button', { name: 'Hear R' }).first();
