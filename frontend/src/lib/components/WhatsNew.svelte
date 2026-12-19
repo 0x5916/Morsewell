@@ -221,7 +221,7 @@
   footer {
     gap: var(--space-1);
   }
-  @media (width > 30rem) {
+  @media (width > 32rem) {
     footer {
       display: grid;
       grid-template-columns: 1fr auto 1fr;
@@ -233,7 +233,7 @@
       padding-inline: var(--space-1);
     }
   }
-  @media (max-width: 30rem) {
+  @media (max-width: 32rem) {
     dialog {
       padding-inline: 8px;
     }

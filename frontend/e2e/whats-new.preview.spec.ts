@@ -104,6 +104,25 @@ for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
   });
 }
 
+test('keeps pagination centred beside a long translated action', async ({ page }) => {
+  await page.setViewportSize({ width: 481, height: 700 });
+  await configureInvite(page, 'https://discord.gg/fixture');
+  await page.goto('/de/settings');
+  await page.locator('.settings-release button').click();
+  const modal = page.getByRole('dialog', { name: 'Was ist neu?' });
+  await expect(modal).toBeVisible();
+  const centreOffset = await modal.evaluate((el) => {
+    const steps = [...el.querySelectorAll<HTMLElement>('.steps button')];
+    const first = steps[0].getBoundingClientRect();
+    const last = steps[steps.length - 1].getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return (
+      (first.left + first.width / 2 + last.left + last.width / 2) / 2 - (box.left + box.width / 2)
+    );
+  });
+  expect(Math.abs(centreOffset)).toBeLessThanOrEqual(1);
+});
+
 test('the localized home page leaves release notes closed', async ({ page }) => {
   await page.goto('/');
   await page.waitForURL('**/en');
