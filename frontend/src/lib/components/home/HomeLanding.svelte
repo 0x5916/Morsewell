@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readDeviceVolume } from '#lib/cwSync.ts';
   import { onMount } from 'svelte';
   import { ArrowRight, CircleAlert, CircleCheck, Play, Volume2 } from '@lucide/svelte';
   import { createWebAudioEngine } from '#lib/audio/engine.ts';
@@ -40,7 +41,9 @@
     playing = source;
     failed = '';
     try {
-      audio.play(buildAudioPlan(character, { ...sound, frequency: sound.freqHz }));
+      audio.play(
+        buildAudioPlan(character, { ...sound, frequency: sound.freqHz, volume: readDeviceVolume() })
+      );
     } catch {
       failed = source;
       playing = '';
@@ -146,6 +149,17 @@
         {/if}
       </div>
     </div>
+    {#if answer && answer !== prompt}
+      <button
+        class="btn-ghost"
+        aria-disabled={playing === 'warmup'}
+        onclick={() => {
+          if (playing !== 'warmup') listen(prompt, 'warmup');
+        }}
+      >
+        <Volume2 size={18} aria-hidden="true" />{m.lesson_feedback_expected({ character: prompt })}
+      </button>
+    {/if}
     <div role="group" aria-labelledby="warmup-title">
       <button
         bind:this={playButton}

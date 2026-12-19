@@ -29,6 +29,9 @@
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
+    initialMode?: PracticeContext;
+    onSetup?: (mode: PracticeContext, lesson: number) => void;
+    onVolume?: (volume: number) => void;
     lesson?: number;
     resume?: import('../../data/session-checkpoints').CopyCheckpoint | null;
     onCheckpoint?: (attempt: CopyAttempt, draft: string) => void;
@@ -45,6 +48,9 @@
   }
 
   let {
+    initialMode = 'groups',
+    onSetup,
+    onVolume,
     lesson = 1,
     resume = null,
     onCheckpoint,
@@ -92,10 +98,12 @@
   $effect.pre(() => {
     const next = normalizePlaybackSettings({ charWpm, effWpm, freq, volume, startDelay });
     const nextLesson = lesson;
+    const mode = initialMode;
     untrack(() => {
       settings = next;
       if (resume) {
         const restored = restoreCopyAttempt(resume.attempt, resume.draft);
+        restored.settings.volume = next.volume;
         settings = restored.settings;
         context = restored.exercise.context ?? 'groups';
         attempt = restored;
@@ -103,7 +111,10 @@
         showOverlay = Boolean(restored.review);
         onStart?.();
         if (restored.review) onReview?.(restored);
-      } else regenerate(nextLesson);
+      } else {
+        context = mode;
+        regenerate(nextLesson);
+      }
     });
   });
 
@@ -217,6 +228,7 @@
   }
 
   async function applySelection(select: HTMLSelectElement, nextLesson = activeLesson) {
+    onSetup?.(context, nextLesson);
     regenerate(nextLesson);
     await tick();
     if (!destroyed && !select.isConnected) player?.focusPlay();
@@ -341,10 +353,14 @@
           >
             {#each LESSONS as characters, index (index)}
               <option value={index + 1}
-                >{m.practice_lesson_adds({
-                  step: index + 1,
-                  characters: characters.split('').join(', ')
-                })}</option
+                >{index === LESSONS.length - 1
+                  ? m.practice_all_characters({
+                      count: getLessonCharacterSet(LESSONS.length).length
+                    })
+                  : m.practice_lesson_adds({
+                      step: index + 1,
+                      characters: characters.split('').join(', ')
+                    })}</option
               >
             {/each}
           </select>
@@ -500,6 +516,7 @@
         bind:volume={settings.volume}
         bind:startDelay={settings.startDelay}
         onVolumeChange={(volume) => {
+          onVolume?.(volume);
           attempt = { ...attempt, settings: { ...attempt.settings, volume } };
         }}
         onBeforeSettingsInput={confirmReplaceExercise}

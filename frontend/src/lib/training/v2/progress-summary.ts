@@ -6,6 +6,7 @@ const DAY_MS = 86_400_000;
 
 export interface ProgressSummary {
   masteryMap: Map<string, CharacterMastery>;
+  recentAnswers: ReturnType<typeof recentAnswerCounts>;
   confusionPairs: ConfusionPair[];
   slowChars: string[];
   sessionCount: number;
@@ -24,6 +25,11 @@ export function sessionOccurredAt(
   session: Pick<HistorySessionRecord, 'occurredAt' | 'completedAt' | 'startedAt'>
 ): string {
   return session.occurredAt ?? session.completedAt ?? session.startedAt ?? '';
+}
+
+export function recentAnswerCounts(recent: readonly AttemptEvent[]) {
+  const scored = recent.filter((attempt) => attempt.classification !== 'unmeasured');
+  return { total: scored.length, correct: scored.filter((attempt) => attempt.isCorrect).length };
 }
 
 export function recentConfusionPairs(recent: readonly AttemptEvent[]): ConfusionPair[] {
@@ -142,6 +148,7 @@ export function summarizeProgress(
   return {
     masteryMap,
     slowChars,
+    recentAnswers: recentAnswerCounts(recent),
     confusionPairs: recentConfusionPairs(recent),
     sessionCount: completed.length,
     guidedSessionCount: completed.filter(

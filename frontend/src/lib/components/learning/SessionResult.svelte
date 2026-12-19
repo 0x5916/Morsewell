@@ -31,13 +31,20 @@
   const recommendation = $derived.by(() => {
     switch (view.reason) {
       case 'next':
-        return m.lesson_result_unlocked({ step: view.nextStep!, characters: view.nextCharacters });
+        return m.lesson_result_unlocked({
+          completed: summary.step,
+          step: view.nextStep!,
+          characters: view.nextCharacters
+        });
       case 'accuracy':
         return m.lesson_result_accuracy_hint({
           percent: Math.round(DEFAULT_MASTERY_POLICY.targetAccuracy * 100)
         });
       case 'characters':
-        return m.lesson_result_weak({ characters: summary.weakCharacters.join(', ') });
+        return m.lesson_result_weak({
+          step: summary.step,
+          characters: summary.weakCharacters.join(', ')
+        });
       case 'attempts':
         return m.lesson_result_more_answers();
       case 'sessions':

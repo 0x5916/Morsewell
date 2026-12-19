@@ -19,7 +19,7 @@
     user,
     type AuthSession
   } from '#lib/auth.ts';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { createSessionScope } from '#lib/session-scope.ts';
   import {
@@ -54,6 +54,9 @@
     normalizeLesson,
     readClientCwSettings,
     readClientPageSettings,
+    clearPracticeLesson,
+    readDeviceVolume,
+    saveDeviceVolume,
     readStoredLesson,
     restoreSettingsFromServer,
     saveClientCwSettings,
@@ -115,6 +118,7 @@
   let initialCharWpm = $state(20);
   let effWpm = $state(12);
   let initialEffWpm = $state(12);
+  let volume = $state(1);
   let freq = $state(600);
   let initialFreq = $state(600);
   let startDelay = $state(0);
@@ -255,6 +259,7 @@
   );
 
   onMount(() => {
+    volume = readDeviceVolume();
     toneAudio = createEvidenceAudioEngine({
       source: 'reference',
       onError: () => {
@@ -272,6 +277,7 @@
     cwError = '';
     try {
       const plan = buildAudioPlan('AAA', {
+        volume,
         frequency: freq,
         charWpm,
         effWpm: Math.min(effWpm, charWpm)
@@ -292,6 +298,13 @@
       freq !== initialFreq ||
       startDelay !== initialStartDelay
   );
+
+  beforeNavigate((navigation) => {
+    if (!cwDirty && !pageDirty && !emailDirty && !callSignDirty) return;
+    if (navigation.to?.url.pathname === page.url.pathname && !navigation.willUnload) return;
+    if (navigation.type === 'leave' || !window.confirm(m.settings_discard_edits()))
+      navigation.cancel();
+  });
 
   $effect(() => {
     const identity = accountIdentity;
@@ -669,6 +682,7 @@
       applyClientPageSettings(pagePayload, LESSONS.length, setLangPreference, {
         applyLanguage: false
       });
+      clearPracticeLesson();
       initialPageLesson = pagePayload.cur_lesson;
       if (pageLesson !== pagePayload.cur_lesson) return;
       showSavedFlag((value) => {
@@ -781,12 +795,32 @@
         <span class="label-text">{m.trainer_label_start_delay()}</span>
         <input type="number" bind:value={startDelay} min="0" max="10" step="0.5" class="input" />
       </label>
+      <label class="field">
+        <span class="label-text"
+          >{m.settings_device_volume({ percent: Math.round(volume * 100) })}</span
+        >
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value={volume}
+          oninput={(event) => {
+            volume = event.currentTarget.valueAsNumber;
+            saveDeviceVolume(volume);
+            toneAudio?.setVolume?.(volume);
+          }}
+        />
+      </label>
       {#if cwError}
         <ErrorAlert message={cwError} />
       {/if}
       {#if cwDirty || cwSaving || cwSaved}
-        <div class="settings-action-row flex justify-end">
-          <SaveButton saving={cwSaving} saved={cwSaved} />
+        <div class="settings-action-row flex items-center justify-end gap-3">
+          {#if cwDirty && !cwSaving}<span class="type-sm bg-surface" role="status"
+              >{m.settings_unsaved()}</span
+            >{/if}
+          <SaveButton saving={cwSaving} saved={cwSaved && !cwDirty} />
         </div>
       {/if}
     </form>
@@ -1079,6 +1113,12 @@
     flex-direction: column;
     gap: var(--space-3);
     margin-top: var(--space-2);
+  }
+
+  #sound-defaults input[type='range'] {
+    min-height: var(--answer-target-min);
+    accent-color: var(--accent);
+    cursor: pointer;
   }
 
   #sound-defaults .settings-action-row {

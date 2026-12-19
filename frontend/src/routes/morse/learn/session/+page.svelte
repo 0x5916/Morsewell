@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readDeviceVolume } from '#lib/cwSync.ts';
   import { getLessonCharacterSet } from '#lib/training/sequence.ts';
   import { armCheckStart, consumeCheckStart } from '#lib/check-start-intent.ts';
   import { mixedGapText } from '#lib/components/learning/recommendation-copy.ts';
@@ -515,6 +516,7 @@
         },
         sessionId: id,
         step: guidedStep,
+        volume: readDeviceVolume(),
         audioEngine: audio,
         ...(evidence
           ? {

@@ -19,6 +19,11 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await configureInvite(page, invite);
     await page.goto('/en');
     const modal = page.getByRole('dialog', { name: 'What’s new' });
+    await expect(modal).toHaveCount(0);
+    await page
+      .getByRole('contentinfo')
+      .getByRole('button', { name: /What’s new/ })
+      .click();
     await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
     await page.keyboard.press('Shift+Tab');
     await expect(modal.getByRole('button', { name: 'Next' })).toBeFocused();
@@ -63,7 +68,8 @@ test('a new release opens at phone width with reduced motion', async ({ page }) 
   await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
   await page.addInitScript(() => localStorage.setItem('morsewell.whats-new', 'v0.0.9'));
-  await page.goto('/de');
+  await page.goto('/de/settings');
+  await page.locator('.settings-release button').click();
   const modal = page.getByRole('dialog', { name: 'Was ist neu?' });
   await modal.getByRole('button', { name: 'Deep Jade' }).click();
   await expect(modal.getByRole('heading')).toHaveText('Deep Jade');
@@ -82,7 +88,8 @@ for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
   test(`all tour pages fit a narrow screen in ${locale}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await configureInvite(page, 'https://discord.gg/fixture');
-    await page.goto('/' + locale);
+    await page.goto('/' + locale + '/settings');
+    await page.locator('.settings-release button').click();
     const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
     expect(
@@ -97,8 +104,9 @@ for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
   });
 }
 
-test('the bare home redirect leaves the tour for the localized document', async ({ page }) => {
+test('the localized home page leaves release notes closed', async ({ page }) => {
   await page.goto('/');
   await page.waitForURL('**/en');
-  await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+  await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
 });

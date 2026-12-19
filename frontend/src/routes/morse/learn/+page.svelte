@@ -13,6 +13,7 @@
     reviewChars: string[];
     remainingMasteries: RetainedMastery[];
     practiceHint: string;
+    answerSummary: string;
     hasAttempts: boolean;
     courseComplete: boolean;
   }
@@ -62,7 +63,7 @@
     guidedRepeatHint,
     isOptionalCheck
   } from '#lib/components/learning/recommendation-copy.ts';
-  import { recentConfusionPairs } from '#lib/training/v2/progress-summary.ts';
+  import { recentAnswerCounts, recentConfusionPairs } from '#lib/training/v2/progress-summary.ts';
   import { deriveCourseGuidance } from '#lib/training/v2/course-guidance.ts';
   import { isRecommendationLessonLocked } from '#lib/training/v2/lesson-access.ts';
   import type { CharacterMastery, TrainingSessionRecord } from '#lib/training/v2/types.ts';
@@ -91,6 +92,7 @@
   let masteryMap = $state.raw<Map<string, CharacterMastery>>(retained?.masteryMap ?? new Map());
   let reviewChars = $state<string[]>(retained?.reviewChars ?? []);
   let remainingMasteries = $state.raw<CharacterMastery[]>(retained?.remainingMasteries ?? []);
+  let answerSummary = $state(retained?.answerSummary ?? '');
   let practiceHint = $state(retained?.practiceHint ?? '');
   let hasAttempts = $state(retained?.hasAttempts ?? false);
   let courseComplete = $state(retained?.courseComplete ?? false);
@@ -209,6 +211,8 @@
         history: allAttempts
       });
       currentStep = guidance.currentStep;
+      const counts = recentAnswerCounts(recentAttempts);
+      answerSummary = counts.total ? m.guided_recent_answers(counts) : '';
       practiceHint = guidedRepeatHint(recentConfusionPairs(recentAttempts), currentStep);
       unlockedStep = guidance.unlockedStep;
       masteryMap = guidance.masteryMap;
@@ -234,6 +238,7 @@
           masteryMap,
           reviewChars,
           remainingMasteries,
+          answerSummary,
           practiceHint,
           hasAttempts,
           courseComplete
@@ -320,7 +325,7 @@
   <LearnHero
     embedded
     {secondary}
-    hint={practiceHint}
+    hint={answerSummary}
     kind={heroKind}
     step={activeStep}
     introducedChar={activeIntroduced}
@@ -369,6 +374,7 @@
 
 {#snippet lessonRequirements()}
   {#if !loading && !heroError && remainingMasteries.length > 0}
+    {#if practiceHint}<p class="type-sm text-secondary">{practiceHint}</p>{/if}
     <LessonRequirements {unlockTitle} {remainingMasteries} />
   {/if}
 {/snippet}

@@ -372,6 +372,13 @@
     padding: min(var(--space-3), 12px);
     gap: min(var(--space-2), 8px);
   }
+  @media (max-width: 30rem) {
+    .sounds {
+      grid-template-columns: 1fr;
+      grid-auto-rows: 1fr;
+      gap: var(--space-2);
+    }
+  }
   .sounds button span {
     text-wrap: balance;
   }

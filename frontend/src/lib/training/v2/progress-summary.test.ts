@@ -85,6 +85,7 @@ describe('local progress summary', () => {
       [],
       NOW
     );
+    expect(result.recentAnswers).toEqual({ correct: 1, total: 3 });
     expect(result.accuracyPercent).toBe(50);
   });
 

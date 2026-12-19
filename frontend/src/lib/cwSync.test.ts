@@ -9,6 +9,11 @@ vi.mock('#lib/api.ts', () => ({
 
 import { getSettings, saveCWSettings, savePageSettings } from '#lib/api.ts';
 import {
+  readPracticeSetup,
+  savePracticeSetup,
+  clearPracticeLesson,
+  saveDeviceVolume,
+  readDeviceVolume,
   readClientCwSettings,
   readClientPageSettings,
   reconcileSettingsWithServer,
@@ -349,4 +354,20 @@ describe('settings synchronization session boundaries', () => {
     pending.resolve(settings);
     await rejected;
   });
+});
+
+it('isolates practice choices by owner but shares device volume including mute', () => {
+  localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
+  localStorage.setItem(lessonKey(), '4');
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'groups', lesson: 4 });
+  savePracticeSetup('callsigns', 39);
+  saveDeviceVolume(0);
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'callsigns', lesson: 39 });
+  expect(localStorage.getItem(lessonKey())).toBe('4');
+  setAccount('alice');
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'groups', lesson: 1 });
+  expect(readDeviceVolume()).toBe(0);
+  savePracticeSetup('words', 10);
+  clearPracticeLesson();
+  expect(readPracticeSetup(39)).toEqual({ initialMode: 'words', lesson: 1 });
 });

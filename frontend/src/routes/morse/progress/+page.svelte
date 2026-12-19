@@ -343,7 +343,10 @@
         {/if}
         {#if view === 'overview' && !resumeAction && optionalCheck && characterRecords.length}
           <div class="guided-next">
-            {#if featuredPair}<p>{confusionSummary(featuredPair)}</p>{/if}
+            {#if featuredPair}
+              <p>{m.guided_recent_answers(summary.recentAnswers)}</p>
+              <p class="type-sm text-secondary">{confusionSummary(featuredPair)}</p>
+            {/if}
             <a
               class="btn-primary"
               href={localizedHref('/morse/learn/session?step=' + guidedUnlockedStep)}

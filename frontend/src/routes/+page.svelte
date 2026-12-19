@@ -1,5 +1,4 @@
 <script lang="ts">
-  import WhatsNew from '#lib/components/WhatsNew.svelte';
   import { onMount } from 'svelte';
   import {
     ArrowRight,
@@ -178,8 +177,6 @@
     };
   });
 </script>
-
-<WhatsNew automatic />
 
 {#if page.state.accountDeleted && !$user}
   <p class="page-narrow deletion-notice" role="status">

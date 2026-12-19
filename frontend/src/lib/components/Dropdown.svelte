@@ -65,7 +65,7 @@
       return;
     }
     open = true;
-    openedByHover = focus === 'none';
+    openedByHover = focus === 'none' && canHover();
     await tick();
     const items = menuItems();
     // Roving tabindex: menu items are reached with the arrow keys, not Tab.
@@ -190,6 +190,12 @@
     };
   });
 </script>
+
+<svelte:document
+  onfocusin={(event) => {
+    if (open && event.target instanceof Node && !wrapperEl?.contains(event.target)) close();
+  }}
+/>
 
 <div class="user-menu-wrapper" bind:this={wrapperEl}>
   <button

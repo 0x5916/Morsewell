@@ -8,7 +8,13 @@
   import InfoTip from '#lib/components/InfoTip.svelte';
   import SavedSessions from '#lib/components/learning/SavedSessions.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
-  import { readClientCwSettings, readStoredLesson } from '#lib/cwSync.ts';
+  import {
+    readClientCwSettings,
+    readPracticeSetup,
+    savePracticeSetup,
+    readDeviceVolume,
+    saveDeviceVolume
+  } from '#lib/cwSync.ts';
   import { createSessionRepository } from '#lib/data/session-repository.ts';
   import { closeTrainingDb, openTrainingDb } from '#lib/data/training-db.ts';
   import { waitForHistoryRestore, type HistoryRestore } from '#lib/history-restore.ts';
@@ -18,6 +24,7 @@
   import { createPracticeSessionRecord, type CopyAttempt } from '#lib/practice/copy-attempt.ts';
   import { createCopyCheckpointStore } from '#lib/practice/copy-checkpoint.svelte.ts';
   import { createPracticeDeparture } from '#lib/practice/departure.ts';
+  import type { PracticeContext } from '#lib/training/contextual-practice.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import type { TrainingSessionRecord } from '#lib/training/v2/types.ts';
   import {
@@ -43,12 +50,21 @@
   let destroyed = false;
   let historyRestore: HistoryRestore | null = null;
 
-  let defaults = $state({ lesson: 1, charWpm: 20, effWpm: 12, freq: 600, startDelay: 0.5 });
+  let defaults = $state({
+    initialMode: 'groups' as PracticeContext,
+    lesson: 1,
+    volume: 1,
+    charWpm: 20,
+    effWpm: 12,
+    freq: 600,
+    startDelay: 0.5
+  });
 
   function loadDefaults() {
     const cw = readClientCwSettings();
     defaults = {
-      lesson: readStoredLesson(LESSONS.length),
+      ...readPracticeSetup(LESSONS.length),
+      volume: readDeviceVolume(),
       charWpm: cw.char_wpm,
       effWpm: cw.eff_wpm,
       freq: cw.freq,
@@ -303,6 +319,8 @@
     {#key practiceOwner}
       <ContinuousCopyPractice
         resume={copyStore.restore}
+        onSetup={savePracticeSetup}
+        onVolume={saveDeviceVolume}
         onCheckpoint={copyStore.checkpoint}
         bind:this={practice}
         {...defaults}

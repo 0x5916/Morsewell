@@ -38,6 +38,7 @@
     onSubmit = () => {}
   }: Props = $props();
 
+  let outsideLesson = $state(false);
   let composing = false;
   let field = $state<HTMLInputElement | null>(null);
   const inputId = $props.id();
@@ -119,6 +120,13 @@
 
   function edit(text: string, source: AnswerSource) {
     const clean = text.trim().toUpperCase();
+    outsideLesson = Boolean(
+      lessonCharacters && [...clean].some((ch) => !lessonCharacters.includes(ch))
+    );
+    if (outsideLesson) {
+      if (field) field.value = value;
+      return;
+    }
     value = clean;
     if (field && field.value !== clean) field.value = clean;
 
@@ -215,13 +223,17 @@
       id={`${inputId}-instruction`}
       hidden={disabled}
     >
-      {keyboard.available
-        ? inputLength === 1
-          ? m.training_answer_single()
-          : m.training_answer_group({ count: inputLength })
-        : inputLength === 1
-          ? m.lesson_type_character()
-          : m.lesson_type_group({ count: inputLength })}
+      <span role="status"
+        >{#if outsideLesson && lessonCharacters}
+          {m.lesson_outside_set({ characters: lessonCharacters.join(', ') })}
+        {:else}{keyboard.available
+            ? inputLength === 1
+              ? m.training_answer_single()
+              : m.training_answer_group({ count: inputLength })
+            : inputLength === 1
+              ? m.lesson_type_character()
+              : m.lesson_type_group({ count: inputLength })}{/if}</span
+      >
     </div>
   </div>
 </div>

@@ -14,7 +14,8 @@ import {
   normalizeLocalePreference,
   type LocalePreference
 } from '#lib/locale.ts';
-import { CW_STORAGE_KEYS } from '#lib/storageKeys.ts';
+import { isPracticeContext, type PracticeContext } from './training/contextual-practice';
+import { CW_STORAGE_KEYS, UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
 
 export type { CWSettings, PageSettings };
 
@@ -156,6 +157,38 @@ export function readStoredLesson(maxLesson: number): number {
     storedLessonString = storageGet(CW_STORAGE_KEYS.lesson);
   const parsedLesson = Number.parseInt(storedLessonString ?? '1', 10);
   return normalizeLesson(parsedLesson, maxLesson);
+}
+
+// Device preferences never advance the account settings timestamps.
+export function readDeviceVolume() {
+  const raw = storageGet(UI_STORAGE_KEYS.volume);
+  const value = Number(raw);
+  return raw?.trim() && value >= 0 && value <= 1 ? value : 1;
+}
+
+export function saveDeviceVolume(volume: number) {
+  storageSet(UI_STORAGE_KEYS.volume, String(volume));
+}
+
+export function readPracticeSetup(maxLesson: number) {
+  const mode = storageGet(pageStorageKey(UI_STORAGE_KEYS.practiceMode));
+  const lesson = Number(storageGet(pageStorageKey(UI_STORAGE_KEYS.practiceLesson)));
+  return {
+    initialMode: isPracticeContext(mode) ? mode : ('groups' as const),
+    lesson:
+      Number.isInteger(lesson) && lesson >= 1 && lesson <= maxLesson
+        ? lesson
+        : readStoredLesson(maxLesson)
+  };
+}
+
+export function savePracticeSetup(mode: PracticeContext, lesson: number) {
+  storageSet(pageStorageKey(UI_STORAGE_KEYS.practiceMode), mode);
+  storageSet(pageStorageKey(UI_STORAGE_KEYS.practiceLesson), String(lesson));
+}
+
+export function clearPracticeLesson() {
+  storageSet(pageStorageKey(UI_STORAGE_KEYS.practiceLesson), '');
 }
 
 function normalizeClientCwSettings(raw: Partial<CWSettings> | null | undefined): CWSettings {

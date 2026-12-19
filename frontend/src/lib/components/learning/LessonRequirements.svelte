@@ -13,7 +13,7 @@
   } = $props();
 </script>
 
-<details class="unlock-checks text-start">
+<details open class="unlock-checks text-start">
   <summary class="training-disclosure">{unlockTitle}</summary>
   <ul class="grid gap-6 list-none m-0 p-0" role="list">
     {#each remainingMasteries as mastery (mastery.character)}

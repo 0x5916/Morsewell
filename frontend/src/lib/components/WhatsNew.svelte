@@ -1,16 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { ArrowLeft, ArrowRight, Check, X } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
-  import { PUBLIC_DISCORD_INVITE_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
-  import { TEST_ENVIRONMENT_NOTICE_STORAGE_KEY } from '#lib/test-environment.ts';
-  import { UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
-  import { hasPendingLocaleCanonicalization } from '#lib/i18n.svelte.ts';
+  import { PUBLIC_DISCORD_INVITE_URL } from '#lib/public-config.ts';
   import DiscordInvite from './DiscordInvite.svelte';
   import ReleaseArt from './ReleaseArt.svelte';
   import { SITE_NAME } from '#lib/seo.ts';
 
-  let { automatic = false, compact = false }: { automatic?: boolean; compact?: boolean } = $props();
+  let { compact = false }: { compact?: boolean } = $props();
   const release = import.meta.env.RELEASE;
   const pages = [
     ['lessons', m.news_lessons, m.news_lessons_body],
@@ -27,28 +23,9 @@
   let visible = $state(false);
   const last = $derived(index === count - 1);
 
-  onMount(() => {
-    if (!automatic || hasPendingLocaleCanonicalization()) return;
-    try {
-      if (
-        PUBLIC_TEST_ENVIRONMENT === 'true' &&
-        !sessionStorage.getItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY)
-      )
-        return;
-      visible = localStorage.getItem(UI_STORAGE_KEYS.whatsNew) !== release;
-    } catch {
-      // Without storage, keep the tour available on demand only.
-    }
-  });
-
   function show(element: HTMLDialogElement) {
     dialog = element;
     dialog.showModal();
-    try {
-      localStorage.setItem(UI_STORAGE_KEYS.whatsNew, release);
-    } catch {
-      // Settings can still open the tour with storage disabled.
-    }
   }
 
   function navigate(event: KeyboardEvent) {
@@ -66,23 +43,21 @@
   }
 </script>
 
-{#if !automatic}
-  <span class="release-info" class:compact>
-    <span class="release-version">{release}</span>
-    <span aria-hidden="true">·</span>
-    <button
-      type="button"
-      class="release-link"
-      title={m.news_title()}
-      aria-label={`${SITE_NAME} ${release} · ${m.news_title()}`}
-      onclick={(event) => {
-        opener = event.currentTarget;
-        visible = true;
-      }}
-      aria-haspopup="dialog">{m.news_title()}</button
-    >
-  </span>
-{/if}
+<span class="release-info" class:compact>
+  <span class="release-version">{release}</span>
+  <span aria-hidden="true">·</span>
+  <button
+    type="button"
+    class="release-link"
+    title={m.news_title()}
+    aria-label={`${SITE_NAME} ${release} · ${m.news_title()}`}
+    onclick={(event) => {
+      opener = event.currentTarget;
+      visible = true;
+    }}
+    aria-haspopup="dialog">{m.news_title()}</button
+  >
+</span>
 
 {#if visible}
   {@const [scene, title, body] = pages[index]}

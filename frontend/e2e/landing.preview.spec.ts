@@ -9,7 +9,7 @@ for (const theme of ['light', 'dark'] as const)
       await page.emulateMedia({ colorScheme: theme });
       await page.goto('/en');
       const banner = page.locator('.migration-banner');
-      await expect(banner.getByRole('heading')).toHaveText('OpenCW is now Morsewell!');
+      await expect(banner.getByRole('heading')).toHaveText('Used OpenCW before?');
       await expect(banner).toContainText('Progress saves in this browser');
       await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(
         'Learn the code. Communicate well.'
@@ -207,6 +207,22 @@ for (const theme of ['light', 'dark'] as const)
         );
       });
     }
+
+test('a tap over the lesson link only dismisses the mobile menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/en', { waitUntil: 'networkidle' });
+  const link = page.locator('.warmup a');
+  await link.evaluate((a) =>
+    window.scrollBy({ top: a.getBoundingClientRect().top - 580, behavior: 'instant' })
+  );
+  const box = (await link.boundingBox())!;
+  const trigger = page.getByRole('button', { name: 'Menu', exact: true });
+  await trigger.tap();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(page).toHaveURL(/\/en$/);
+});
 
 test('mobile dropdowns clear the header and fit a short viewport', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 320 });

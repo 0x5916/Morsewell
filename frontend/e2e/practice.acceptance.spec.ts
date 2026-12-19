@@ -681,6 +681,28 @@ test.describe('Practice at 320px on a phone', () => {
   });
 });
 
+test('volume saves immediately while unsaved sound defaults guard navigation', async ({ page }) => {
+  await resetToHome(page);
+  await page.goto('/en/settings#sound-defaults');
+  const sound = page.locator('#sound-defaults');
+  await sound.getByRole('slider').press('Home');
+  await page.locator('#settings-frequency').fill('700');
+  await expect(sound.getByText('Unsaved changes')).toBeVisible();
+  const practice = page.locator('.navbar a[href="/en/morse/practice"]').first();
+  const warning = page.waitForEvent('dialog');
+  const leaving = practice.click();
+  const dialog = await warning;
+  expect(dialog.type()).toBe('confirm');
+  await dialog.dismiss();
+  await leaving;
+  await expect(page.locator('#settings-frequency')).toHaveValue('700');
+  await sound.getByRole('button', { name: 'Update' }).click();
+  await expect(sound.getByText('Saved!')).toBeVisible();
+  await practice.click();
+  await page.getByText('Audio settings', { exact: true }).click();
+  await expect(page.getByRole('slider', { name: /Volume/ })).toHaveValue('0');
+});
+
 test('context choices preserve the groups lesson and checked playback stays listen-only', async ({
   page
 }) => {
@@ -688,6 +710,12 @@ test('context choices preserve the groups lesson and checked playback stays list
   await page.goto('/en/morse/practice');
   const lesson = page.getByLabel('Use characters through lesson');
   const content = page.getByLabel('Practice content');
+  await lesson.selectOption({ label: 'All characters (40)' });
+  await content.selectOption('callsigns');
+  await page.reload();
+  await expect(content).toHaveValue('callsigns');
+  await content.selectOption('groups');
+  await expect(lesson).toHaveValue('39');
   await lesson.selectOption('2');
   await content.selectOption('words');
   await expect(page.getByText('12 English words', { exact: true })).toBeVisible();

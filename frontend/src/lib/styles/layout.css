@@ -549,6 +549,13 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
   .navbar-mobile .user-menu-wrapper {
     position: static;
   }
+  /* The wrapper receives the dismiss tap, even directly over a link below the menu. */
+  .navbar-mobile .user-menu-wrapper:has(.user-dropdown)::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+  }
   .navbar-account .user-dropdown,
   .navbar-mobile .user-dropdown {
     inset-inline: var(--space-4);

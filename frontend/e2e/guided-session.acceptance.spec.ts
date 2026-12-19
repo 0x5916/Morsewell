@@ -111,7 +111,12 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
     await expectPhoneQwerty(page);
   }
   if (touch) await prompt.getByRole('button', { name: expected, exact: true }).tap();
-  else await input.fill(expected);
+  else {
+    await input.fill('a');
+    await expect(input).toHaveValue('');
+    await expect(prompt.getByText('Use only these lesson characters: K, M.')).toBeVisible();
+    await input.fill(expected);
+  }
   const proceed = prompt.getByRole('button', { name: 'Play next sound', exact: true });
   await expect(proceed).toBeEnabled();
   await expect(replay).toHaveCount(0);
@@ -256,6 +261,8 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
     for (const summary of await result.locator(':scope > details > summary').all())
       await expect(summary).toHaveCSS('text-align', 'start');
     await expect(result.getByText('5 of 11 scored answers correct')).toBeVisible();
+    await expect(result.getByText(/Lesson 1 is still in progress/)).toBeVisible();
+    await expect(result.locator('.unlock-checks')).toHaveJSProperty('open', true);
     await expect(result.getByText('45%', { exact: true })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Finish for today' })).toHaveCount(1);
@@ -272,6 +279,8 @@ async function completeGuidedLesson(page: Page, touch: boolean) {
   if (!touch) {
     await page.goto('/en/morse/progress');
     const activity = page.getByRole('region', { name: 'Recent activity summary' });
+    await expect(activity.getByText('Completed sessions', { exact: true })).toBeVisible();
+    await expect(activity.getByText('Time in completed sessions')).toBeVisible();
     await expect(activity.locator('.accuracy-measure')).toHaveText('45%');
     await page.getByRole('link', { name: 'History', exact: true }).click();
     await expect(page.getByText('45%', { exact: true })).toBeVisible();

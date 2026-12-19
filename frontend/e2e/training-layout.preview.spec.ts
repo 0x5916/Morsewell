@@ -79,7 +79,10 @@ test.describe('training disclosures', () => {
       const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
       await page.emulateMedia({ colorScheme });
       await page.goto('/en/morse/learn');
-      await toggleSummary(page.locator('.unlock-checks > summary'), tab);
+      const requirements = page.locator('.unlock-checks');
+      await expect(requirements).toHaveJSProperty('open', true);
+      await requirements.locator(':scope > summary').tap();
+      await toggleSummary(requirements.locator(':scope > summary'), tab);
       await page.goto('/en/morse/practice');
       await toggleSummary(page.locator('.character-details > summary'), tab);
       const audio = page.locator('summary', { hasText: 'Audio settings' });
