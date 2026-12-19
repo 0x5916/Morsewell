@@ -7,7 +7,6 @@
     getGuestEvidenceImportStatus,
     importGuestLearningEvidence
   } from '#lib/learning-sync.svelte.ts';
-  import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
   import {
@@ -129,13 +128,12 @@
 
   let loading = $state(true);
   let loadError = $state('');
-  let unclaimedCount = $state(0);
+  let unclaimedCount = $state<number | null>(null);
   let unclaimedError = $state(false);
-  let importing = $state(false);
-  let importError = $state(false);
   let guestEvidence = $state({ count: 0, blocked: false });
-  let evidenceImport = $state<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle');
-  let evidenceCountError = $state(false);
+  let guestImport = $state<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle');
+  const available = $derived((unclaimedCount ?? 0) + guestEvidence.count);
+  const importing = $derived(guestImport === 'busy');
   let syncMounted = false;
   let countVersion = 0;
   let lastAuthLoaded: string | null = null;
@@ -157,8 +155,7 @@
         getGuestEvidenceImportStatus()
       ]);
       if (!current()) return;
-      unclaimedError = history.status === 'rejected';
-      evidenceCountError = evidence.status === 'rejected';
+      unclaimedError = history.status === 'rejected' || evidence.status === 'rejected';
       if (history.status === 'fulfilled') unclaimedCount = history.value;
       if (evidence.status === 'fulfilled') guestEvidence = evidence.value;
     } catch {
@@ -187,11 +184,10 @@
         previousGeneration = generation;
         identity = nextIdentity;
         countVersion++;
-        unclaimedCount = 0;
+        unclaimedCount = null;
         guestEvidence = { count: 0, blocked: false };
-        evidenceImport = 'idle';
-        evidenceCountError = false;
-        unclaimedError = importError = importing = false;
+        guestImport = 'idle';
+        unclaimedError = false;
       }
       const nextRevision = `${identity}:${state.version}`;
       if (revision === nextRevision) return;
@@ -215,34 +211,36 @@
 
   async function importHistory() {
     const owner = getTrainingOwner();
-    if (importing || owner === 'unclaimed') return;
-    const sessionCurrent = sessionScope.capture();
-    const current = () => syncMounted && sessionCurrent() && owner === getTrainingOwner();
-    importing = true;
-    importError = false;
+    if (
+      guestImport !== 'confirm' ||
+      !owner.startsWith('account:') ||
+      owner !== trainingSyncState.owner ||
+      owner !== learningSyncState.owner ||
+      unclaimedError
+    )
+      return;
+    const session = getAuthSession();
+    const current = () => isAuthSessionCurrent(session) && owner === getTrainingOwner();
+    const history = unclaimedCount;
+    guestImport = 'busy';
     try {
-      await importUnclaimedTraining();
-      if (current()) await loadUnclaimedCount();
+      // Each journal queues its own upload on commit. Check the captured
+      // account and epoch again before starting the second transaction.
+      if (guestEvidence.count) await importGuestLearningEvidence();
+      if (history && current()) await importUnclaimedTraining();
+      if (current() && syncMounted) guestImport = 'done';
     } catch {
-      if (current()) importError = true;
+      if (current() && syncMounted) guestImport = 'error';
     } finally {
-      if (current()) importing = false;
+      if (current() && syncMounted) await loadUnclaimedCount();
     }
   }
 
-  async function importEvidence() {
-    if (evidenceImport !== 'confirm' || getTrainingOwner() === 'unclaimed') return;
-    const current = sessionScope.capture();
-    evidenceImport = 'busy';
-    try {
-      await importGuestLearningEvidence();
-      if (current()) {
-        evidenceImport = 'done';
-        await loadUnclaimedCount();
-      }
-    } catch {
-      if (current()) evidenceImport = 'error';
-    }
+  function syncHistory() {
+    const options = { force: true, reason: 'manual' };
+    void syncTrainingNow(options);
+    void syncLearningNow(options);
+    void loadUnclaimedCount();
   }
 
   let toneAudio: AudioEngine | null = null;
@@ -832,64 +830,49 @@
     <SettingsData
       {detail}
       {...trainingSyncState}
-      error={trainingSyncState.error ??
-        (importError || unclaimedError ? m.history_sync_error() : null)}
-      onSync={() => void syncTrainingNow({ force: true, reason: 'manual' })}
-      onImport={() => void importHistory()}
-      {unclaimedCount}
-      {importing}
-    />
-  {/key}
-{/snippet}
-
-{#snippet evidence(detail: boolean)}
-  <section class="panel panel--ledger" id="learning-evidence">
-    {@render sectionHeading(detail, m.learning_overview_heading())}
-    <p class="body-text">{m.learning_guest_boundary()}</p>
-    <TrainingSyncStatus
-      expanded
-      {...learningSyncState}
-      onSync={() => void syncLearningNow({ force: true, reason: 'manual' })}
-    />
-    {#if learningSyncState.owner !== 'unclaimed'}
-      {#if guestEvidence.blocked}<p class="body-text">{m.learning_import_other()}</p>
-      {:else if guestEvidence.count > 0}
-        <p class="body-text">{m.learning_import_hint({ count: guestEvidence.count })}</p>
-        {#if evidenceImport === 'confirm' || evidenceImport === 'busy'}
-          <p class="body-text">{m.learning_import_confirm()}</p>
-          <div class="evidence-import-actions flex flex-wrap gap-2">
-            <button
-              type="button"
-              class="btn-primary"
-              disabled={evidenceImport === 'busy'}
-              onclick={() => void importEvidence()}
-              >{evidenceImport === 'busy'
-                ? m.history_importing()
-                : m.learning_import_action()}</button
-            >
-            <button
-              type="button"
-              class="btn-ghost"
-              disabled={evidenceImport === 'busy'}
-              onclick={() => (evidenceImport = 'idle')}>{m.learning_import_cancel()}</button
-            >
+      learning={learningSyncState}
+      synced={unclaimedCount !== null &&
+        trainingSyncState.synced &&
+        !available &&
+        !importing &&
+        !unclaimedError &&
+        guestImport !== 'error'}
+      onSync={syncHistory}
+    >
+      {#if $user && trainingSyncState.owner.startsWith('account:') && trainingSyncState.owner === learningSyncState.owner}
+        {#if guestEvidence.blocked}<p class="field-hint">{m.learning_import_other()}</p>{/if}
+        {#if unclaimedError || guestImport === 'error'}
+          <ErrorAlert message={m.learning_import_error()} />
+        {:else if guestImport === 'done' && !available}
+          <p class="body-text mt-2" role="status">{m.learning_import_done()}</p>
+        {/if}
+        {#if importing}
+          <p role="status">{m.history_importing()}</p>
+        {:else if available && !unclaimedError}
+          <div class="grid gap-2 justify-items-start mt-4">
+            <h3 class="card-title">{m.guest_progress()}</h3>
+            <p class="body-text">{m.history_import_hint({ count: available })}</p>
+            {#if guestImport === 'confirm'}
+              <p class="body-text">{m.learning_import_confirm({ username: $user.username })}</p>
+              {#if guestEvidence.count}<p class="field-hint">{m.learning_guest_boundary()}</p>{/if}
+              <div class="evidence-import-actions flex flex-wrap gap-2">
+                <button type="button" class="btn-primary" onclick={importHistory}
+                  >{m.learning_import_action()}</button
+                >
+                <button type="button" class="btn-ghost" onclick={() => (guestImport = 'idle')}
+                  >{m.learning_import_cancel()}</button
+                >
+              </div>
+            {:else}
+              <button type="button" class="btn-primary" onclick={() => (guestImport = 'confirm')}
+                >{m.history_import()}</button
+              >
+            {/if}
           </div>
-        {:else}<div class="evidence-import-actions flex flex-wrap gap-2">
-            <button type="button" class="btn-ghost" onclick={() => (evidenceImport = 'confirm')}
-              >{m.learning_import_action()}</button
-            >
-          </div>{/if}
+        {/if}
       {/if}
-      {#if evidenceImport === 'done'}<p class="body-text" role="status">
-          {m.learning_import_done()}
-        </p>{/if}
-      {#if evidenceImport === 'error'}<p class="body-text" role="alert">
-          {m.learning_import_error()}
-        </p>{:else if evidenceCountError}<p class="body-text" role="alert">
-          {m.history_sync_error()}
-        </p>{/if}
-    {/if}
-  </section>
+    </SettingsData>
+  {/key}
 {/snippet}
 
 {#snippet status()}
@@ -1089,7 +1072,6 @@
   {preferences}
   {sound}
   {sync}
-  {evidence}
   {account}
   {data}
   {advanced}

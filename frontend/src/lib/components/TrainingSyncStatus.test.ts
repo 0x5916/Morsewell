@@ -67,34 +67,17 @@ describe('training sync presentation', () => {
     expect(body).toContain('3 changes are waiting to sync');
     expect(body).toContain('Permanently rejected records: 2');
     expect(body).toContain('Records blocked by rejected evidence: 4');
-    expect(body).not.toContain('Synced across your devices');
+    expect(body).not.toContain('History synced to your account.');
   });
 
   it('keeps the normal fully synchronized state concise', () => {
     const { body } = render(TrainingSyncStatus, {
       props: { ...account, expanded: true, synced: true, onSync() {} }
     });
-    expect(body).toContain('Synced across your devices');
+    expect(body).toContain('History synced to your account.');
     expect(body).not.toContain('waiting to sync');
     expect(body).not.toContain('permanently rejected');
     expect(body).not.toContain('blocked by');
-  });
-
-  it('keeps manual synchronization and explicit history import in expanded details', () => {
-    const { body } = render(TrainingSyncStatus, {
-      props: {
-        ...account,
-        expanded: true,
-        synced: true,
-        unclaimedCount: 2,
-        onSync() {},
-        onImport() {}
-      }
-    });
-    expect(body).toContain('Synced across your devices');
-    expect(body).toContain('Sync now');
-    expect(body).toContain('2 unclaimed history records');
-    expect(body).toContain('Import history from this device');
   });
 
   it('explains device-only history without account controls for a guest', () => {
@@ -103,9 +86,7 @@ describe('training sync presentation', () => {
         ...account,
         owner: 'unclaimed',
         expanded: true,
-        unclaimedCount: 2,
-        onSync() {},
-        onImport() {}
+        onSync() {}
       }
     });
     expect(body).toContain('Saved on this device');

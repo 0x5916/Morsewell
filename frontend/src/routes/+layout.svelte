@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import '../app.css';
-  import { user, initAuth, logout, getAuthSession } from '#lib/auth.ts';
+  import { user, initAuth, getAuthSession } from '#lib/auth.ts';
   import { AdminMailSession, setAdminMailSession } from '#lib/admin-mail.svelte.ts';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { AUTH_STORAGE_KEYS, UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
@@ -17,7 +17,8 @@
     DEFAULT_OG_IMAGE_WIDTH,
     SITE_NAME
   } from '#lib/seo.ts';
-  import { goto, afterNavigate } from '$app/navigation';
+  import { logoutToHome } from '#lib/logout-to-home.ts';
+  import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import {
     Dumbbell,
@@ -167,16 +168,6 @@
       stopLearningData();
     };
   });
-
-  function handleLogout() {
-    // clearAuthSession runs synchronously inside logout(), so the UI is already
-    // signed out; do not hold the guest-state page behind the network response.
-    const pending = logout();
-    const current = scope.capture();
-    void goto(href('/')).then(() => {
-      if (current()) void pending.catch(() => {});
-    });
-  }
 
   function handlePendingTrainingUnload(event: BeforeUnloadEvent) {
     if (hasPendingTrainingPersistence()) {
@@ -330,7 +321,7 @@
                   >
                   <button
                     type="button"
-                    onclick={() => void handleLogout()}
+                    onclick={logoutToHome}
                     class="user-dropdown-item"
                     role="menuitem"><LogOut size={14} /> {m.nav_logout()}</button
                   >

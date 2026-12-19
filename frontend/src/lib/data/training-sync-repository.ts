@@ -68,6 +68,14 @@ export async function getTrainingInstallationId(db: IDBDatabase): Promise<string
 }
 
 export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) {
+  const ownerBase = ownerKey.split(':', 2).join(':');
+  const foreign = (entry: ImportAssignment) => entry.ownerKey.split(':', 2).join(':') !== ownerBase;
+  // A resumed guest checkpoint can have new answers without journal rows.
+  // Keep them with the account that imported the original session.
+  const foreignSessions = (journal: ImportAssignment[]) =>
+    new Set(
+      journal.filter((entry) => entry.kind === 'session' && foreign(entry)).map((entry) => entry.id)
+    );
   const readQueue = () =>
     withTransaction(db, OWNED_STORES.outbox, 'readonly', (stores) =>
       reqToPromise<FrozenOutboxRecord[]>(
@@ -323,14 +331,13 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           // A journal row from another account keeps the guest copy assigned
           // to that account, but a row left by a retired epoch of this same
           // account must not hide still-present guest history after a reset.
-          const ownerBase = ownerKey.split(':').slice(0, 2).join(':');
+          const journal = await reqToPromise<ImportAssignment[]>(
+            stores[OWNED_STORES.imports].getAll()
+          );
+          const excluded = foreignSessions(journal);
           const assigned = new Set(
-            (await reqToPromise<ImportAssignment[]>(stores[OWNED_STORES.imports].getAll()))
-              .filter(
-                (entry) =>
-                  entry.ownerKey === ownerKey ||
-                  entry.ownerKey.split(':').slice(0, 2).join(':') !== ownerBase
-              )
+            journal
+              .filter((entry) => entry.ownerKey === ownerKey || foreign(entry))
               .map((entry) => `${entry.kind}:${entry.id}`)
           );
           const attempts = await ownedRecords<AttemptEvent>(
@@ -345,6 +352,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
           const nativeSessions = sessions.filter(
             (record) =>
               isNativeSession(record) &&
+              !excluded.has(record.id) &&
               (record.status !== 'in-progress' || sessionsWithAttempts.has(record.id))
           );
           const importableSessions = new Set(nativeSessions.map((record) => record.id));
@@ -358,7 +366,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
         }
       );
     },
-    async importUnclaimed(installationId: string): Promise<number> {
+    async importUnclaimed(installationId: string, isCurrent = () => true): Promise<number> {
       if (!ownerKey.startsWith('account:') || !installationId)
         throw new Error('Device history import requires an account and installation identity');
       const count = await withTransaction(db, allStores, 'readwrite', async (stores) => {
@@ -374,11 +382,13 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
         // Only native, non-empty sessions are importable. An untouched saved
         // guest checkpoint stays resumable on the device; attempts belonging
         // to skipped legacy sessions are never uploaded as orphan events.
+        const excluded = foreignSessions(await reqToPromise(stores[OWNED_STORES.imports].getAll()));
         const importableSessionIds = new Set(
           sessions
             .filter(
               (record) =>
                 isNativeSession(record) &&
+                !excluded.has(record.id) &&
                 (record.status !== 'in-progress' ||
                   unclaimedAttempts.some((attempt) => attempt.sessionId === record.id))
             )
@@ -399,9 +409,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
             );
             if (
               existingJournal &&
-              (existingJournal.ownerKey === ownerKey ||
-                existingJournal.ownerKey.split(':').slice(0, 2).join(':') !==
-                  ownerKey.split(':').slice(0, 2).join(':'))
+              (existingJournal.ownerKey === ownerKey || foreign(existingJournal))
             )
               continue;
             const target =
@@ -490,6 +498,7 @@ export function createTrainingSyncRepository(db: IDBDatabase, ownerKey: string) 
             imported++;
           }
         if (imported) await bumpTrainingContentRevision(stores, ownerKey);
+        if (!isCurrent()) throw new DOMException('Training owner changed', 'AbortError');
         return imported;
       });
       notifyTrainingDataChange(ownerKey, true);

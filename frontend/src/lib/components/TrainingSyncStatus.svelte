@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { online } from 'svelte/reactivity/window';
   import { ChevronRight, CloudCheck, CloudUpload, HardDrive, CircleAlert } from '@lucide/svelte';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -13,10 +14,7 @@
     synced = false,
     expanded = false,
     onSync,
-    onImport,
-    onDiscard,
-    unclaimedCount = 0,
-    importing = false
+    onDiscard
   }: {
     owner: string;
     pending: number;
@@ -29,13 +27,8 @@
     synced?: boolean;
     expanded?: boolean;
     onSync?: () => void;
-    onImport?: () => void;
     onDiscard?: () => void;
-    unclaimedCount?: number;
-    importing?: boolean;
   } = $props();
-
-  let offline = $state(false);
 
   const needsAttention = $derived(
     owner !== 'unclaimed' &&
@@ -43,23 +36,20 @@
   );
 </script>
 
-<svelte:window ononline={() => (offline = false)} />
-
 {#if expanded}
   <aside class="w-full text-secondary type-sm" aria-live="polite">
     {#if owner === 'unclaimed'}
       <p class="sync-state">
         <HardDrive size={16} aria-hidden="true" />{m.history_saved_device()}
       </p>
-    {:else if error}
-      <p class="sync-state">
-        <CircleAlert size={16} aria-hidden="true" />{m.history_sync_error()}
-      </p>
     {:else if syncing}
       <p class="sync-state">
         <CloudUpload size={16} aria-hidden="true" />{m.history_syncing()}
       </p>
-    {:else if pending > 0 || rejected > 0 || blocked > 0}
+    {:else if error || pending > 0 || rejected > 0 || blocked > 0}
+      {#if error}<p class="sync-state">
+          <CircleAlert size={16} aria-hidden="true" />{m.history_sync_error()}
+        </p>{/if}
       <ul class="sync-state sync-issues">
         {#if pending > 0}<li>
             <CloudUpload size={16} aria-hidden="true" />{pending === 1
@@ -84,7 +74,7 @@
           {m.history_sync_discard_rejected()}
         </button>
       {/if}
-    {:else if !synced}
+    {:else if !synced || online.current === false}
       <p class="sync-state">
         <HardDrive size={16} aria-hidden="true" />{m.history_saved_device()}
       </p>
@@ -97,19 +87,10 @@
       <button
         type="button"
         class="btn-ghost"
-        disabled={syncing}
-        onclick={() => {
-          offline = !navigator.onLine;
-          if (!offline) onSync?.();
-        }}>{m.history_sync_now()}</button
+        disabled={syncing || online.current === false}
+        onclick={onSync}>{m.history_sync_now()}</button
       >
-    {/if}
-    {#if offline}<p role="status">{m.history_sync_offline()}</p>{/if}
-    {#if owner !== 'unclaimed' && unclaimedCount > 0 && onImport}
-      <p>{m.history_import_hint({ count: unclaimedCount })}</p>
-      <button type="button" class="btn-ghost" disabled={importing} onclick={onImport}>
-        {importing ? m.history_importing() : m.history_import()}
-      </button>
+      {#if online.current === false}<p role="status">{m.history_sync_offline()}</p>{/if}
     {/if}
   </aside>
 {:else if needsAttention}
@@ -157,6 +138,7 @@
   .sync-details span {
     flex: 1;
   }
+  .sync-state :global(svg),
   .sync-details :global(svg) {
     flex-shrink: 0;
   }

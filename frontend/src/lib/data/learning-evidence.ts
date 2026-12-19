@@ -446,6 +446,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
             })
           );
         await reqToPromise(s.meta.put({ owner, key: 'order', value: order }));
+        if (imported) await bumpContentRevision(s);
         current();
         return imported;
       });

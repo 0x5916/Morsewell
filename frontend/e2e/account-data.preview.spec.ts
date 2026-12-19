@@ -8,7 +8,6 @@ const sectionNames = [
   'Appearance & language',
   'Sound defaults',
   'Sync & storage',
-  'Learning evidence',
   'Account',
   'Account data',
   'Advanced preferences'
@@ -203,7 +202,7 @@ test('desktop Settings sidebar restores a deferred account link and follows brow
   await page.goForward();
   await expect(active).toHaveText('Sound defaults');
   const scrollDistance = await page
-    .locator('#learning-evidence')
+    .locator('#sync-storage')
     .evaluate(
       (section) =>
         Math.ceil(
@@ -213,7 +212,7 @@ test('desktop Settings sidebar restores a deferred account link and follows brow
     );
   await page.mouse.move(900, 350);
   await page.mouse.wheel(0, scrollDistance);
-  await expect(active).toHaveText('Learning evidence');
+  await expect(active).toHaveText('Sync & storage');
   await rail.getByRole('link', { name: 'Account data' }).click();
   await expect(active).toHaveText('Account data');
   await expectAligned();
@@ -266,7 +265,7 @@ test.describe('mobile Settings directory', () => {
     await page.goto('/en/settings#device-recovery');
     const back = page.getByRole('link', { name: 'Back to Settings' });
     await expect(page.locator('#device-recovery h3')).toBeInViewport();
-    await expect(page.locator('#learning-evidence')).toBeHidden();
+    await expect(page.locator('#sync-storage')).toBeVisible();
     await back.tap();
     const directory = page.getByRole('navigation', { name: 'Settings', exact: true });
     await expect(directory.getByRole('link')).toHaveText(
@@ -301,13 +300,31 @@ test.describe('mobile Settings directory', () => {
     await page.setViewportSize({ width: 960, height: 680 });
     await expect(directory.getByRole('link')).toHaveText(sectionNames);
     await expect(directory.locator('a[aria-current="location"]')).toHaveText('Account data');
-    await expect(page.locator('#learning-evidence')).toBeVisible();
+    await expect(page.locator('#sync-storage')).toBeVisible();
     await expect(back).toBeHidden();
     await page.setViewportSize({ width: 959, height: 680 });
     await expect(back).toBeVisible();
-    await expect(page.locator('#learning-evidence')).toBeHidden();
+    await expect(page.locator('#sync-storage')).toBeHidden();
     await expect(section).toBeVisible();
   });
+});
+
+test('the learning recovery link opens one sync section and logout identifies the guest copy', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settings(page, true, { hash: '#learning-evidence', profileReady: Promise.resolve() });
+  const sync = page.locator('#sync-storage');
+  await expect(sync.getByRole('button', { name: 'Sync now' })).toHaveCount(1);
+  await expect(sync).toContainText('History synced to your account.');
+  await page.goto('/en/more');
+  await page.getByRole('button', { name: 'Logout' }).click();
+  await expect(page.getByText(/Signed out on this device/)).toBeVisible();
+  await page.getByRole('link', { name: 'Clear guest progress' }).click();
+  await sync.getByRole('button', { name: 'Clear guest progress' }).click();
+  await expect(sync).toContainText('Account progress and pending uploads are unaffected.');
+  await sync.getByRole('button', { name: 'Cancel' }).click();
+  await expect(sync.getByRole('button', { name: 'Confirm clearing' })).toHaveCount(0);
 });
 
 test('guests have no account data actions', async ({ page }) => {

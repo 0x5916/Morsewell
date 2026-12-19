@@ -5,6 +5,7 @@ import { clearDeletedAccountData, requestTrainingData, resetAccountProgress } fr
 import { trainingEpochKey, getTrainingOwner } from './training-owner';
 import { CW_STORAGE_KEYS } from './storageKeys';
 import { LOCALE_PREFERENCE_STORAGE_KEY } from './locale';
+import { clearGuestProgress } from './data/clear-guest';
 import { clearLearningPartition } from './data/clear-account';
 import { openTrainingDb, reqToPromise, withTransaction } from './data/training-db';
 import { OWNED_STORES } from './data/training-schema';
@@ -110,6 +111,40 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+it('clears guest history and checkpoints without touching account data, assignments or queues', async () => {
+  const snapshot = async () =>
+    Promise.all(
+      dbs.flatMap((db, i) =>
+        owned[i].map(async (name) =>
+          (await rows(db, name)).filter(
+            (row) =>
+              (row.owner ?? row.ownerKey) !== 'unclaimed' ||
+              name.includes('outbox') ||
+              row.key?.startsWith('import')
+          )
+        )
+      )
+    );
+  const original = await snapshot();
+  const journal = await rows(dbs[0], OWNED_STORES.imports);
+  await expect(clearGuestProgress(() => false)).rejects.toThrow();
+  vi.stubGlobal('navigator', {
+    locks: { query: async () => ({ held: [{ name: 'opencw-session:unclaimed:copy' }] }) }
+  });
+  await expect(clearGuestProgress(() => true)).rejects.toThrow('active');
+  vi.stubGlobal('navigator', {});
+  await expectOwners([owner, later, other, 'unclaimed']);
+  await clearGuestProgress(() => true);
+  expect(await snapshot()).toEqual(original);
+  expect(await rows(dbs[0], OWNED_STORES.imports)).toEqual(journal);
+  for (const [i, db] of dbs.entries())
+    for (const name of owned[i].filter((n) => !n.includes('outbox') && !n.includes('meta')))
+      expect((await rows(db, name)).some((row) => row.owner === 'unclaimed')).toBe(false);
+  expect(await rows(dbs[2], 'meta')).not.toContainEqual(
+    expect.objectContaining({ owner: 'unclaimed', key: 'checkpoint:copy' })
+  );
+});
+
 const response = (
   status: number,
   epoch?: number,

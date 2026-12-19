@@ -14,7 +14,6 @@
     preferences,
     sound,
     sync,
-    evidence,
     account,
     data,
     advanced,
@@ -25,7 +24,6 @@
     preferences: SectionBody;
     sound: SectionBody;
     sync: SectionBody;
-    evidence: SectionBody;
     account: SectionBody;
     data: SectionBody;
     advanced: SectionBody;
@@ -36,7 +34,6 @@
     { id: 'preferences', label: m.settings_appearance_title(), body: preferences },
     ...(loaded ? [{ id: 'sound-defaults', label: m.settings_sound_defaults(), body: sound }] : []),
     { id: 'sync-storage', label: m.settings_sync_storage_title(), body: sync },
-    { id: 'learning-evidence', label: m.learning_overview_heading(), body: evidence },
     ...(loaded ? [{ id: 'account', label: m.settings_account_section(), body: account }] : []),
     ...(accountData
       ? [{ id: 'account-data', label: m.settings_account_data_title(), body: data }]
@@ -48,7 +45,10 @@
 
   const url = $derived(page.url);
   const directoryHref = $derived(url.pathname + url.search);
-  const fragment = $derived(browser ? url.hash.slice(1) : '');
+  // Existing learning recovery links now open the combined controls.
+  const fragment = $derived(
+    browser ? (url.hash === '#learning-evidence' ? 'sync-storage' : url.hash.slice(1)) : ''
+  );
   const sectionId = $derived(fragment === 'device-recovery' ? 'sync-storage' : fragment);
   const selected = $derived(sections.some((section) => section.id === sectionId) ? sectionId : '');
   let desktop = $state(true);

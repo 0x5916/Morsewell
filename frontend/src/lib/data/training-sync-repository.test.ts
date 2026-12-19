@@ -545,6 +545,30 @@ describe('Owner-scoped training persistence', () => {
     expect(await sync.getUnclaimedCount()).toBe(2);
     expect(await sync.countPending()).toBe(0);
   });
+  it('keeps later answers to an imported guest session out of a second account', async () => {
+    await createSessionRepository(db).saveSession(session);
+    const guest = createAttemptRepository(db);
+    await guest.saveAttempt(attempt);
+    await createTrainingSyncRepository(db, account).importUnclaimed('device');
+    await guest.saveAttempt({ ...attempt, id: 'next', promptId: 'next' });
+    const second = createTrainingSyncRepository(db, other);
+    expect(await second.getUnclaimedCount()).toBe(0);
+    expect(await second.importUnclaimed('device')).toBe(0);
+    expect(await second.countPending()).toBe(0);
+  });
+
+  it('rolls back history and assignments on an account or epoch change during import', async () => {
+    await createSessionRepository(db).saveSession(session);
+    await createAttemptRepository(db).saveAttempt(attempt);
+    const repo = createTrainingSyncRepository(db, account);
+    await expect(repo.importUnclaimed('device', () => false)).rejects.toMatchObject({
+      name: 'AbortError'
+    });
+    expect(await repo.countPending()).toBe(0);
+    expect(await createSessionRepository(db, account).getSession('session')).toBeNull();
+    expect(await createTrainingSyncRepository(db, other).getUnclaimedCount()).toBe(2);
+  });
+
   it('migrates a stale prior-epoch import journal row and allows explicit re-import', async () => {
     await createSessionRepository(db).saveSession(session);
     await createAttemptRepository(db).saveAttempt(attempt);

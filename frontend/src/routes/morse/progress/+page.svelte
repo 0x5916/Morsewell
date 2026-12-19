@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { trainingSyncState } from '#lib/training-sync.svelte.ts';
   import { SvelteMap } from 'svelte/reactivity';
   import type { ProgressSummary as RetainedSummary } from '#lib/training/v2/progress-summary.ts';
   import type { HistorySessionRecord as RetainedHistory } from '#lib/training/v2/types.ts';
@@ -7,6 +8,7 @@
 
   export interface RetainedProgress {
     owner: string;
+    dataVersion: number;
     summary: RetainedSummary;
     history: RetainedHistory[];
     knownCharacters: string[];
@@ -24,7 +26,8 @@
   const retainedProgress = new SvelteMap<string, RetainedProgress>();
 
   export function retainedProgressFor(owner: string): RetainedProgress | null {
-    return retainedProgress.get(owner) ?? null;
+    const data = retainedProgress.get(owner);
+    return data?.dataVersion === trainingSyncState.dataVersion ? data : null;
   }
 
   export function retainProgress(data: RetainedProgress): void {
@@ -57,11 +60,7 @@
   import { CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import InfoTip from '#lib/components/InfoTip.svelte';
-  import {
-    getTrainingOwner,
-    trainingSyncState,
-    subscribeTrainingSync
-  } from '#lib/training-sync.svelte.ts';
+  import { getTrainingOwner, subscribeTrainingSync } from '#lib/training-sync.svelte.ts';
   import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import { SITE_NAME } from '#lib/seo.ts';
@@ -208,6 +207,7 @@
       if (current())
         retainProgress({
           owner,
+          dataVersion: trainingSyncState.dataVersion,
           summary,
           history,
           knownCharacters,
@@ -254,6 +254,14 @@
     <header class="flex items-center justify-between flex-wrap gap-3 w-full text-start">
       <h1 class="page-title training-title">{m.nav_progress()}</h1>
     </header>
+    {#if browser && trainingSyncState.owner === 'unclaimed'}
+      <p class="progress-subtitle">
+        {m.guest_progress()}
+        <a class="link standalone-target" href={localizedHref('/settings#sync-storage')}
+          >{m.guest_clear()}</a
+        >
+      </p>
+    {/if}
     <nav class="section-nav" aria-label={m.nav_progress()}>
       {#each TABS as tab (tab.value)}
         <a

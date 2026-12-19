@@ -254,9 +254,11 @@ export async function importUnclaimedTraining(): Promise<number> {
     const installation = await getTrainingInstallationId(db);
     if (!isAuthSessionCurrent(session) || getTrainingOwner() !== owner)
       throw new DOMException('Training owner changed', 'AbortError');
-    const count = await createTrainingSyncRepository(db, owner).importUnclaimed(installation);
-    if (isAuthSessionCurrent(session)) void syncTrainingNow({ reason: 'local' });
-    return count;
+    // The repository's post-commit notification triggers one automatic upload.
+    return await createTrainingSyncRepository(db, owner).importUnclaimed(
+      installation,
+      () => isAuthSessionCurrent(session) && getTrainingOwner() === owner
+    );
   } finally {
     db.close();
   }

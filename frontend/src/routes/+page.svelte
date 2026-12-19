@@ -178,7 +178,22 @@
   });
 </script>
 
-{#if page.state.accountDeleted && !$user}
+{#if page.state.signedOut && !$user}
+  <div class="page-narrow py-3" role="status">
+    {#if page.state.signedOut === 'blocked'}
+      <CircleAlert size={18} aria-hidden="true" />{m.auth_storage_error()}
+    {:else}
+      <p class="flex items-center gap-2">
+        <CircleCheck class="shrink-0" size={18} aria-hidden="true" />{m.guest_signed_out()}
+      </p>
+      {#if page.state.signedOut === 'waiting'}<p class="mt-2">{m.guest_sync_waiting()}</p>{/if}
+      <a
+        class="link inline-flex items-center min-h-(--answer-target-min)"
+        href={href('/settings#sync-storage')}>{m.guest_clear()}</a
+      >
+    {/if}
+  </div>
+{:else if page.state.accountDeleted && !$user}
   <p class="page-narrow deletion-notice" role="status">
     {#if page.state.accountDeleted === 'cleanup-failed'}
       <CircleAlert size={18} aria-hidden="true" />{m.settings_account_data_cleanup_error()}
@@ -218,6 +233,9 @@
         {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
       </a>
     </header>
+    {#if !$user && trainingSyncState.owner === 'unclaimed'}<p class="field-hint">
+        {m.guest_progress()}
+      </p>{/if}
     <nav aria-label={m.home_go_title()}>
       <ul class="training-links grid gap-3 m-0 p-0 list-none">
         <li>

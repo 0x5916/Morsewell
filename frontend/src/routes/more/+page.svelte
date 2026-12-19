@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { logoutToHome } from '#lib/logout-to-home.ts';
   import {
     ChevronRight,
     Cloud,
@@ -15,15 +14,12 @@
     Radio
   } from '@lucide/svelte';
   import { getAdminMailSession } from '#lib/admin-mail.svelte.ts';
-  import { createSessionScope } from '#lib/session-scope.ts';
-  import { logout, user } from '#lib/auth.ts';
+  import { user } from '#lib/auth.ts';
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import { MorseTableIcon, ProfileIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
 
   const adminMail = getAdminMailSession();
-  const scope = createSessionScope();
-  onDestroy(scope.dispose);
   const groups = $derived([
     {
       label: m.more_app_section,
@@ -60,13 +56,6 @@
       ]
     }
   ]);
-
-  async function handleLogout() {
-    const pending = logout();
-    const current = scope.capture();
-    await pending;
-    if (current()) await goto(href('/'));
-  }
 </script>
 
 <div class="page-narrow page-stack">
@@ -93,7 +82,7 @@
   {/each}
   <div class="account-actions flex items-center flex-wrap gap-4">
     {#if $user}
-      <button type="button" class="btn-ghost" onclick={() => void handleLogout()}
+      <button type="button" class="btn-ghost" onclick={logoutToHome}
         ><LogOut size={18} aria-hidden="true" />{m.nav_logout()}</button
       >
     {:else}
