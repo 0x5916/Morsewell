@@ -1,12 +1,33 @@
 <script lang="ts">
   import { ArrowLeft, ArrowRight, Check, X } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
-  import { PUBLIC_DISCORD_INVITE_URL } from '#lib/public-config.ts';
+  import { PUBLIC_DISCORD_INVITE_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
+  import { TEST_ENVIRONMENT_NOTICE_STORAGE_KEY } from '#lib/test-environment.ts';
+  import { hasPendingLocaleCanonicalization } from '#lib/i18n.svelte.ts';
+  import {
+    readWhatsNewVersion,
+    rememberWhatsNewSeen,
+    shouldAutoOpenWhatsNew
+  } from '#lib/whats-new.ts';
   import DiscordInvite from './DiscordInvite.svelte';
   import ReleaseArt from './ReleaseArt.svelte';
   import { SITE_NAME } from '#lib/seo.ts';
 
-  let { compact = false }: { compact?: boolean } = $props();
+  let {
+    compact = false,
+    automatic = false,
+    ready = false,
+    hasActivity = false,
+    activeTraining = false,
+    afterTraining = false
+  }: {
+    compact?: boolean;
+    automatic?: boolean;
+    ready?: boolean;
+    hasActivity?: boolean;
+    activeTraining?: boolean;
+    afterTraining?: boolean;
+  } = $props();
   const release = import.meta.env.RELEASE;
   const pages = [
     ['lessons', m.news_lessons, m.news_lessons_body],
@@ -21,11 +42,38 @@
   let opener: HTMLElement | null = null;
   let index = $state(0);
   let visible = $state(false);
+  let autoChecked = false;
   const last = $derived(index === count - 1);
+
+  $effect(() => {
+    if (!automatic || autoChecked || !ready) return;
+    if (typeof window === 'undefined' || hasPendingLocaleCanonicalization()) return;
+    try {
+      if (
+        PUBLIC_TEST_ENVIRONMENT === 'true' &&
+        sessionStorage.getItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) !== '1'
+      )
+        return;
+    } catch {
+      return;
+    }
+    autoChecked = true;
+    if (
+      shouldAutoOpenWhatsNew({
+        release,
+        versionState: readWhatsNewVersion(),
+        hasExistingActivity: hasActivity,
+        hasActiveTraining: activeTraining,
+        afterTraining
+      })
+    )
+      visible = true;
+  });
 
   function show(element: HTMLDialogElement) {
     dialog = element;
     dialog.showModal();
+    rememberWhatsNewSeen(release);
   }
 
   function navigate(event: KeyboardEvent) {
@@ -43,21 +91,23 @@
   }
 </script>
 
-<span class="release-info" class:compact>
-  <span class="release-version">{release}</span>
-  <span aria-hidden="true">·</span>
-  <button
-    type="button"
-    class="release-link"
-    title={m.news_title()}
-    aria-label={`${SITE_NAME} ${release} · ${m.news_title()}`}
-    onclick={(event) => {
-      opener = event.currentTarget;
-      visible = true;
-    }}
-    aria-haspopup="dialog">{m.news_title()}</button
-  >
-</span>
+{#if !automatic}
+  <span class="release-info" class:compact>
+    <span class="release-version">{release}</span>
+    <span aria-hidden="true">·</span>
+    <button
+      type="button"
+      class="release-link"
+      title={m.news_title()}
+      aria-label={`${SITE_NAME} ${release} · ${m.news_title()}`}
+      onclick={(event) => {
+        opener = event.currentTarget;
+        visible = true;
+      }}
+      aria-haspopup="dialog">{m.news_title()}</button
+    >
+  </span>
+{/if}
 
 {#if visible}
   {@const [scene, title, body] = pages[index]}
@@ -69,6 +119,7 @@
       const target = opener;
       opener = null;
       visible = false;
+      rememberWhatsNewSeen(release);
       index = 0;
       if (target?.isConnected) target.focus({ preventScroll: true });
     }}

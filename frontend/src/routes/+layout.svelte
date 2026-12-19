@@ -49,6 +49,7 @@
   import { subscribeTrainingEpoch, tryGetTrainingOwner } from '#lib/training-owner.ts';
   import LocalDataRecovery from '#lib/components/LocalDataRecovery.svelte';
   import { navigationDestination } from '#lib/navigation.ts';
+  import { noteTrainingRoute } from '#lib/whats-new.ts';
   import { ProfileIcon, ProgressIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -213,7 +214,8 @@
     }
   }
 
-  afterNavigate(() => {
+  afterNavigate(({ to }) => {
+    noteTrainingRoute(to?.route.id);
     void initializeBrowserLanguage().catch(() => {
       // A failed optional canonical navigation must not interrupt app startup.
     });

@@ -129,3 +129,64 @@ test('the localized home page leaves release notes closed', async ({ page }) => 
   await expect(page.locator('.welcome')).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
 });
+
+test('a previous release auto-opens once and dismissal persists locally', async ({ page }) => {
+  await page.addInitScript((stored) => {
+    if (!localStorage.getItem('morsewell.whats-new'))
+      localStorage.setItem('morsewell.whats-new', stored);
+  }, 'v0.0.9');
+  await page.goto('/en');
+  const modal = page.getByRole('dialog', { name: 'What’s new' });
+  await expect(modal).toBeVisible();
+  await modal.getByRole('button', { name: 'Close' }).click();
+  await expect(modal).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('morsewell.whats-new'))).toBe(release);
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(modal).toHaveCount(0);
+  await page
+    .getByRole('contentinfo')
+    .getByRole('button', { name: /What’s new/ })
+    .click();
+  await expect(modal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('morsewell.whats-new', 'v0.0.8'));
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(modal).toBeVisible();
+});
+
+test('legacy lesson progress identifies an existing learner', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('learn.lesson', '4'));
+  await page.goto('/en');
+  await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+});
+
+test('training suppresses automatic announcements until the next Home visit', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('morsewell.whats-new', 'v0.0.9'));
+  await page.goto('/en/morse/practice', { waitUntil: 'networkidle' });
+  const modal = page.getByRole('dialog', { name: 'What’s new' });
+  await expect(modal).toHaveCount(0);
+  await page.locator('.navbar-brand').click();
+  await expect(page).toHaveURL(/\/en$/);
+  await expect(modal).toHaveCount(0);
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(modal).toBeVisible();
+});
+
+test('a lesson session suppresses automatic announcements on the following Home visit', async ({
+  page
+}) => {
+  await page.addInitScript(() => localStorage.setItem('morsewell.whats-new', 'v0.0.9'));
+  await page.goto('/en/morse/learn/session?step=1', { waitUntil: 'networkidle' });
+  const modal = page.getByRole('dialog', { name: 'What’s new' });
+  await expect(modal).toHaveCount(0);
+  await page.getByRole('button', { name: 'End session', exact: true }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByRole('button', { name: 'End session', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await page.locator('.navbar-brand').click();
+  await expect(page).toHaveURL(/\/en$/);
+  await expect(modal).toHaveCount(0);
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(modal).toBeVisible();
+});

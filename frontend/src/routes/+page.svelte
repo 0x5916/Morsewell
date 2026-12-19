@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import WhatsNew from '#lib/components/WhatsNew.svelte';
   import {
     ArrowRight,
     ChevronRight,
@@ -27,8 +28,12 @@
   import * as m from '#lib/paraglide/messages.js';
   import { subscribeTrainingSync, trainingSyncState } from '#lib/training-sync.svelte.ts';
   import { getTrainingOwner, tryGetTrainingOwner } from '#lib/training-owner.ts';
+  import { consumeTrainingVisit, hasLegacyLearningActivity } from '#lib/whats-new.ts';
 
   const snapshot = $derived(learningData.snapshot);
+  const learningSettled = $derived(
+    learningData.snapshot !== null || learningData.phase === 'failed'
+  );
 
   // Keep the prerendered landing page until local history chooses a layout.
   // Authenticated learners get a neutral dashboard placeholder instead of the
@@ -56,6 +61,22 @@
   let shellOwner: string | null = null;
   let activeDb: IDBDatabase | null = null;
   let recentReview = $state(false);
+  let afterTraining = $state(false);
+  let legacyActivity = $state(false);
+  // Use loaded local history, never the pre-paint home-history-hint, to identify existing learners.
+  const hasExistingActivity = $derived(
+    Boolean(
+      legacyActivity ||
+      dashboard?.hasActivity ||
+      dashboard?.unfinishedSession ||
+      dashboard?.savedSession ||
+      snapshot?.hasProspectiveEvidence ||
+      snapshot?.knownCharacters.length
+    )
+  );
+  const hasActiveTraining = $derived(
+    Boolean(dashboard?.unfinishedSession || dashboard?.savedSession)
+  );
   const lessonLink = $derived(
     homeLessonLink({
       dashboard,
@@ -161,6 +182,8 @@
   });
 
   onMount(() => {
+    legacyActivity = hasLegacyLearningActivity();
+    afterTraining = consumeTrainingVisit();
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync(({ owner, version }) => {
@@ -177,6 +200,14 @@
     };
   });
 </script>
+
+<WhatsNew
+  automatic
+  ready={!loading && learningSettled}
+  hasActivity={hasExistingActivity}
+  activeTraining={hasActiveTraining}
+  {afterTraining}
+/>
 
 {#if page.state.signedOut && !$user}
   <div class="page-narrow py-3" role="status">
