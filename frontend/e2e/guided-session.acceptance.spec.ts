@@ -112,7 +112,8 @@ async function checkRecall(page: Page, expected: string, touch: boolean) {
   }
   if (touch) await prompt.getByRole('button', { name: expected, exact: true }).tap();
   else {
-    await input.fill('a');
+    // Exercise a stray keystroke. Firefox implements fill() with IME composition events.
+    await input.press('a');
     await expect(input).toHaveValue('');
     await expect(prompt.getByText('Use only these lesson characters: K, M.')).toBeVisible();
     await input.fill(expected);
