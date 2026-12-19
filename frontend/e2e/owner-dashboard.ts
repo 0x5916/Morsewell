@@ -74,10 +74,7 @@ try {
       await expect(page.locator('main').getByRole('link', { name: 'Login' })).toBeVisible();
       await access(page, 401);
       await login(page, owner);
-      await page
-        .getByRole('dialog', { name: 'What’s new' })
-        .getByRole('button', { name: 'Close' })
-        .click();
+      await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
       if (viewport.width > 800) {
         await page.getByRole('button', { name: owner, exact: true }).press('Enter');
         await page.getByRole('menuitem', { name: 'Admin', exact: true }).press('Enter');
