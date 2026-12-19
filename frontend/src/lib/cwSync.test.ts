@@ -291,16 +291,53 @@ describe('settings synchronization session boundaries', () => {
     expect(readClientPageSettings(1, 40, 'de').language).toBe('auto');
   });
 
-  it('persists an explicit signed-in language choice for other devices but not for guests', async () => {
+  it('preserves the server lesson on language changes and skips guests', async () => {
     localStorage.setItem(lessonKey(ALICE_ID), '7');
     setAccount('alice');
     await savePageLanguagePreference('de', 40);
-    expect(savePageSettings).toHaveBeenCalledWith({ language: 'de', cur_lesson: 7 });
+    expect(savePageSettings).toHaveBeenCalledWith({ language: 'de', cur_lesson: 3 });
     vi.mocked(savePageSettings).mockClear();
     localStorage.removeItem(AUTH_STORAGE_KEYS.username);
     localStorage.removeItem(AUTH_STORAGE_KEYS.accessToken);
     await savePageLanguagePreference('de', 40);
     expect(savePageSettings).not.toHaveBeenCalled();
+  });
+
+  it('does not send a language choice across an account switch', async () => {
+    const pending = deferred<typeof settings>();
+    vi.mocked(getSettings).mockReturnValueOnce(pending.promise);
+    const save = savePageLanguagePreference('ja', 40);
+    await vi.waitFor(() => expect(getSettings).toHaveBeenCalled());
+    setAccount('bob');
+    pending.resolve(settings);
+    await expect(save).rejects.toMatchObject({ name: 'AbortError' });
+    expect(savePageSettings).not.toHaveBeenCalled();
+  });
+
+  it('retries an offline language edit without uploading a stale lesson', async () => {
+    vi.mocked(getSettings).mockRejectedValueOnce(new Error('offline'));
+    await expect(savePageLanguagePreference('de', 40)).rejects.toThrow('offline');
+    await reconcileSettingsWithServer({
+      maxLesson: 40,
+      fallbackLanguagePreference: 'en',
+      onLocale: vi.fn()
+    });
+    expect(savePageSettings).toHaveBeenCalledWith({ language: 'de', cur_lesson: 3 });
+  });
+
+  it('does not restore a stale language after an explicit save', async () => {
+    const stale = deferred<typeof settings>();
+    vi.mocked(getSettings).mockReturnValueOnce(stale.promise);
+    const onLocale = vi.fn();
+    const reconcile = reconcileSettingsWithServer({
+      maxLesson: 40,
+      fallbackLanguagePreference: 'en',
+      onLocale
+    });
+    await savePageLanguagePreference('de', 40);
+    stale.resolve(settings);
+    await reconcile;
+    expect(onLocale).not.toHaveBeenCalled();
   });
 
   it('fences restore results after switching accounts', async () => {

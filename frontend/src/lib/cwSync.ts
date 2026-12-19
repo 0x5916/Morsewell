@@ -94,31 +94,48 @@ export function touchLocalPageSettingsUpdatedAt(isoTimestamp: string = nowIso())
   writeLocalUpdatedAt(pageStorageKey(PAGE_SETTINGS_UPDATED_AT_STORAGE_KEY), isoTimestamp);
 }
 
-/**
- * A language change is a synced page-settings change: apply it, then stamp the
- * local timestamp so the reconcile pass pushes it. Stamping stays at the
- * user-action call sites — the reconcile pass applies server values through
- * `onLocale` and must not mark them local. The theme is device-local and
- * deliberately does not stamp.
- */
+// A language edit does not make a cached lesson more recent. Keep its
+// retry marker separate from the timestamp for a full page-settings save.
+function pendingLanguageKey() {
+  return pageStorageKey(PAGE_SETTINGS_UPDATED_AT_STORAGE_KEY) + '.language';
+}
+
 export function applyPageLanguagePreference(
   preference: LocalePreference,
   onLocale: (preference: LocalePreference, options?: { navigate?: boolean }) => void
 ): void {
   onLocale(preference);
-  touchLocalPageSettingsUpdatedAt();
+  if (getTrainingOwner() === 'unclaimed') touchLocalPageSettingsUpdatedAt();
 }
 
-/** Persist an explicit signed-in language choice so other devices adopt it. */
+let languageWrite = Promise.resolve();
+
 export async function savePageLanguagePreference(
   preference: LocalePreference,
   maxLesson: number
 ): Promise<void> {
-  if (!getTrainingOwner().startsWith('account:')) return;
-  await savePageSettings({
-    language: normalizeLocalePreference(preference),
-    cur_lesson: readStoredLesson(maxLesson)
+  const owner = getTrainingOwner();
+  if (!owner.startsWith('account:')) return;
+  const session = getAuthSession();
+  const key = pendingLanguageKey();
+  const language = normalizeLocalePreference(preference);
+  storageSet(key, language);
+  // Serialize rapid choices so an earlier POST cannot finish last.
+  const write = languageWrite.then(async () => {
+    assertAuthSessionCurrent(session);
+    if (owner !== getTrainingOwner()) return;
+    const { page_settings } = await getSettings();
+    assertAuthSessionCurrent(session);
+    if (owner !== getTrainingOwner()) return;
+    const lesson = normalizeLesson(page_settings.cur_lesson, maxLesson);
+    await savePageSettings({ language, cur_lesson: lesson });
+    assertAuthSessionCurrent(session);
+    if (owner !== getTrainingOwner() || storageGet(key) !== language) return;
+    storageSet(pageStorageKey(CW_STORAGE_KEYS.lesson), String(lesson));
+    storageSet(key, '');
   });
+  languageWrite = write.catch(() => {});
+  return write;
 }
 
 function pageStorageKey(key: string) {
@@ -243,6 +260,7 @@ export async function reconcileSettingsWithServer(args: {
 
   const session = getAuthSession();
   const owner = getTrainingOwner();
+  const languageAtStart = languageWrite;
   const settings = await getSettings();
   assertAuthSessionCurrent(session);
 
@@ -268,7 +286,13 @@ export async function reconcileSettingsWithServer(args: {
     }
   }
 
-  if (owner !== getTrainingOwner()) return;
+  // Ignore a settings snapshot overtaken by a language choice.
+  if (owner !== getTrainingOwner() || languageAtStart !== languageWrite) return;
+  const pendingLanguage = storageGet(pendingLanguageKey());
+  if (pendingLanguage) {
+    await savePageLanguagePreference(normalizeLocalePreference(pendingLanguage), args.maxLesson);
+    return;
+  }
   const localPage = readClientPageSettings(
     readStoredLesson(args.maxLesson),
     args.maxLesson,

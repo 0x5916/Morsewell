@@ -10,7 +10,7 @@ import { openTrainingDb, reqToPromise, withTransaction } from './data/training-d
 import { OWNED_STORES } from './data/training-schema';
 import { openLearningPilotDb } from './data/learning-pilot';
 import { openLearningEvidenceDb } from './data/learning-evidence';
-import { payloadKey } from './data/owned-training';
+import { payloadKey, trainingClockOffset } from './data/owned-training';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   foreignId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -107,6 +107,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   dbs.forEach((db) => db.close());
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 const response = (
@@ -186,7 +187,7 @@ it('recovers from a local storage failure after server commit without repeating 
   await expectOwners([later, other, 'unclaimed']);
 });
 it('carries post-reset pending work and its event manifest into the adopted generation', async () => {
-  const after = new Date(Date.now() + 60_000).toISOString();
+  const after = new Date().toISOString();
   const attempt = {
     schemaVersion: 1,
     id: 'pending-attempt',
@@ -235,10 +236,15 @@ it('carries post-reset pending work and its event manifest into the adopted gene
     payload: session,
     payloadKey: payloadKey(session),
     createdAt: after,
+    clockOffsetMs: trainingClockOffset(),
     retryCount: 0
   });
-  vi.mocked(apiFetch).mockResolvedValue(response(204, 2));
-  await resetAccountProgress(new AbortController().signal);
+  vi.mocked(apiFetch).mockResolvedValue(
+    response(409, 2, { resetAt: new Date(Date.now() - 10000).toISOString() })
+  );
+  await expect(requestTrainingData(owner, '/training/changes')).rejects.toMatchObject({
+    name: 'AbortError'
+  });
   expect(getTrainingOwner()).toBe(later);
   const outbox = (await rows(dbs[0], OWNED_STORES.outbox)).filter((r) => r.ownerKey !== other);
   expect(outbox.map((r) => [r.kind, r.id, r.ownerKey])).toEqual(
@@ -256,7 +262,8 @@ it('carries post-reset pending work and its event manifest into the adopted gene
 });
 
 it('drops pre-reset pending history and in-progress sessions without leaving orphan attempts', async () => {
-  const boundary = Date.parse('2026-12-18T09:00:00.000Z');
+  const atReset = Date.parse('2026-12-18T09:00:00.000Z');
+  const boundary = { earliest: atReset, latest: atReset, clockOffsetMs: 0 };
   const before = '2026-12-18T08:59:58.000Z';
   const after = '2026-12-18T09:00:02.000Z';
   const putSession = async (id: string, status: string, at: string, eventIds = [id + '-a']) => {
@@ -306,6 +313,7 @@ it('drops pre-reset pending history and in-progress sessions without leaving orp
         payload: attempt,
         payloadKey: payloadKey(attempt),
         createdAt: at,
+        clockOffsetMs: 0,
         retryCount: 0
       });
     } else {
@@ -316,6 +324,7 @@ it('drops pre-reset pending history and in-progress sessions without leaving orp
         payload: session,
         payloadKey: payloadKey(session),
         createdAt: at,
+        clockOffsetMs: 0,
         retryCount: 0
       });
     }
@@ -356,7 +365,8 @@ it('drops pre-reset pending history and in-progress sessions without leaving orp
 });
 
 it('keeps a pre-reset in-progress session that has post-reset activity with all its attempts', async () => {
-  const boundary = Date.parse('2026-12-18T09:00:00.000Z');
+  const atReset = Date.parse('2026-12-18T09:00:00.000Z');
+  const boundary = { earliest: atReset, latest: atReset, clockOffsetMs: 0 };
   const session = {
     schemaVersion: 1,
     id: 'active',
@@ -403,6 +413,7 @@ it('keeps a pre-reset in-progress session that has post-reset activity with all 
       payload: attempt,
       payloadKey: payloadKey(attempt),
       createdAt: attempt.createdAt,
+      clockOffsetMs: 0,
       retryCount: 0
     });
   }
@@ -428,6 +439,7 @@ it.each([3_600_000, -3_600_000])(
   async (offset) => {
     const realNow = Date.parse('2026-12-18T10:00:00.000Z');
     const realReset = realNow - 5_000;
+    vi.stubGlobal('performance', { timeOrigin: realNow, now: () => 0 });
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(realNow + offset);
     try {
       const localTime = (real: number) => new Date(real + offset).toISOString();
@@ -463,6 +475,7 @@ it.each([3_600_000, -3_600_000])(
           payload: session,
           payloadKey: payloadKey(session),
           createdAt: at,
+          clockOffsetMs: trainingClockOffset(),
           retryCount: 0
         });
       }
@@ -490,14 +503,84 @@ it.each([3_600_000, -3_600_000])(
   }
 );
 
-it('rejects adoption when reliable reset metadata is missing', async () => {
-  vi.mocked(apiFetch).mockResolvedValueOnce(
-    new Response(null, { status: 409, headers: { 'X-Training-Epoch': '2' } })
+it.each([
+  'delayed response',
+  'clock moved back',
+  'clock moved forward',
+  'legacy queue',
+  'future event',
+  'missing metadata',
+  'malformed metadata',
+  'future reset',
+  'later legacy settings stamp'
+])('adopts without replaying uncertain work after %s', async (scenario) => {
+  const now = Date.parse('2026-12-18T10:00:00Z');
+  let elapsed = 0;
+  vi.stubGlobal('performance', { timeOrigin: now, now: () => elapsed });
+  const offset =
+    scenario === 'clock moved back' ? 120000 : scenario === 'clock moved forward' ? -120000 : 0;
+  vi.spyOn(Date, 'now').mockImplementation(() => now + elapsed);
+  const at = new Date(now - 2000 + offset).toISOString();
+  const session = { id: 'offline', status: 'completed', completedAt: at, eventIds: ['a1'] };
+  await put(dbs[0], OWNED_STORES.sessions, { ...session, ownerKey: owner });
+  await put(dbs[0], OWNED_STORES.attempts, { ownerKey: owner, id: 'a1', sessionId: session.id });
+  await put(dbs[0], OWNED_STORES.outbox, {
+    ownerKey: owner,
+    kind: 'session',
+    id: session.id,
+    payload: session,
+    createdAt: scenario === 'future event' ? new Date(now - 3000).toISOString() : at,
+    clockOffsetMs: scenario === 'legacy queue' ? undefined : offset
+  });
+  await put(dbs[2], 'outbox', { owner, id: 'observation', record: { id: 'observation' } });
+  await put(dbs[2], 'meta', { owner, key: 'checkpoint:copy', value: { draft: 'K' } });
+  // A downloaded row from a fast peer has no local outbox entry.
+  await put(dbs[0], OWNED_STORES.sessions, {
+    ownerKey: owner,
+    id: 'deleted',
+    status: 'completed',
+    completedAt: new Date(now + 60000).toISOString()
+  });
+  vi.mocked(apiFetch).mockImplementationOnce(async () => {
+    if (scenario === 'delayed response') elapsed = 6000;
+    if (scenario === 'missing metadata')
+      return new Response(null, { status: 410, headers: { 'X-Training-Epoch': '2' } });
+    const age =
+      scenario === 'future reset'
+        ? -1000
+        : ['later legacy settings stamp', 'clock moved back'].includes(scenario)
+          ? 1000
+          : 5000;
+    return response(409, 2, {
+      resetAt: scenario === 'malformed metadata' ? '0' : new Date(now - age).toISOString(),
+      serverTime: new Date(now).toISOString()
+    });
+  });
+  await expect(requestTrainingData(owner, '/training/changes')).rejects.toMatchObject({
+    name: 'AbortError'
+  });
+  expect(getTrainingOwner()).toBe(later);
+  for (const store of [OWNED_STORES.sessions, OWNED_STORES.attempts, OWNED_STORES.outbox])
+    expect((await rows(dbs[0], store)).filter((r) => r.id !== 'row')).toEqual([]);
+  const recovery = owner + ':recovery';
+  expect(
+    (await rows(dbs[0], OWNED_STORES.meta)).filter((r) => r.ownerKey === recovery)
+  ).toMatchObject([
+    {
+      key: 'session:offline',
+      value: { session, attempts: [{ id: 'a1' }], pending: [{ payload: session }] }
+    }
+  ]);
+  expect(await rows(dbs[2], 'meta')).toContainEqual(
+    expect.objectContaining({ owner: recovery, key: 'observation' })
   );
-  await expect(requestTrainingData(owner, '/training/changes')).rejects.toThrow(
-    'Training reset metadata unavailable'
-  );
-  expect(getTrainingOwner()).toBe(owner);
+  expect(await rows(dbs[2], 'meta')).toContainEqual({
+    owner: recovery,
+    key: 'checkpoint:copy',
+    value: { draft: 'K' }
+  });
+  await clearDeletedAccountData(later);
+  await expectOwners([other, 'unclaimed']);
 });
 
 it('erases every deleted-account generation, dedicated preferences, and its guest journals', async () => {

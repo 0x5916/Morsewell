@@ -8,13 +8,19 @@ import {
   type FrozenOutboxRecord
 } from './owned-training';
 
+export interface ResetWindow {
+  earliest: number;
+  latest: number;
+  clockOffsetMs: number;
+}
+
 // The training, pilot and evidence databases all use compound owner-first keys.
 // Guest and other account ranges must never be included in an account erasure.
 export async function clearLearningPartition(
   owner: string,
   deleting = false,
   nextOwner?: string,
-  carryAfter?: number
+  boundary?: ResetWindow
 ) {
   if (!/^account:[\da-f-]{36}(:[1-9]\d*)?$/i.test(owner)) throw new Error('Invalid account owner');
   const base = owner.split(':').slice(0, 2).join(':');
@@ -33,11 +39,18 @@ export async function clearLearningPartition(
     try {
       const stores = journal === 'history' ? [...names, OWNED_STORES.imports] : names;
       await withTransaction(db, stores, 'readwrite', async (s) => {
-        // A generation adoption fences the retired generation. Work recorded
-        // after the reset boundary is still the learner's recoverable offline
-        // work and is re-keyed into the new generation; records from before
-        // the reset are intentionally discarded with the retired history.
-        const boundary = carryAfter ?? Number.POSITIVE_INFINITY;
+        // Recovery metadata is never scanned as history, guest imports or
+        // upload work. Account deletion still covers this owner range.
+        const recovery = owner + ':recovery';
+        if (journal === 'evidence' && nextOwner) {
+          for (const row of await reqToPromise(s.meta.getAll(keys)))
+            if (row.key.startsWith('checkpoint:') && row.value)
+              await reqToPromise(s.meta.put({ ...row, owner: recovery }));
+          const pending = await reqToPromise(s.outbox.index('owner').getAll(owner));
+          for (const row of pending)
+            if (row.record)
+              await reqToPromise(s.meta.put({ owner: recovery, key: row.id, value: row }));
+        }
         const carried = new Map<
           string,
           {
@@ -68,14 +81,23 @@ export async function clearLearningPartition(
           const localAttempts = await reqToPromise<
             { id: string; sessionId?: string; [key: string]: unknown }[]
           >(s[OWNED_STORES.attempts].index('ownerKey').getAll(owner));
-          const time = (value: unknown) => {
-            if (!value || typeof value !== 'object') return 0;
-            for (const field of ['completedAt', 'occurredAt', 'startedAt', 'createdAt']) {
-              const parsed = Date.parse(String((value as Record<string, unknown>)[field] ?? ''));
-              if (Number.isFinite(parsed)) return parsed;
-            }
-            return 0;
-          };
+          function classify(row: FrozenOutboxRecord) {
+            // Wall-clock timestamps alone cannot establish order after a
+            // clock correction. Require a matching independent clock sample.
+            if (
+              !boundary ||
+              row.clockOffsetMs === undefined ||
+              Math.abs(row.clockOffsetMs - boundary.clockOffsetMs) > 5
+            )
+              return 'unknown';
+            const payload = row.payload;
+            const stamp = 'createdAt' in payload ? payload.createdAt : payload.completedAt;
+            const event = Date.parse(stamp ?? '');
+            if (!(event <= Date.parse(row.createdAt))) return 'unknown';
+            const at = event - row.clockOffsetMs;
+            if (at < boundary.earliest) return 'before';
+            return at > boundary.latest ? 'after' : 'unknown';
+          }
           const attemptsBySession = new Map<
             string,
             { id: string; sessionId?: string; [key: string]: unknown }[]
@@ -109,14 +131,57 @@ export async function clearLearningPartition(
                 record.id,
                 record.payload as unknown as Record<string, unknown>
               );
+          for (const row of queued) {
+            if (
+              row.kind === 'attempt' &&
+              row.payload &&
+              keep('attempt', row.id) &&
+              'sessionId' in row.payload &&
+              !sessionCandidates.has(row.payload.sessionId) &&
+              classify(row) !== 'before'
+            )
+              await reqToPromise(
+                s[OWNED_STORES.meta].put({
+                  ownerKey: recovery,
+                  key: `attempt:${row.id}`,
+                  value: row
+                })
+              );
+          }
           for (const [id, session] of sessionCandidates) {
             const sessionAttempts = attemptsBySession.get(id) ?? [];
             const inProgress = session.status === 'in-progress';
+            if (!keep('session', id)) continue;
+            const pendingSession = queuedByKey.get(`session:${id}`);
+            const pendingAttempts = new Set(
+              sessionAttempts.map((a) => queuedByKey.get(`attempt:${a.id}`))
+            );
+            const pending = [...pendingAttempts, pendingSession].filter(
+              (row): row is FrozenOutboxRecord => !!row?.payload
+            );
+            // A downloaded session can have any device timestamp. Never
+            // promote it based on the timestamp or on a stray attempt.
             const active = inProgress
-              ? time(session) > boundary ||
-                sessionAttempts.some((attempt) => time(attempt) > boundary)
-              : time(session) > boundary;
-            if (!active || !keep('session', id)) continue;
+              ? pending.some((row) => classify(row) === 'after')
+              : pendingSession?.payload && classify(pendingSession) === 'after';
+            if (!active) {
+              if (
+                pending.some((row) => classify(row) !== 'before') ||
+                (inProgress && !pending.length)
+              )
+                await reqToPromise(
+                  s[OWNED_STORES.meta].put({
+                    ownerKey: recovery,
+                    key: `session:${id}`,
+                    value: {
+                      session,
+                      attempts: sessionAttempts.filter((a) => a.ownerKey === owner),
+                      pending
+                    }
+                  })
+                );
+              continue;
+            }
             carried.set(`session:${id}`, {
               kind: 'session',
               store: OWNED_STORES.sessions,
@@ -187,6 +252,7 @@ export async function clearLearningPartition(
               id: String(record.id),
               payload: record,
               payloadKey: stablePayloadKey(record),
+              clockOffsetMs: original?.clockOffsetMs,
               createdAt: original?.createdAt ?? new Date().toISOString(),
               retryCount: original?.permanentError ? (original.retryCount ?? 0) : 0,
               ...(original?.permanentError

@@ -531,3 +531,32 @@ func TestConcurrentMigrationFailsWithClearError(t *testing.T) {
 		t.Fatalf("concurrent ApplyMigrations error = %v, want another-migration-running error", err)
 	}
 }
+
+func TestResetMetadataUpgrade(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{Migrations: embeddedMigrations(t)[:2]})
+	db := openTestDB(t, dsn)
+	mustExec(t, db, `
+		INSERT INTO users(id, username, email, password)
+		SELECT gen_random_uuid(), name, name || '@example.invalid', ''
+		FROM unnest(ARRAY['initial','edited','missing','zero']) AS name;
+		INSERT INTO page_settings(id,user_id,lang,cur_lesson,updated_at)
+		SELECT gen_random_uuid(),id,'de',7,CASE WHEN username='zero' THEN
+			'0001-01-01T00:00:00Z'::timestamptz ELSE '2026-12-01T00:00:00Z' END
+		FROM users WHERE username <> 'missing';
+		INSERT INTO training_sync_state(user_id,feed_epoch,last_revision)
+		SELECT id,CASE WHEN username='initial' THEN 1 ELSE 3 END,17 FROM users;
+		INSERT INTO learning_evidence_sync_state(user_id,feed_epoch,last_revision)
+		SELECT user_id,feed_epoch,last_revision FROM training_sync_state;`)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	mustExec(t, db, "UPDATE page_settings SET updated_at = now()")
+	applyEmbedded(t, dsn, ApplyOptions{})
+	for _, table := range []string{"training_sync_state", "learning_evidence_sync_state"} {
+		count := querySingle[int](t, db, `SELECT count(*) FROM `+table+` s JOIN users u ON s.user_id=u.id
+			WHERE last_revision=17 AND feed_epoch=CASE WHEN username='initial' THEN 1 ELSE 3 END
+			AND reset_at IS NOT DISTINCT FROM CASE WHEN username='edited' THEN '2026-12-01T00:00:00Z'::timestamptz END`)
+		if count != 4 {
+			t.Errorf("%s: %d of 4 generations preserved with expected legacy metadata", table, count)
+		}
+	}
+}
