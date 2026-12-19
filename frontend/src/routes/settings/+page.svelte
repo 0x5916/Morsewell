@@ -31,6 +31,7 @@
   } from '#lib/training-sync.svelte.ts';
   import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import {
+    ApiError,
     deleteAccount,
     type AccountDeletionProof,
     saveCWSettings,
@@ -100,6 +101,22 @@
   let verificationCode = $state('');
   let verificationSendLoading = $state(false);
   let verificationSendError = $state('');
+  let verificationDeliveryFailed = $state(false);
+  let retrySeconds = $state(0);
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Issuance consumes the account cooldown even if delivery fails or the address changes.
+  function setVerificationCooldown(seconds: number) {
+    clearTimeout(retryTimer);
+    const deadline = Date.now() + seconds * 1000;
+    function tick() {
+      retrySeconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      if (retrySeconds) retryTimer = setTimeout(tick, 1000);
+    }
+    tick();
+  }
+
+  onDestroy(() => clearTimeout(retryTimer));
   let verificationSent = $state(false);
   let verificationCheckLoading = $state(false);
   let verificationCheckError = $state('');
@@ -334,6 +351,7 @@
 
   function resetEmailVerificationState() {
     verificationCode = '';
+    verificationDeliveryFailed = false;
     verificationSent = false;
     verificationSuccess = false;
     verificationSendError = '';
@@ -428,6 +446,7 @@
       callSignSaved = emailSaved = pageSaved = cwSaved = false;
       callSignError = emailError = pageError = cwError = '';
       verificationSendLoading = verificationCheckLoading = false;
+      setVerificationCooldown(0);
       resetEmailVerificationState();
       loading = true;
     }
@@ -542,7 +561,7 @@
 
   async function requestEmailVerificationCode() {
     const current = sessionScope.capture();
-    if (emailSaving || verificationSendLoading || verificationCheckLoading) return;
+    if (emailSaving || verificationSendLoading || verificationCheckLoading || retrySeconds) return;
     const submittedEmail = initialEmail;
     if (emailDirty) {
       verificationSendError = m.settings_email_verify_save_email_first();
@@ -554,6 +573,8 @@
     }
 
     verificationSendLoading = true;
+    verificationDeliveryFailed = false;
+    verificationCheckError = '';
     verificationSendError = '';
     verificationSent = false;
     verificationSuccess = false;
@@ -561,12 +582,20 @@
     try {
       await sendVerificationEmail();
       if (!current()) return;
+      setVerificationCooldown(60);
       if (emailDirty || initialEmail !== submittedEmail) return;
+      verificationCode = '';
       verificationSent = true;
-      sessionScope.later(() => (verificationSent = false), 8000);
     } catch (err) {
       if (!current()) return;
-      verificationSendError = localizeApiError(err, () => m.settings_save_error());
+      if (err instanceof ApiError && err.code === 'VERIFICATION_RATE_LIMITED') {
+        setVerificationCooldown(err.retryAfterSeconds ?? 60);
+        return;
+      }
+      verificationDeliveryFailed =
+        !(err instanceof ApiError) || err.code === 'VERIFICATION_SEND_FAILED';
+      if (verificationDeliveryFailed && err instanceof ApiError) setVerificationCooldown(60);
+      verificationSendError = localizeApiError(err, () => m.api_error_verification_send_failed());
     } finally {
       if (current()) verificationSendLoading = false;
     }
@@ -597,8 +626,7 @@
       await verifyEmail(code);
       if (!current() || emailDirty || initialEmail !== submittedEmail) return;
       emailVerified = true;
-      verificationCode = '';
-      verificationSent = false;
+      resetEmailVerificationState();
       verificationSuccess = true;
       sessionScope.later(() => (verificationSuccess = false), 5000);
     } catch (err) {
@@ -947,15 +975,23 @@
               type="button"
               class="btn-primary settings-btn-compact"
               onclick={requestEmailVerificationCode}
-              disabled={verificationSendLoading || emailDirty}
+              disabled={verificationSendLoading ||
+                verificationCheckLoading ||
+                emailSaving ||
+                emailDirty ||
+                retrySeconds > 0}
             >
               {verificationSendLoading
                 ? m.settings_saving()
-                : verificationSent
-                  ? m.settings_email_verify_code_sent()
+                : retrySeconds > 0
+                  ? m.settings_email_verify_retry({ seconds: retrySeconds })
                   : m.settings_email_verify_send_code()}
             </button>
           </div>
+
+          {#if verificationSent}
+            <p role="status">{m.settings_email_verify_code_sent()}</p>
+          {/if}
 
           <form onsubmit={submitEmailVerification} class="settings-form settings-verification-form">
             <div class="field">
@@ -975,7 +1011,10 @@
                 <button
                   type="submit"
                   class="btn-primary settings-btn-compact"
-                  disabled={verificationCheckLoading || emailDirty}
+                  disabled={verificationCheckLoading ||
+                    verificationSendLoading ||
+                    emailSaving ||
+                    emailDirty}
                 >
                   {verificationCheckLoading
                     ? m.settings_saving()
@@ -990,6 +1029,9 @@
 
         {#if verificationSendError}
           <ErrorAlert message={verificationSendError} />
+          {#if verificationDeliveryFailed}
+            <a class="link" href="mailto:contact@morsewell.com">contact@morsewell.com</a>
+          {/if}
         {/if}
         {#if verificationCheckError}
           <ErrorAlert message={verificationCheckError} />

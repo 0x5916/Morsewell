@@ -16,12 +16,15 @@ export class ApiError extends Error {
 
   code: string;
 
-  constructor(code: string, status: number, body: unknown) {
+  readonly retryAfterSeconds?: number;
+
+  constructor(code: string, status: number, body: unknown, retryAfterSeconds?: number) {
     super(code);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -44,7 +47,13 @@ async function throwApiError(
 ): Promise<never> {
   const body = await parseJsonBody<unknown>(res).catch(() => null);
   assertAuthSessionCurrent(session);
-  throw new ApiError(extractErrorCodeFromBody(body) ?? fallback, res.status, body);
+  const retry = Number(res.headers.get('Retry-After'));
+  throw new ApiError(
+    extractErrorCodeFromBody(body) ?? fallback,
+    res.status,
+    body,
+    Number.isSafeInteger(retry) && retry > 0 ? retry : undefined
+  );
 }
 
 async function readJson<T>(res: Response, fallback: string, session: AuthSession): Promise<T> {
