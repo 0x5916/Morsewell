@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Check,
+    Delete,
     Headphones,
     LockKeyhole,
     Mail,
@@ -12,6 +13,7 @@
     Sun
   } from '@lucide/svelte';
   import { KEY_ROWS } from './keyboard-layout';
+  import { lesson_key_space } from '#lib/paraglide/messages.js';
   import { getLessonChars } from '#lib/training/sequence.ts';
 
   const lessonKeys = getLessonChars(6);
@@ -38,19 +40,20 @@
     <Check x={293} y={73} size={30} color="var(--on-accent)" />
   {:else if scene === 'keys'}
     {#each KEY_ROWS as row, r (row.id)}
-      <g transform="translate({row.id === 'home' ? 46 : 31} {15 + r * 30})">
+      <g transform="translate({31 + row.offset * 30} {15 + r * 30})">
         {#each row.keys as key, i (key)}
           {@const active = lessonKeys.includes(key)}
+          {@const x = (row.id === 'utility' && i >= 2 ? i + 6 : i) * 30}
           <g class:pop={active} style:animation-delay={i * 70 + 'ms'}>
             <rect
-              x={i * 30}
+              {x}
               width="28"
               height="26"
               rx="4"
               fill={active ? 'currentColor' : 'var(--bg-surface)'}
             />
             <text
-              x={14 + i * 30}
+              x={14 + x}
               y="18"
               text-anchor="middle"
               fill={active ? 'var(--on-accent)' : 'var(--text-muted)'}
@@ -60,8 +63,12 @@
         {/each}
       </g>
     {/each}
-    <rect x="61" y="135" width="238" height="26" rx="4" fill="var(--bg-surface)" />
-    <rect x="301" y="135" width="28" height="26" rx="4" fill="var(--bg-surface)" />
+    <rect x="271" y="105" width="58" height="26" rx="4" fill="var(--bg-surface)" />
+    <Delete x={293} y={111} size={14} color="var(--text-muted)" opacity={0.55} />
+    <rect x="91" y="135" width="178" height="26" rx="4" fill="var(--bg-surface)" />
+    <text x="180" y="153" text-anchor="middle" fill="var(--text-muted)" opacity=".55"
+      >{lesson_key_space()}</text
+    >
   {:else if scene === 'sync'}
     <Monitor x={30} y={40} size={96} strokeWidth={1.2} />
     <Smartphone x={236} y={40} size={96} strokeWidth={1.2} />

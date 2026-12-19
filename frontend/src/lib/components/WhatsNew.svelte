@@ -136,7 +136,7 @@
     justify-content: space-between;
   }
   header {
-    margin: -0.5rem -0.5rem var(--space-2) var(--space-1);
+    margin-bottom: var(--space-2);
     font-size: var(--text-sm);
   }
   header span {
@@ -219,12 +219,26 @@
     background: var(--accent);
   }
   footer {
-    flex-wrap: wrap;
     gap: var(--space-1);
+  }
+  @media (width > 30rem) {
+    footer {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+    }
+    footer .btn-primary {
+      justify-self: end;
+    }
+    .steps:has(:nth-child(6)) + .btn-primary {
+      padding-inline: var(--space-1);
+    }
   }
   @media (max-width: 30rem) {
     dialog {
       padding-inline: 8px;
+    }
+    footer {
+      flex-wrap: wrap;
     }
     .steps {
       order: -1;
