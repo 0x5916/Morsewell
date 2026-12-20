@@ -4,7 +4,7 @@ interface OfflineCacheOptions {
   assets: readonly string[];
   routes: readonly string[];
   storage: Pick<CacheStorage, 'open'>;
-  fetch: (request: Request) => Promise<Response>;
+  fetch: (request: Request, init?: RequestInit) => Promise<Response>;
   /** Reject documents whose referenced build assets this worker cannot serve. */
   belongsToBuild?: (html: string) => boolean;
 }
@@ -45,7 +45,9 @@ export function createOfflineCache(options: OfflineCacheOptions) {
       }
 
       try {
-        const response = await options.fetch(request);
+        // Documents are network-first, so never let the browser's heuristic
+        // HTTP cache satisfy a navigation from an older deployment.
+        const response = await options.fetch(request, { cache: 'no-cache' });
         const publicResponse = !/\b(?:private|no-store)\b/i.test(
           response.headers.get('Cache-Control') ?? ''
         );

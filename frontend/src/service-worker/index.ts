@@ -47,13 +47,23 @@ const handleRequest = createOfflineCache({
   assets: BUILD_ASSETS,
   routes: [...ROUTE_PATHS, ...localizedPaths(ROUTE_PATHS)],
   storage: caches,
-  fetch: (request) => fetch(request),
+  fetch: (request, init) => fetch(request, init),
   belongsToBuild
 });
 
 self.addEventListener('install', (event: ExtendableEvent) => {
-  // Let existing clients finish their audio session before this worker activates.
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)));
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        // Revalidate every shell file. A fresh cache entry must not inherit a
+        // document that the browser still has from the previous deployment.
+        cache.addAll(PRECACHE_ASSETS.map((path) => new Request(path, { cache: 'reload' })))
+      )
+      // The complete replacement shell is ready. Activate it without waiting
+      // for old clients, which can remain open in the installed app.
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event: ExtendableEvent) => {

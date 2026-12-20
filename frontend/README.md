@@ -11,7 +11,8 @@ Home, Lessons, Practice, and Progress shells are precached in all five locales;
 other known pages become available offline after an online visit.
 API, authenticated, and cross-origin requests bypass caching. On activation, the
 worker removes older Morsewell caches, including legacy private entries, while
-preserving unrelated caches. Existing tabs finish before the new worker activates.
+preserving unrelated caches. A fully precached replacement worker activates
+without waiting for old clients, which may stay open in an installed app.
 The [web app manifest](static/manifest.webmanifest) supplies the Morsewell install name,
 standalone display mode, and 192/512 icons; the service worker is
 registered after page load and controls the page after the first reload.

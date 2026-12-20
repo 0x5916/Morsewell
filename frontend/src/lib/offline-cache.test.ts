@@ -124,6 +124,14 @@ describe('offline cache strategies', () => {
     expect(f.storage.open).toHaveBeenCalledWith('morsewell-test');
   });
 
+  it('revalidates network responses instead of trusting the HTTP cache', async () => {
+    for (const request of [new Request(asset), navigation()]) {
+      const f = fixture();
+      await f.handle(request);
+      expect(f.fetch).toHaveBeenCalledWith(request, { cache: 'no-cache' });
+    }
+  });
+
   it('falls back to the same document shell across query changes', async () => {
     const f = fixture();
     f.entries.set(route, html('matching shell'));
