@@ -3,6 +3,7 @@
   import { getLocaleLongLabel } from '#lib/locale.ts';
   import { GITHUB_URL, SITE_NAME } from '#lib/seo.ts';
   import * as m from '#lib/paraglide/messages.js';
+  import DiscordInvite from './DiscordInvite.svelte';
   import WhatsNew from './WhatsNew.svelte';
 
   let {
@@ -25,7 +26,7 @@
 >
   <div class="footer-inner">
     {#if variant === 'full'}
-      <div class="footer-groups" style:--footer-rows={1 + Math.max(primaryLinks.length, 4)}>
+      <div class="footer-groups" style:--footer-rows={1 + Math.max(primaryLinks.length, 5)}>
         <nav aria-labelledby="footer-explore-title">
           <h2 id="footer-explore-title">{m.footer_explore()}</h2>
           <ul class="footer-links">
@@ -47,6 +48,7 @@
                 >{m.footer_link_github()}</a
               >
             </li>
+            <li><DiscordInvite /></li>
           </ul>
         </nav>
       </div>
@@ -73,6 +75,7 @@
       <div class="footer-minimal-links">
         <a href={href('/about')}>{m.nav_about()}</a>
         <a href={GITHUB_URL} rel="noopener noreferrer" target="_blank">{m.footer_link_github()}</a>
+        <DiscordInvite />
       </div>
       <WhatsNew compact />
     {/if}
@@ -137,7 +140,10 @@
     align-items: center;
     justify-items: start;
   }
-  a {
+  .footer-links li:empty {
+    display: none;
+  }
+  :is(.footer-links, .footer-minimal-links) :global(a) {
     display: inline-flex;
     align-items: center;
     min-height: var(--footer-link-height, var(--nav-control-height));
@@ -146,7 +152,7 @@
     color: var(--text-secondary);
     overflow-wrap: anywhere;
   }
-  a:hover {
+  :is(.footer-links, .footer-minimal-links) :global(a:hover) {
     color: var(--accent);
     text-decoration: underline;
     text-underline-offset: 0.15em;
@@ -189,7 +195,7 @@
     font-weight: 600;
   }
   .language-options button:focus-visible,
-  a:focus-visible {
+  :is(.footer-links, .footer-minimal-links) :global(a:focus-visible) {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
   }

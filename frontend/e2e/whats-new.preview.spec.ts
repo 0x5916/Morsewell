@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { release } from '../scripts/release';
+import { GITHUB_URL } from '../src/lib/seo';
 
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
 
@@ -13,6 +14,41 @@ async function configureInvite(page: Page, invite: string) {
 }
 
 for (const invite of ['', 'https://discord.gg/fixture']) {
+  test(`footers and mobile More use the ${invite ? 'configured' : 'empty'} invite`, async ({
+    page
+  }) => {
+    await configureInvite(page, invite);
+    const discord = invite ? ['Join us on Discord'] : [];
+    const footer = page.getByRole('contentinfo');
+    await page.goto('/en', { waitUntil: 'networkidle' });
+    const projectLinks = footer.getByRole('navigation', { name: 'Morsewell' });
+    await expect(projectLinks.getByRole('link')).toHaveText([
+      'About',
+      'Resources & settings',
+      'Privacy policy',
+      'GitHub',
+      ...discord
+    ]);
+    if (invite) await expect(projectLinks.getByRole('link').last()).toHaveAttribute('href', invite);
+
+    await page.goto('/en/more', { waitUntil: 'networkidle' });
+    await expect(footer.getByRole('link')).toHaveText(['About', 'GitHub', ...discord]);
+    if (invite) await expect(footer.getByRole('link').last()).toHaveAttribute('href', invite);
+
+    await page.setViewportSize({ width: 375, height: 844 });
+    await expect(footer).toBeHidden();
+    const community = page.locator('section').filter({ hasText: 'Community' });
+    await expect(community.getByRole('link')).toHaveText(['Forum', ...discord]);
+    if (invite) await expect(community.getByRole('link').last()).toHaveAttribute('href', invite);
+    const project = page.locator('section').filter({ hasText: 'The project' });
+    await expect(project.getByRole('link')).toHaveText(['About', 'GitHub']);
+    await expect(project.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/en/about');
+    await expect(project.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', GITHUB_URL);
+    await expect(project.locator('.release-version')).toHaveText(release);
+    await project.getByRole('button', { name: /What’s new/ }).click();
+    await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+  });
+
   test(`release tour and forum share the ${invite ? 'configured' : 'empty'} invite`, async ({
     page
   }) => {
@@ -33,7 +69,7 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await expect(modal.getByRole('heading')).toHaveText(/keyboard/);
     await modal.getByRole('button', { name: 'Previous' }).click();
     await expect(modal.getByRole('heading')).toHaveText('Smoother lessons');
-    const link = page.getByRole('link', { name: 'Join us on Discord' });
+    const link = modal.getByRole('link', { name: 'Join us on Discord' });
     for (let i = 1; i < (invite ? 6 : 5); i++)
       await modal.getByRole('button', { name: 'Next' }).click();
     if (invite) await expect(link).toHaveAttribute('href', invite);
@@ -59,8 +95,9 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await page.keyboard.press('Escape');
     await expect(version).toBeFocused();
     await page.goto('/en/forum', { waitUntil: 'networkidle' });
-    if (invite) await expect(link).toHaveAttribute('href', invite);
-    else await expect(link).toHaveCount(0);
+    const forumInvite = page.getByRole('main').getByRole('link', { name: 'Join us on Discord' });
+    if (invite) await expect(forumInvite).toHaveAttribute('href', invite);
+    else await expect(forumInvite).toHaveCount(0);
   });
 }
 
