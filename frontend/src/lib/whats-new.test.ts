@@ -53,6 +53,12 @@ describe('What’s New automatic announcements', () => {
     ['legacy activity', { hasExistingActivity: true }, true],
     ['previous release', { versionState: version('v0.1.0') }, true],
     ['same release', { hasExistingActivity: true, versionState: version('v0.2.0') }, false],
+    [
+      'stable release after RC1',
+      { release: 'v0.1.0', versionState: version('v0.1.0-rc.1'), hasExistingActivity: true },
+      false
+    ],
+    ['later release after RC1', { versionState: version('v0.1.0-rc.1') }, true],
     ['active training', { hasExistingActivity: true, hasActiveTraining: true }, false],
     ['after training', { hasExistingActivity: true, afterTraining: true }, false],
     [
