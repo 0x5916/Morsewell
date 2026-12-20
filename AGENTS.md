@@ -2,6 +2,12 @@
 
 This repository contains the sound-first Morsewell trainer. See [README.md](README.md) for the project map and document ownership; read [frontend/AGENTS.md](frontend/AGENTS.md) before frontend work.
 
+## Engineering principles
+
+- Choose the simplest correct implementation.
+- Reuse existing configuration, translations, and components.
+- Add abstractions, defensive logic, or dependencies only when a concrete requirement calls for them.
+
 ## Boundaries
 
 - Keep SvelteKit 3 with Svelte 5, the static adapter, and the Go backend. Do not migrate frameworks or runtimes.

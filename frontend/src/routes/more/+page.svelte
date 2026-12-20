@@ -1,6 +1,7 @@
 <script lang="ts">
   import { logoutToHome } from '#lib/logout-to-home.ts';
   import {
+    ArrowUpRight,
     ChevronRight,
     Cloud,
     Info,
@@ -15,9 +16,12 @@
   } from '@lucide/svelte';
   import { getAdminMailSession } from '#lib/admin-mail.svelte.ts';
   import { user } from '#lib/auth.ts';
+  import DiscordInvite from '#lib/components/DiscordInvite.svelte';
+  import WhatsNew from '#lib/components/WhatsNew.svelte';
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import { MorseTableIcon, ProfileIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
+  import { GITHUB_URL } from '#lib/seo.ts';
 
   const adminMail = getAdminMailSession();
   const groups = $derived([
@@ -30,10 +34,11 @@
     },
     {
       label: m.more_community_section,
-      links: [
-        { path: '/forum', label: m.nav_forum, icon: MessageSquare },
-        { path: '/about', label: m.nav_about, icon: Info }
-      ]
+      links: [{ path: '/forum', label: m.nav_forum, icon: MessageSquare }]
+    },
+    {
+      label: m.about_project_title,
+      links: [{ path: '/about', label: m.nav_about, icon: Info }]
     },
     {
       label: m.more_personal_section,
@@ -78,6 +83,22 @@
           </li>
         {/each}
       </ul>
+      {#if group.label === m.more_community_section}
+        <div class="min-[960px]:hidden"><DiscordInvite /></div>
+      {:else if group.label === m.about_project_title}
+        <div class="flex flex-col items-start min-[960px]:hidden">
+          <a
+            class="link inline-flex items-center gap-1 text-sm min-h-(--answer-target-min)"
+            href={GITHUB_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {m.footer_link_github()}
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </a>
+          <WhatsNew />
+        </div>
+      {/if}
     </section>
   {/each}
   <div class="account-actions flex items-center flex-wrap gap-4">
