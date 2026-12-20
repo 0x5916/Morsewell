@@ -1,59 +1,37 @@
 # Frontend instructions for coding agents
 
-The root [AGENTS.md](../AGENTS.md) also applies. This file retains frontend implementation requirements; see [README.md](README.md) for setup and architecture.
+Follow the [root rules and checks](../AGENTS.md). See [README.md](README.md) for setup and architecture.
 
 ## Architecture and browser isolation
 
-- Preserve SvelteKit 3 with Svelte 5 and `adapter-static`. Known pages are prerendered for five locales; `/forum/[id]` is the client-rendered fallback exception. Production has no SvelteKit server runtime.
-- Guard `window`, `document`, `localStorage`, `indexedDB`, and Web Audio access with `browser` checks or `onMount`. Never execute browser APIs at module top-level or during prerender.
-- `src/lib/training/` contains pure TypeScript curriculum, timing, lesson building, scoring, mastery, scheduling, and state machines. These domain modules must not depend on Svelte, DOM, or storage.
-- The existing `training/v2/session-controller.svelte.ts` is an explicit orchestration exception: it uses Svelte runes and injected audio/repository ports. Keep domain calculations in the pure modules and browser resource creation in the route/audio/data layers.
-- `src/lib/audio/` schedules `AudioPlan` on the native timeline; `src/lib/data/` owns IndexedDB, repositories, and migrations.
-- `src/lib/components/` receives display state and emits user intent. Components must never calculate mastery, schedule audio nodes, or query IndexedDB directly.
+- Prerender known pages in five locales. Only `/forum/[id]` uses the client fallback. Production has no SvelteKit server.
+- Access browser APIs (including storage and Web Audio) only in browser contexts such as `browser` guards, `onMount` or `$effect`. Never run them at module top level or during prerender.
+- Keep domain logic in `src/lib/training/` pure TypeScript, independent of Svelte, DOM and storage. Only `v2/session-controller.svelte.ts` orchestrates with runes and injected audio/repository ports.
+- Create browser resources in routes, audio or data layers. `src/lib/audio/` schedules `AudioPlan` on the native timeline. `src/lib/data/` owns IndexedDB, repositories and migrations.
+- Components display state and emit intent. Never calculate mastery, schedule audio nodes or query IndexedDB in components.
+- Use Svelte 5 runes and modern component APIs for new code. Prefer callbacks. Use `untrack` for reads that must not rerun effects.
 
-## Svelte 5
+## Localization and design
 
-- Use `$state`, `$derived`, `$effect`, and `$props` runes.
-- Never add Svelte 4 legacy syntax: `let:` slots, `<slot />`, `export let`, or writable-store syntax where runes apply.
-- Use `untrack` inside effects for reactive reads that must not trigger reruns.
-- Prefer explicit function callbacks/rune properties over deprecated `createEventDispatcher`.
+- For message changes, update all five [catalogs](messages/). Translate complete sentences without concatenating fragments. Never edit generated `src/lib/paraglide/`.
+- Follow the [design workflow](../PRODUCT.md#design-workflow) and [brand commitments](../PRODUCT.md#brand-commitments). Reuse [shared tokens](src/app.css) for semantic colors, temperature-aware selections, spacing and radii.
+- Keep color literals in `src/app.css`. Use `var(--token)` in components, never arbitrary utility colors. Use Lucide (`@lucide/svelte`), never emoji icons.
+- Keep cards flat. Only whole-card links or buttons may lift on hover.
 
-## Localization
+## Sound-first accessibility
 
-- Translation source is `messages/{en,de,ja,zh-Hans,zh-Hant}.json`. Never edit generated `src/lib/paraglide/` files.
-- Update all five catalogs for message changes; run `npm run messages:validate` and `npm run check`.
-- Preserve full sentence context for translators; never concatenate localized sentence fragments.
+- Never reveal answers through notation, Morse spelling or animated decoding hints during assessed recall. Pair success/error text with icons.
+- Primary training targets need at least 44 × 44 CSS px (prefer 48 × 48) and at least 8px gaps. Only the [training keyboard](../PRODUCT.md#accessibility--inclusion) is exempt.
+- Preserve [guided](src/lib/components/learning/keyboard.ts) Space replay without scrolling and phase-specific Enter behavior. In [Practice](src/lib/practice/keyboard.ts), preserve spaces and newlines in the copy field and Ctrl/Cmd+Enter to score. Respect native controls and IME composition in both.
+- Keep controls keyboard-focusable with visible `--focus-ring` and no traps. Suppress motion for `prefers-reduced-motion: reduce`.
 
-## Visual system
+## Verification and local skill overrides
 
-- Use the approved Deep Jade palette (`--jade-50` … `--jade-950`) on light neutral Graphite surfaces and neutral charcoal Graphite surfaces in dark mode for `--accent`/`--accent-cta`, semantic `--status-good`/`--status-ok`/`--status-bad`/`--status-extra`, flat surfaces, 2–6px `--radius-*`, and the 4px `--space-*` rhythm.
-- The continuous `-100` … `100` color-temperature control (5° steps) mixes Graphite toward Slate (cool) or Linen (warm) with OKLab `color-mix`. Selected states keep a neutral, temperature-tinted selection surface with Jade accent marks instead of an accent fill.
-- All color literals belong in `src/app.css`. Never hard-code hex colors or arbitrary utility colors in Svelte components; read `var(--token)`.
-- Cards must stay flat without hover/lift unless the whole element is an interactive link or button.
-- Use the installed Lucide icons (`@lucide/svelte`), never emoji UI icons.
+- Follow the [root frontend gates](../AGENTS.md#commands). `verify` includes message validation, `check` and Vitest. Run tests separately for focused iteration or if an earlier gate blocks them.
+- For changed session flows, verify results and exactly one saved session in a browser. Exercise affected interruption and recovery paths.
+- Follow the [artwork approval and social-card checks](README.md#checks-and-builds) before regenerating icons. Preserve the approved card across host rendering differences.
 
-## Sound-first accessibility requirements
+These local rules override the bundled skills for Morsewell.
 
-- Assessed recognition must never show dot/dash notation, Morse spelling, or animated equalizers that decode the answer during recall.
-- Success/error feedback must include text and icons; color alone is insufficient.
-- Primary training targets must be at least 44 × 44 CSS px, preferably 48 × 48, with at least 8px between targets; the in-app training keyboard is the sole documented exception in [PRODUCT.md](../PRODUCT.md).
-- Space replays the active prompt, guarded against scrolling and text composition; Enter submits or continues from feedback.
-- Keep every control keyboard-focusable with visible `--focus-ring` and no keyboard traps.
-- Suppress animations with `prefers-reduced-motion: reduce`; use static transitions.
-
-## Verification
-
-Run with Node 26 (`export PATH="/opt/homebrew/opt/node/bin:$PATH"`):
-
-```sh
-npm run test
-npm run verify
-npm run lint
-npm run build
-```
-
-`verify` includes Vitest; use a separate `test` run for focused iteration or when an earlier gate blocks the full run, without repeating already-passed tests unnecessarily.
-
-Capture exit codes, test counts, and `git status --short` before declaring completion. Document blocked gates accurately; browser interaction is required to verify complete session behavior.
-
-`npm run icons` regenerates the social card as well as the app icons. Byte-identical output requires the approved Avenir Next/Trebuchet MS font stack described in [README.md](README.md); do not replace the approved card when a host rasterizes it differently.
+- `webapp-testing` — Prefer `npm run test:e2e` and existing fixtures. Assert observable readiness. No mandatory `networkidle`, Python, helper or `--help` step. Inspect helper source as needed.
+- `svelte-code-writer` — The skill and [pinned autofixer](README.md#checks-and-builds) are optional for targeted diagnostics. Report unavailable checks and finish independent verification. Single-quote rune arguments without escaping dollars, e.g. `'$state,$derived,$effect'`.

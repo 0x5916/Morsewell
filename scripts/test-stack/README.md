@@ -76,12 +76,12 @@ Use a fresh `reset --yes` before a clean pass. Use `sample` only when forum/hist
 - [ ] Mobile 390 px and 320 px layouts use the bottom navigation without horizontal overflow.
 - [ ] More groups learning, community and personal destinations; theme/language remain in Settings.
 - [ ] All five locales load: English, German, Japanese, Simplified Chinese, Traditional Chinese.
-- [ ] Skip link, focus ring, keyboard traversal, Escape handling, and dialogs behave correctly.
+- [ ] Skip moves focus to main content. Tab and Shift+Tab show visible focus and stay inside open modals. Escape closes dismissible dialogs and restores focus to the trigger.
 - [ ] Light, dark and auto themes apply; reduced-motion preference suppresses motion.
 
 ### Lessons and guided sessions
 
-- [ ] A new account starts at lesson 1 with only the intended characters.
+- [ ] A new account starts at lesson 1 with exactly the characters in [`getLessonChars(1)`](../../frontend/src/lib/training/sequence.ts).
 - [ ] Introductions play the full sound before Continue becomes available.
 - [ ] Recall, contrast, short-group and unscored prompts behave as labelled.
 - [ ] Space replays the active prompt; Enter continues/submits only where appropriate.
@@ -96,7 +96,7 @@ Use a fresh `reset --yes` before a clean pass. Use `sample` only when forum/hist
 
 - [ ] Start, stop, pause, resume, replay and skip work and keep the progress clock coherent.
 - [ ] Character WPM, effective WPM, frequency, start delay and volume changes affect playback.
-- [ ] Dot/dash ratio, character, letter and word spacing sound correct at 5/5, 20/10, 20/20, 50/50.
+- [ ] Record the [audio audit](#audio-measurement) result and any timing failures. Listen at 5/5, 20/10, 20/20 and 50/50 WPM for distinct dots and dashes, clear element, letter and word gaps, and no missing, merged or truncated tones.
 - [ ] Typing works while audio is playing; checking freezes the passage and opens comparison.
 - [ ] Another passage, lesson or context change protects unchecked work.
 - [ ] Save & leave restores the exact passage, settings, context and draft after reload.
@@ -138,7 +138,7 @@ Use a fresh `reset --yes` before a clean pass. Use `sample` only when forum/hist
 - [ ] A verified account creates a thread and reply; both appear for the other account.
 - [ ] Forum rate limiting returns a useful wait message.
 - [ ] Author deletion removes the thread/reply while preserving stable reply pagination.
-- [ ] Empty, loading, not-found and API-error states are usable.
+- [ ] Empty, loading, not-found and API-error views identify the state and keep navigation available. Recoverable failures offer a way to retry.
 
 ### Offline and interruption
 

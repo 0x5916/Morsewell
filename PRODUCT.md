@@ -58,8 +58,8 @@ Morsewell uses a code-first development workflow: the application source is the 
 
 - Inspect the existing routes, shared components, and tokens before proposing changes.
 - For exploratory redesigns, use a separate branch or isolated worktree instead of reworking established screens in place.
-- Preserve established layouts, components, and interactions unless changes are explicitly authorized.
-- Review desktop, mobile, both themes, all five locales, and relevant interaction states in the running application.
+- Preserve layouts, components and interactions outside the requested change.
+- In the running app, verify affected layouts, themes, locales and interaction states. For shared visual changes cover desktop, mobile, both themes and all five locales.
 - Design and implementation are reviewed together as one change; do not maintain a parallel design artifact as the source of truth.
 - Treat reference images as inspiration, not implementation specifications.
 
@@ -73,7 +73,7 @@ Morsewell uses a code-first development workflow: the application source is the 
 
 **Account independence:** Training must remain usable without registration. Synchronization and community features are optional additions.
 
-**Implementation boundaries:** Design must respect existing capabilities and behavior. Do not invent targeted drills, native apps, offline support, analytics, or other unimplemented functionality.
+**Implementation boundaries:** Respect existing behavior and [offline limits](frontend/README.md). Do not invent targeted drills, native apps, analytics, or other unimplemented functionality.
 
 **Morsewell — Learn the code. Communicate well.** Use Morsewell as the product name and `morsewell.com` as its public domain.
 
@@ -88,7 +88,7 @@ Morsewell should feel **clear, approachable, focused, and trustworthy**.
 - **Trust:** Honest progress reporting and no exaggerated claims.
 - **Openness:** Free, independent, Apache-2.0 open source, without advertising or third-party analytics.
 
-Deep Jade is the primary action color on a neutral Graphite canvas. System appearance and the neutral temperature are the defaults; the continuous color-temperature control mixes Graphite toward Slate (cool) or Linen (warm) in OKLab, in both light and dark modes. Selected states use a neutral Graphite selection surface that follows the active temperature, marked with Jade accents, rather than accent-filled controls. Gold is a sparse decorative accent. The exact semantic colors and shared visual tokens live in [app.css](frontend/src/app.css). Preserve the original paddle artwork and favicon geometry and colors; the navigation wordmark is text-only. Use the existing components and visual conventions in the frontend source as the baseline.
+Use the existing components and [shared tokens](frontend/src/app.css). Keep Deep Jade actions on neutral Graphite surfaces and use Gold sparingly for decoration. Default to system appearance and neutral temperature. In both themes, the temperature slider (−100 to 100 in steps of 5) mixes Graphite toward Slate (cool) or Linen (warm) in OKLab. Mark selections with Jade accents on temperature-tinted neutral surfaces. Preserve the original paddle artwork, favicon geometry and colors, and text-only navigation wordmark.
 
 ## Evidence on Hand
 

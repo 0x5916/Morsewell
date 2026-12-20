@@ -41,16 +41,20 @@ For optional Google sign-in, set `PUBLIC_GOOGLE_CLIENT_ID` to the same web clien
 
 ## Checks and builds
 
-For real-device validation, use the private USB preview and disposable API with
-Chrome and TalkBack.
+With Chrome and TalkBack on the private USB preview and disposable API, check
+control announcements and focus order. Replay a prompt, enter an answer and
+reach results without revealing answers during recall. Record the device,
+browser version and any failures.
 
 For repeatable synthetic UI states, run `npm run acceptance` and open
 `http://127.0.0.1:4174/__acceptance`. The chooser replaces only the dedicated
 `morsewell_ui_acceptance` database and test-origin auth/training preferences; close
 other acceptance tabs first. It covers empty/returning/interrupted/completed
 learning, ten-second loading, a Practice save that fails once, unavailable account
-settings, and pending uploads. Finish and check a Practice passage to trigger the
-save failure, then use **Retry save**. Return to the chooser to reset a scenario.
+settings, and pending uploads. In the save-failure scenario, enter a copy and
+choose **Score this passage**. Confirm the failure and zero saved sessions.
+Close the results and choose **Retry saving**. Verify [one saved session and
+no checkpoint](e2e/practice.acceptance.spec.ts). Return to the chooser to reset.
 
 The launcher forces a local mock API (every request returns 503), disables Google
 sign-in, and binds only to loopback. Never enter real credentials here. These
