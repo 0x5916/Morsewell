@@ -30,7 +30,7 @@ const DEFAULT_LOCALIZED_TEXT: Record<Locale, LocalizedSeoText> = {
       "Practice Morse code (CW) with Morsewell's free Koch method trainer. Track WPM progress and join the amateur radio community."
   },
   de: {
-    title: 'Morsewell - Morsecode (CW) Training und Uebung',
+    title: 'Morsewell - Morsecode (CW) Training und Übung',
     description:
       'Lerne Morsecode (CW) mit dem kostenlosen Koch-Trainer von Morsewell. Verfolge deinen WPM-Fortschritt und tausche dich mit der Funk-Community aus.'
   },
@@ -86,9 +86,9 @@ const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
         'What Morsewell is, how the Koch method teaches Morse code at full speed, who builds it, and how your practice data is handled.'
     },
     de: {
-      title: 'Ueber Morsewell - Koch-Methode, Projekt und Autor',
+      title: 'Über Morsewell - Koch-Methode, Projekt und Autor',
       description:
-        'Was Morsewell ist, wie die Koch-Methode Morsecode in vollem Tempo vermittelt, wer dahintersteht und was mit deinen Uebungsdaten passiert.'
+        'Was Morsewell ist, wie die Koch-Methode Morsecode in vollem Tempo vermittelt, wer dahintersteht und was mit deinen Übungsdaten passiert.'
     },
     ja: {
       title: 'Morsewell について | コッホ法と開発の背景',
@@ -169,7 +169,7 @@ const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
     de: {
       title: 'Lektionen | Morsewell Morsecode-Kurs',
       description:
-        'Trainiere Morsecode mit adaptiven Koch-Lektionen, Hoeruebungen und Fortschrittsverfolgung fuer echte CW-Verbesserung.'
+        'Trainiere Morsecode mit adaptiven Koch-Lektionen, Hörübungen und Fortschrittsverfolgung für echte CW-Verbesserung.'
     },
     ja: {
       title: 'レッスン | Morsewell モールス符号コース',
@@ -225,7 +225,7 @@ const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
     de: {
       title: 'Fortschritt · Morsewell',
       description:
-        'Sieh dir deine Morsetrainings-Aktivitaet, die letzten Einheiten und deine Zeichenbeherrschung auf diesem Geraet an.'
+        'Sieh dir deine Morsetrainings-Aktivität, die letzten Einheiten und deine Zeichenbeherrschung auf diesem Gerät an.'
     },
     ja: {
       title: '進捗 · Morsewell',
@@ -275,7 +275,7 @@ const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
     },
     de: {
       title: 'Mehr - Morsewell',
-      description: 'App-Einstellungen, dein Konto, das Design und die Sprache der Oberflaeche.'
+      description: 'App-Einstellungen, dein Konto, das Design und die Sprache der Oberfläche.'
     },
     ja: {
       title: 'その他 - Morsewell',
