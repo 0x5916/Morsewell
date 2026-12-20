@@ -92,9 +92,12 @@
     <div>
       <h2 id="lesson-preview-title">{m.home_preview_title()}</h2>
       <p>{m.home_preview_listen()}</p>
-      <a class="link" href={href('/morse/learn')}>
-        {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
-      </a>
+      <div class="flex flex-wrap gap-x-6">
+        <a class="link" href={href('/morse/learn')}>
+          {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
+        </a>
+        <a class="link" href={href('/morse')}>{m.morse_title()}</a>
+      </div>
     </div>
     <ol role="list">
       {#each lessons as { step, description } (step)}

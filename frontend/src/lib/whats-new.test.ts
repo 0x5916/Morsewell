@@ -48,6 +48,20 @@ const base: Input = {
 const version = (value: string | null, available = true) => ({ available, version: value });
 
 describe('What’s New automatic announcements', () => {
+  it.each(['v0.1.0-rc.1', 'v0.1.0', 'v0.1.1'])(
+    'keeps the announcement dismissed on v0.1.2 after %s',
+    (previous) => {
+      expect(
+        shouldAutoOpenWhatsNew({
+          ...base,
+          release: 'v0.1.2',
+          versionState: version(previous),
+          hasExistingActivity: true
+        })
+      ).toBe(false);
+    }
+  );
+
   it.each<[string, Partial<Input>, boolean]>([
     ['newcomer', {}, false],
     ['legacy activity', { hasExistingActivity: true }, true],
