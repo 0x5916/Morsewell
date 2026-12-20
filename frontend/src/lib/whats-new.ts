@@ -96,7 +96,11 @@ export function shouldAutoOpenWhatsNew({
 }): boolean {
   if (afterTraining || hasActiveTraining || !versionState.available) return false;
   if (versionState.version === release) return false;
-  // The stable release shares RC1's announcement.
-  if (release === 'v0.1.0' && versionState.version === 'v0.1.0-rc.1') return false;
+  // The stable 0.1.0 release and the 0.1.1 patch share RC1's announcement.
+  if (
+    (release === 'v0.1.0' || release === 'v0.1.1') &&
+    (versionState.version === 'v0.1.0' || versionState.version === 'v0.1.0-rc.1')
+  )
+    return false;
   return versionState.version !== null || hasExistingActivity;
 }

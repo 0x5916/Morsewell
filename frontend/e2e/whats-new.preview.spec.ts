@@ -46,7 +46,13 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await expect(project.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', GITHUB_URL);
     await expect(project.locator('.release-version')).toHaveText(release);
     await project.getByRole('button', { name: /What’s new/ }).click();
-    await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'What’s new' });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('morsewell.whats-new'))).toBe(release);
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
   });
 
   test(`release tour and forum share the ${invite ? 'configured' : 'empty'} invite`, async ({
@@ -187,7 +193,7 @@ test('a previous release auto-opens once and dismissal persists locally', async 
   await expect(modal).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
-  await page.evaluate(() => localStorage.setItem('morsewell.whats-new', 'v0.0.8'));
+  await page.addInitScript(() => localStorage.setItem('morsewell.whats-new', 'v0.0.8'));
   await page.reload({ waitUntil: 'networkidle' });
   await expect(modal).toBeVisible();
 });

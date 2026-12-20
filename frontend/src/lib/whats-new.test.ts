@@ -59,6 +59,21 @@ describe('What’s New automatic announcements', () => {
       false
     ],
     ['later release after RC1', { versionState: version('v0.1.0-rc.1') }, true],
+    [
+      'patch release after 0.1.0',
+      { release: 'v0.1.1', versionState: version('v0.1.0'), hasExistingActivity: true },
+      false
+    ],
+    [
+      'patch release after RC1',
+      { release: 'v0.1.1', versionState: version('v0.1.0-rc.1'), hasExistingActivity: true },
+      false
+    ],
+    [
+      'later release after 0.1.0',
+      { release: 'v0.2.0', versionState: version('v0.1.0'), hasExistingActivity: true },
+      true
+    ],
     ['active training', { hasExistingActivity: true, hasActiveTraining: true }, false],
     ['after training', { hasExistingActivity: true, afterTraining: true }, false],
     [
