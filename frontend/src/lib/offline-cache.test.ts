@@ -30,7 +30,9 @@ function fixture(
   };
   const storage = { open: vi.fn(async () => cache as unknown as Cache) };
   const fetch = vi.fn<(request: Request) => Promise<Response>>().mockResolvedValue(network);
+  const previousAsset = vi.fn<() => Promise<Response | undefined>>().mockResolvedValue(undefined);
   const handle = createOfflineCache({
+    previousAsset,
     origin,
     cacheName: 'morsewell-test',
     assets: ['/_app/immutable/app.js'],
@@ -39,7 +41,7 @@ function fixture(
     fetch,
     ...options
   });
-  return { entries, cache, storage, fetch, handle, network };
+  return { entries, cache, storage, fetch, handle, network, previousAsset };
 }
 
 describe('offline cache request boundaries', () => {
@@ -51,6 +53,7 @@ describe('offline cache request boundaries', () => {
         f.handle(navigation(route, { headers: { Authorization: `Bearer ${account}` } }))
       ).toBeNull();
     }
+    expect(f.previousAsset).not.toHaveBeenCalled();
     expect(f.storage.open).not.toHaveBeenCalled();
     expect(f.cache.match).not.toHaveBeenCalled();
     expect(f.fetch).not.toHaveBeenCalled();
@@ -69,6 +72,7 @@ describe('offline cache request boundaries', () => {
   ])('bypasses an ineligible request without opening cache: %s', (request) => {
     const f = fixture();
     expect(f.handle(request)).toBeNull();
+    expect(f.previousAsset).not.toHaveBeenCalled();
     expect(f.storage.open).not.toHaveBeenCalled();
     expect(f.fetch).not.toHaveBeenCalled();
   });
@@ -122,6 +126,27 @@ describe('offline cache strategies', () => {
     expect(f.cache.put.mock.calls[0][0]).toBe(route);
     expect(typeof f.cache.put.mock.calls[0][0]).toBe('string');
     expect(f.storage.open).toHaveBeenCalledWith('morsewell-test');
+  });
+
+  it('revalidates documents but preserves normal HTTP caching for asset misses', async () => {
+    const f = fixture();
+    const page = navigation();
+    await f.handle(page);
+    expect(f.fetch).toHaveBeenCalledWith(page, { cache: 'no-cache' });
+    const chunk = new Request(asset);
+    await f.handle(chunk);
+    expect(f.fetch).toHaveBeenCalledWith(chunk);
+    expect(f.previousAsset).not.toHaveBeenCalled();
+  });
+
+  it('serves a retired chunk offline without reusing old documents or caching unknown files', async () => {
+    const f = fixture();
+    const chunk = new Request(`${origin}/_app/immutable/nodes/5.old.js`);
+    f.previousAsset.mockResolvedValueOnce(new Response('lazy module'));
+    expect(await (await f.handle(chunk))?.text()).toBe('lazy module');
+    expect(f.fetch).not.toHaveBeenCalled();
+    expect(await f.handle(chunk)).toBe(f.network);
+    expect(f.cache.put).not.toHaveBeenCalled();
   });
 
   it('falls back to the same document shell across query changes', async () => {
