@@ -35,46 +35,46 @@ const DEFAULT_LOCALIZED_TEXT: Record<Locale, LocalizedSeoText> = {
       'Lerne Morsecode (CW) mit dem kostenlosen Koch-Trainer von Morsewell. Verfolge deinen WPM-Fortschritt und tausche dich mit der Funk-Community aus.'
   },
   ja: {
-    title: 'Morsewell - Morse (CW) no Renshuu',
+    title: 'Morsewell — モールス信号の聞き取り練習',
     description:
-      'Morsewell no muryo Koch methodo toreena de Morse (CW) o renshuu. WPM no seichou o kiroku shi, amateur radio community ni sanka dekimasu.'
+      'Morsewellなら、コッホ法でモールス信号の聞き取りを無料で練習できます。受信速度や正答率を確認し、フォーラムでほかの学習者と交流しましょう。'
   },
   'zh-Hans': {
-    title: 'Morsewell - Moersi (CW) Xunlian yu Lianxi',
+    title: 'Morsewell — 摩尔斯电码听力练习',
     description:
-      'Shi yong Morsewell mianfei Koch xunlianqi lianxi Moersi ma(CW), genzong WPM jinbu, bing jiaru wuxian dian shequ.'
+      '使用 Morsewell 的免费科赫法课程练习听抄摩尔斯电码，查看收报速度和正确率，在论坛与其他学员交流练习心得。'
   },
   'zh-Hant': {
-    title: 'Morsewell - Moshi (CW) Xunlian yu Lianxi',
+    title: 'Morsewell — 摩斯電碼聽力練習',
     description:
-      'Shi yong Morsewell mianfei Koch xunlianqi lianxi Moshi ma(CW), zhuizong WPM jinbu, bing jiaru yuyu diantai shequ.'
+      '透過 Morsewell 的免費科赫法課程練習聽抄摩斯電碼，查看收報速度和正確率，並在論壇與其他學員交流練習心得。'
   }
 };
 
 const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
   '/': {
     en: {
-      title: `${SITE_NAME} — ${SITE_SLOGAN}`,
+      title: 'Morsewell — Free Morse Code Trainer',
       description:
         'Morsewell is a free Koch-method Morse code trainer: listen at full speed, type what you hear, and watch your accuracy climb. No account needed to start.'
     },
     de: {
-      title: 'Morsewell — Morsecode lernen. Klar kommunizieren.',
+      title: 'Morsewell — Kostenloser Morsecode-Trainer',
       description:
         'Morsewell ist ein kostenloser Morsecode-Trainer nach der Koch-Methode: in vollem Tempo hören, Gehörtes tippen und die Genauigkeit steigern. Ohne Konto nutzbar.'
     },
     ja: {
-      title: 'Morsewell — モールス信号を学び、思いを伝えよう。',
+      title: 'Morsewell — 無料のモールス信号練習サイト',
       description:
         'Morsewellは、コッホ法でモールス信号を耳から学べる無料の練習サイトです。まずは2文字から始め、実際の交信速度で聞こえた文字を入力しましょう。アカウント登録なしで練習でき、この端末に進捗を保存できます。'
     },
     'zh-Hans': {
-      title: 'Morsewell — 学好摩尔斯电码，自如交流。',
+      title: 'Morsewell — 免费摩尔斯电码听力训练工具',
       description:
         'Morsewell 是一款免费的摩尔斯电码听力训练工具。从两个字符开始，用科赫教学法按实际通信速度听音、输入字符，再逐步学习新的字母、数字与标点。无需注册即可开始课程、自由练习听抄，在本机查看学习进度。'
     },
     'zh-Hant': {
-      title: 'Morsewell — 學好摩斯電碼，自在溝通。',
+      title: 'Morsewell — 免費摩斯電碼聽力訓練工具',
       description:
         'Morsewell 是一款免費的摩斯電碼聽力訓練工具。從兩個字元開始，透過科赫教學法按實際通訊速度聽音、輸入字元，再逐步學習新的字母、數字與標點。無須註冊即可開始課程、自由練習聽抄，並在此裝置上查看學習進度。'
     }
@@ -91,19 +91,19 @@ const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
         'Was Morsewell ist, wie die Koch-Methode Morsecode in vollem Tempo vermittelt, wer dahintersteht und was mit deinen Uebungsdaten passiert.'
     },
     ja: {
-      title: 'Morsewell ni tsuite - Koch Methodo to Project',
+      title: 'Morsewell について | コッホ法と開発の背景',
       description:
-        'Morsewell no gaiyou, Koch methodo de Morse o manabu shikumi, kaihatsu sha, renshuu data no toriatsukai ni tsuite setsumei shimasu.'
+        'Morsewell がモールス信号の聞き取りにコッホ法を採用した理由と、実際の交信速度で少しずつ文字を覚える練習方法を紹介します。開発者や、練習記録の保存先についても説明します。'
     },
     'zh-Hans': {
-      title: 'Guanyu Morsewell - Koch Fangfa, Xiangmu yu Zuozhe',
+      title: '关于 Morsewell | 科赫教学法与项目介绍',
       description:
-        'Jieshao Morsewell shi shenme, Koch fangfa ruhe jiao shou Mosi ma, zuozhe shi shui, yiji lianxi shuju ruhe chuli.'
+        '了解 Morsewell 如何用科赫教学法帮助你听懂摩尔斯电码，为什么从两个字符开始就按实际通信速度练习，以及如何逐步增加新字符。你还可以认识开发者，了解练习记录保存在何处。'
     },
     'zh-Hant': {
-      title: 'Guanyu Morsewell - Koch Fangfa, Zhuanan yu Zuozhe',
+      title: '關於 Morsewell | 科赫教學法與專案介紹',
       description:
-        'Jieshao Morsewell shi shenme, Koch fangfa ruhe jiao shou Moshi mima, zuozhe shi shui, yiji lianxi ziliao ruhe chuli.'
+        '瞭解 Morsewell 如何透過科赫教學法幫助你聽懂摩斯電碼，為什麼從兩個字元開始就以實際通訊速度練習，以及如何逐步加入新字元。你也可以認識開發者，瞭解練習紀錄儲存在哪裡。'
     }
   },
   '/privacy': {
@@ -174,17 +174,17 @@ const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
     ja: {
       title: 'レッスン | Morsewell モールス符号コース',
       description:
-        'Koch lesson, listening drill, shinchoku tsuiseki de jissen-teki ni Morse (CW) no nouryoku o nobasu kunren ga dekimasu.'
+        'コッホ法でモールス信号を聞き取る練習をしましょう。最初は K と M の音を聞き分け、聞こえた文字を入力します。正答率を確認しながら、実際の交信速度で少しずつ新しい文字を覚えられます。'
     },
     'zh-Hans': {
       title: '课程 | Morsewell 摩尔斯电码声音识别课程',
       description:
-        'Tongguo zishiying Koch kecheng, tingli lianxi he jindu zhuizong, wending tisheng CW shizhan nengli.'
+        '从分辨 K 和 M 的声音开始，用科赫教学法练习听抄摩尔斯电码。按实际通信速度听一组信号，输入听到的字符，再查看正确率和容易混淆的字符。随着听抄能力提高，课程会逐步加入新字符。'
     },
     'zh-Hant': {
       title: '課程 | Morsewell 摩斯電碼聲音辨識課程',
       description:
-        'Tongguo zishiying Koch kecheng, tingli lianxi he jindu zhuizong, wending tisheng CW shizhan nengli.'
+        '從分辨 K 和 M 的聲音開始，用科赫教學法練習聽抄摩斯電碼。以實際通訊速度聽一組訊號，輸入聽到的字元，再查看正確率和容易混淆的字元。隨著聽抄能力提升，課程會逐步加入新字元。'
     }
   },
   '/morse/practice': {
@@ -253,19 +253,19 @@ const ROUTE_SEO: Record<string, Partial<Record<Locale, LocalizedSeoText>>> = {
         'Stelle Fragen, teile deinen Fortschritt und tausche Tipps mit anderen Funkamateuren und Morsecode-Lernenden im Morsewell-Forum aus.'
     },
     ja: {
-      title: 'Morsewell Forum - Morse to Musen no Community',
+      title: 'Morsewell フォーラム | モールス信号とアマチュア無線',
       description:
-        'Shitsumon, shinchoku no kyoyu, CW no kotsu no kokan ga dekiru Morsewell no community forum desu. Kigaru ni sanka shite, saisho no thread o tatete mimashou.'
+        'モールス信号の聞き取りで迷ったことや、練習の進め方について、Morsewell のフォーラムで質問できます。上達のきっかけや、アマチュア無線での交信に役立つコツも共有しましょう。'
     },
     'zh-Hans': {
-      title: 'Morsewell Luntan - Mosi Ma yu Wuxiandian Shequ',
+      title: 'Morsewell 论坛 | 摩尔斯电码与业余无线电交流',
       description:
-        'Zai Morsewell shequ luntan tiwen, fenxiang jinbu, yu qita wuxiandian aihaozhe jiaoliu Mosi ma xinde.'
+        '听抄摩尔斯电码时总是混淆某些字符？在 Morsewell 论坛提问，与其他学员交流练习方法，分享自己的学习进度。你还可以和业余无线电爱好者聊聊如何把听抄技巧用到实际通联中。'
     },
     'zh-Hant': {
-      title: 'Morsewell Luntan - Moshi Dianma yu Wuxian Shequ',
+      title: 'Morsewell 論壇 | 摩斯電碼與業餘無線電交流',
       description:
-        'Zai Morsewell shequ luntan tiwen, fenxiang jinbu, yu qita yeyu wuxiandian aihaozhe jiaoliu Moshi dianma xinde.'
+        '聽抄摩斯電碼時，總是分不清某些字元的聲音嗎？到 Morsewell 論壇提問，和其他學員交流練習方法、分享學習進度。你也可以跟業餘無線電愛好者聊聊，如何將聽抄技巧運用在實際通聯中。'
     }
   },
   '/more': {

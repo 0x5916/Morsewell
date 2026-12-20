@@ -98,7 +98,7 @@ The repository and acceptance notes document implemented behavior; the frontend 
 
 The About page documents the author's radio amateur background. No verified testimonials, user statistics, performance benchmarks, or partnerships are available.
 
-Compatibility with existing accounts, browser training records and shared links is part of the [domain migration](DEPLOYMENT.md#domain-migration).
+Compatibility with existing accounts, browser training records and shared links is part of the [domain migration](frontend/README.md#domain-migration).
 
 ## Product Principles
 

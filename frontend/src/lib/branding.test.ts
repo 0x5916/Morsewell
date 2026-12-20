@@ -30,17 +30,14 @@ function readCatalog(locale: (typeof LOCALES)[number]): Catalog {
 describe('Morsewell public branding', () => {
   it('uses the canonical public name and repository URL', () => {
     expect(SITE_NAME).toBe('Morsewell');
-    expect(resolveSeoMetadata('/', 'en').title).toBe(
-      'Morsewell — Learn the code. Communicate well.'
-    );
+    expect(resolveSeoMetadata('/', 'en').title).toBe('Morsewell — Free Morse Code Trainer');
     expect(GITHUB_URL).toBe('https://github.com/0x5916/Morsewell');
   });
 
   it.each(LOCALES)('brands required messages in %s', (locale) => {
     const messages = readCatalog(locale);
 
-    const slogan = messages.home_hero_title.replaceAll('\n', ' ');
-    expect(resolveSeoMetadata('/', locale).title).toBe(`${SITE_NAME} — ${slogan}`);
+    expect(resolveSeoMetadata('/', locale).title).toMatch(/Free|Kostenlos|無料|免费|免費/);
 
     for (const key of BRANDED_MESSAGE_KEYS) {
       expect(messages[key], `${locale}.${key}`).toContain('Morsewell');
