@@ -17,7 +17,14 @@ for mode in true false; do
       grep -Fq "\"$value\"" /tmp/config
     done
     if grep -q hidden /tmp/config; then exit 1; fi
+    wget -S -O /dev/null "$base/service-worker.js" 2>/tmp/headers
+    grep -q "Cache-Control: no-store" /tmp/headers
     wget -S -O /tmp/page "$base/en" 2>/tmp/headers
+    grep -q "Cache-Control: no-cache" /tmp/headers
+    asset=$(grep -oE "/_app/immutable/entry/start[.][A-Za-z0-9_-]+[.]js" /tmp/page | head -1)
+    test -n "$asset"
+    wget -S -O /dev/null "$base$asset" 2>/tmp/asset-headers
+    grep -q "Cache-Control: public, max-age=31536000, immutable" /tmp/asset-headers
     grep -q "https://morsewell.com/en" /tmp/page
     wget -O /tmp/robots "$base/robots.txt"
     if [ "$PUBLIC_TEST_ENVIRONMENT" = true ]; then

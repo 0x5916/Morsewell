@@ -241,7 +241,7 @@ describe('Morsewell PWA assets', () => {
       /location = \/service-worker\.js\s*\{[\s\S]*?application\/javascript[\s\S]*?Cache-Control "no-store"/
     );
     expect(nginx).toMatch(
-      /location \/\s*\{[\s\S]*?add_header Cache-Control "no-cache"[\s\S]*?try_files \$uri\.html/
+      /add_header Cache-Control "no-cache" always;\s+[^{}]*include \/etc\/nginx\/morsewell\/robots\//
     );
   });
 });

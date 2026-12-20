@@ -5,6 +5,7 @@ interface OfflineCacheOptions {
   routes: readonly string[];
   storage: Pick<CacheStorage, 'open'>;
   fetch: (request: Request, init?: RequestInit) => Promise<Response>;
+  previousAsset?: (key: string) => Promise<Response | undefined>;
   /** Reject documents whose referenced build assets this worker cannot serve. */
   belongsToBuild?: (html: string) => boolean;
 }
@@ -28,7 +29,17 @@ export function createOfflineCache(options: OfflineCacheOptions) {
 
     const asset = assets.has(url.pathname) && !url.search;
     const document = request.mode === 'navigate' && routes.has(url.pathname);
-    if (!asset && !document) return null;
+    if (!asset && !document) {
+      // Only content-addressed imports may come from a retired build. Never
+      // use its documents, API data, or mutable runtime configuration.
+      if (!url.search && url.pathname.startsWith('/_app/immutable/') && options.previousAsset) {
+        return options
+          .previousAsset(request.url)
+          .catch(() => undefined)
+          .then((cached) => cached ?? options.fetch(request));
+      }
+      return null;
+    }
 
     // Static route queries choose client state, not another document. Store a
     // header-free URL key so neither credentials nor query variants persist.
@@ -47,7 +58,9 @@ export function createOfflineCache(options: OfflineCacheOptions) {
       try {
         // Documents are network-first, so never let the browser's heuristic
         // HTTP cache satisfy a navigation from an older deployment.
-        const response = await options.fetch(request, { cache: 'no-cache' });
+        const response = document
+          ? await options.fetch(request, { cache: 'no-cache' })
+          : await options.fetch(request);
         const publicResponse = !/\b(?:private|no-store)\b/i.test(
           response.headers.get('Cache-Control') ?? ''
         );
