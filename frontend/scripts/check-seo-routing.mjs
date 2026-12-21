@@ -60,7 +60,18 @@ let checks = 0;
 async function expectStatus(path, status, headers, forwarded = true) {
   const response = await request(path, headers, forwarded);
   assert.equal(response.status, status, `${path} expected ${status}, got ${response.status}`);
-  checks += 1;
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assert.equal(response.headers['x-frame-options'], 'DENY');
+  assert.equal(
+    response.headers['content-security-policy'],
+    "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+  );
+  assert.equal(
+    response.headers['referrer-policy'],
+    path.split('?')[0] === '/recover-device.html' ? 'no-referrer' : 'strict-origin-when-cross-origin'
+  );
+  assert.equal(response.headers['permissions-policy'], 'camera=(), microphone=(), geolocation=()');
+  checks += 6;
   return response;
 }
 
@@ -108,6 +119,21 @@ for (const path of pages) {
   assert.ok(robots(response.body)?.includes('index'), `${path} should be indexable`);
   assert.ok(response.body.includes('<html lang="'), `${path} should expose a document language`);
   checks += 2;
+}
+
+const asset = (await request('/en')).body.match(/\/_app\/immutable\/[^"']+\.js/)?.[0];
+assert.ok(asset);
+for (const [path, status, cache] of [
+  ['/en', 200, 'no-cache'],
+  ['/en/forum/example', 200, 'no-cache'],
+  ['/manifest.webmanifest', 200, 'no-cache'],
+  ['/runtime-config.js', 200, 'no-store'],
+  ['/service-worker.js', 200, 'no-store'],
+  [asset, 200, 'public, max-age=31536000, immutable'],
+  ['/_app/immutable/missing.js', 404, 'no-cache']
+]) {
+  assert.equal((await expectStatus(path, status)).headers['cache-control'], cache);
+  checks++;
 }
 
 // The production image must never inherit the test-environment noindex header.
