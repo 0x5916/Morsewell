@@ -17,7 +17,7 @@ ENV PUBLIC_API_BASE=/v1 PRERENDER_ORIGIN=https://morsewell.com
 RUN npm run prepare && npm run verify && npm run build
 
 # The output is a fully static site (prerendered pages, assets, fallback 404).
-FROM nginx:1.31.8-alpine
+FROM nginx:1.31.11-alpine
 
 # CVE-2026-111497: refresh the native decoder even with a cached base image.
 RUN apk add --no-cache "brotli-libs>=1.2.1"
