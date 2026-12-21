@@ -234,6 +234,19 @@ func (h *AuthHandler) issueCode(ctx context.Context, id uuid.UUID, reset *passwo
 					message: "Please wait before requesting another verification email", retryAfter: seconds}
 			}
 		}
+		if reset != nil {
+			// Include superseded codes and failed deliveries. Suppression must
+			// leave the newest pending code and its attempt counter untouched.
+			var issued int64
+			if err := tx.Unscoped().Model(&models.EmailOTP{}).
+				Where("user_id = ? AND created_at > ? AND code LIKE ?", id, now.Add(-time.Hour), resetPrefix+"%").
+				Count(&issued).Error; err != nil {
+				return err
+			}
+			if issued >= 5 {
+				return emailRejected(http.StatusTooManyRequests, common.ErrorCodeVerificationRateLimited, "Hourly reset limit reached")
+			}
+		}
 		generate := h.GenerateCode
 		if generate == nil {
 			generate = utils.GenerateVerificationCode

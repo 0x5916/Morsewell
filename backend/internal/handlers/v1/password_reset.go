@@ -100,7 +100,10 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	if err == nil {
 		err = h.consumeCode(c.Request.Context(), id, resetPrefix+input.Code, nil, &passwordReset{email: input.Email, hash: hash})
 	}
-	if errors.Is(err, utils.ErrUserNotFound) {
+	// Keep account-specific refusals indistinguishable, including expiry and
+	// exhaustion. Source quotas and password capacity are enforced separately.
+	var refusal *emailFailure
+	if errors.As(err, &refusal) && refusal.status < 500 {
 		err = invalidVerification()
 	}
 	if err != nil {

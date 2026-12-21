@@ -82,9 +82,9 @@ These budgets are per process: restart resets history and extra instances multip
 Both public JSON POSTs share login admission, the auth body limit and no-store responses.
 
 - `/v1/auth/request-password-reset` accepts `email`. Valid requests return 200 with the same message for unknown, unverified, Google-only and eligible accounts, including cooldown and mail failures. Only verified password accounts receive a six-digit code.
-- `/v1/auth/reset-password` takes `email`, `code` and `new_password` (8–256 characters). It uses shared password capacity and the verification expiry, attempt and error rules below. Ineligible accounts and reused codes return invalid code. Success returns 200 with a message and issues no tokens.
+- `/v1/auth/reset-password` takes `email`, `code` and `new_password` (8–256 characters). It uses shared password capacity and the verification expiry and attempt rules below. Unknown, ineligible, invalid, expired, exhausted and reused proofs all return `400 VERIFICATION_CODE_INVALID` without Retry-After. Source-wide limits still return 429. Success returns 200 with a message and issues no tokens.
 
-Recovery uses a distinct code prefix in storage and shares the one-minute issuance cooldown. Email and password changes invalidate pending reset codes. Consumption, password replacement and refresh revocation commit together. Access JWTs retain their existing expiry.
+Recovery uses a distinct code prefix in storage and shares the one-minute issuance cooldown. Each account can receive up to five reset issuances per rolling hour, including failed deliveries and superseded codes. Suppression preserves the current code and its attempt count. Email and password changes invalidate pending reset codes. Consumption, password replacement and refresh revocation commit together. Access JWTs retain their existing expiry.
 
 ## Email verification
 
