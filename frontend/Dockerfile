@@ -14,7 +14,7 @@ ENV PUBLIC_API_BASE=/v1 PRERENDER_ORIGIN=https://morsewell.com
 
 # Generate .svelte-kit files in clean build environments, gate on the message,
 # SEO and type checks, then build.
-RUN npm run prepare && npm run verify && npm run build
+RUN npm run prepare && npm run verify && npm run build && node scripts/csp-hashes.mjs > /app/script-hashes
 
 # The output is a fully static site (prerendered pages, assets, fallback 404).
 FROM nginx:1.31.11-alpine
@@ -24,6 +24,7 @@ RUN apk add --no-cache "brotli-libs>=1.2.1"
 
 COPY runtime-config.sh /docker-entrypoint.d/40-morsewell.sh
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/script-hashes /etc/nginx/morsewell/script-hashes
 COPY --from=build /app/build /usr/share/nginx/html
 
 EXPOSE 80

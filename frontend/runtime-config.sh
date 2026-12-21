@@ -54,7 +54,7 @@ fi
 [ "${1:-}" != --check ] || exit 0
 
 root=${1:-/usr/share/nginx/html}
-policy=${2:-/etc/nginx/morsewell/robots}
+policy=${2:-/etc/nginx/morsewell}
 mkdir -p "$policy"
 cat > "$root/runtime-config.js" <<CONFIG
 globalThis.__morsewell = {
@@ -64,6 +64,22 @@ globalThis.__morsewell = {
   PUBLIC_TEST_ENVIRONMENT: "$test_site",
   PUBLIC_OFFICIAL_URL: "$official"
 };
+CONFIG
+
+# Only the validated authority belongs in connect-src, never a proxy path.
+# Observe violations in the browser. No report destination receives user URLs.
+api_origin=
+if [ "$api" != /v1 ]; then
+    authority=${api#*://}
+    api_origin="${api%%:*}://${authority%%/*}"
+fi
+hashes=$(cat "$policy/script-hashes")
+cat > "$policy/csp.conf" <<CONFIG
+map \$sent_http_content_type \$document_policy {
+    default "";
+    ~^text/html "default-src 'self'; script-src 'self' $hashes https://accounts.google.com/gsi/client; connect-src 'self' $api_origin https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'self'; report-to csp";
+}
+add_header Content-Security-Policy-Report-Only \$document_policy always;
 CONFIG
 
 rules="$policy/test-environment.conf"

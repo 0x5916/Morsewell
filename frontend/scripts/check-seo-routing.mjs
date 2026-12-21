@@ -10,6 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 
 const base = new URL(process.argv[2] ?? process.env.SEO_BASE_URL ?? 'http://127.0.0.1:8089');
 const publicOrigin = 'https://morsewell.com';
@@ -68,9 +69,25 @@ async function expectStatus(path, status, headers, forwarded = true) {
   );
   assert.equal(
     response.headers['referrer-policy'],
-    path.split('?')[0] === '/recover-device.html' ? 'no-referrer' : 'strict-origin-when-cross-origin'
+    path.split('?')[0] === '/recover-device.html'
+      ? 'no-referrer'
+      : 'strict-origin-when-cross-origin'
   );
   assert.equal(response.headers['permissions-policy'], 'camera=(), microphone=(), geolocation=()');
+  const trial = response.headers['content-security-policy-report-only'];
+  if (response.headers['content-type']?.startsWith('text/html')) {
+    assert.ok(trial?.includes("script-src 'self'"), path);
+    assert.ok(!trial.match(/script-src [^;]*'unsafe-(inline|eval)'/), path);
+    checks += 2;
+    for (const [, body] of response.body.matchAll(/<script>([\s\S]*?)<\/script>/gi)) {
+      const digest = createHash('sha256').update(body).digest('base64');
+      assert.ok(trial.includes(`'sha256-${digest}'`), `${path} inline script missing from trial`);
+      checks++;
+    }
+  } else {
+    assert.equal(trial, undefined);
+    checks++;
+  }
   checks += 6;
   return response;
 }

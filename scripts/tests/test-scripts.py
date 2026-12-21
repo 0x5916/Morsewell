@@ -214,6 +214,7 @@ def check_check_env_accept(_tmp):
 
 
 def check_public_config(tmp):
+    Path(tmp, "script-hashes").write_text("'sha256-fixture'")
     cases = [
         ("PUBLIC_API_BASE", "/v1", 0),
         ("PUBLIC_API_BASE", "https://api.example.org:8443/proxy/v1", 0),
@@ -237,6 +238,11 @@ def check_public_config(tmp):
         script("check-env.sh", "--env-file", path, expect=expected)
         runtime = run(["sh", "frontend/runtime-config.sh", tmp, tmp], env=clean_env(values))
         truth(runtime.returncode == expected, "runtime disagrees with preflight for " + key)
+    for api, expected in [("/v1", ""), ("https://api.example.org:8443/proxy/v1", "https://api.example.org:8443")]:
+        result = run(["sh", "frontend/runtime-config.sh", tmp, tmp], env=clean_env({"PUBLIC_API_BASE": api}))
+        policy = Path(tmp, "csp.conf").read_text()
+        truth(result.returncode == 0 and f"connect-src 'self' {expected} https://accounts.google.com/gsi/" in policy
+              and "'sha256-fixture'" in policy and "/proxy" not in policy, "report-only CSP origin")
     for flag in ("true", "false"):
         result = run(["sh", "frontend/runtime-config.sh", tmp, tmp],
                      env=clean_env({"PUBLIC_API_BASE": "/v1", "PUBLIC_TEST_ENVIRONMENT": flag}))
