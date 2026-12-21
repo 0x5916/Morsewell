@@ -111,7 +111,7 @@ func TestCompleteWriteLimits(t *testing.T) {
 		return res
 	}
 	const threads = "/v1/forum/threads"
-	const forumLimit = 128 * 1024
+	const forumLimit = common.ForumJSONMaxBytes
 	if res := send("POST", threads, strings.Repeat(" ", forumLimit+1), true); res.Code != 403 {
 		t.Fatal(res.Code)
 	}
@@ -123,14 +123,14 @@ func TestCompleteWriteLimits(t *testing.T) {
 		method, path string
 		limit        int
 	}{
-		{"POST", "/v1/settings/cw", 16384}, {"POST", "/v1/settings/page", 16384}, {"PUT", "/v1/cw/progress", 16384},
-		{"PUT", "/v1/training/settings", 16384}, {"PUT", "/v2/training/settings", 16384},
-		{"POST", "/v1/training/events/batch", 262144}, {"POST", "/v2/training/events/batch", 262144},
+		{"POST", "/v1/settings/cw", common.SmallJSONMaxBytes}, {"POST", "/v1/settings/page", common.SmallJSONMaxBytes}, {"PUT", "/v1/cw/progress", common.SmallJSONMaxBytes},
+		{"PUT", "/v1/training/settings", common.SmallJSONMaxBytes}, {"PUT", "/v2/training/settings", common.SmallJSONMaxBytes},
+		{"POST", "/v1/training/events/batch", common.TrainingV2MaxPayloadBytes}, {"POST", "/v2/training/events/batch", common.TrainingV2MaxPayloadBytes},
 		{"POST", threads, forumLimit},
 	} {
 		t.Run(route.path, func(t *testing.T) {
 			code := common.ErrorCodeRequestBodyTooLarge
-			if route.limit == 262144 {
+			if route.limit == common.TrainingV2MaxPayloadBytes {
 				code = common.ErrorCodeTrainingPayloadTooLarge
 			}
 			exact := "{}" + strings.Repeat(" ", route.limit-2)
