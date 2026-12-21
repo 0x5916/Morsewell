@@ -301,24 +301,30 @@ async function runTokenRefresh(session: AuthSession, rejectedToken?: string): Pr
       return false;
     }
 
+    const data = response.ok ? await response.json() : null;
     assertAuthSessionCurrent(session);
+    // A competing rotation wins regardless of which response arrived last.
+    // Never replay with a partial, expired or already rejected pair.
+    const rotated = readAuth(AUTH_STORAGE_KEYS.refreshToken);
+    if (rotated !== refreshToken) {
+      const access = readAuth(AUTH_STORAGE_KEYS.accessToken);
+      if (!rotated || !access || access === rejectedToken || isTokenExpired(access))
+        throw new SessionChangedError();
+      return true;
+    }
     if (!response.ok) {
-      // Another tab may have spent this single-use token while we were waiting.
-      // The session check above fences account changes, including logout.
-      const rotated = readAuth(AUTH_STORAGE_KEYS.refreshToken);
-      if (rotated !== refreshToken) {
-        const access = readAuth(AUTH_STORAGE_KEYS.accessToken);
-        return Boolean(rotated && access && access !== rejectedToken && !isTokenExpired(access));
-      }
       if (response.status === 400 || response.status === 401 || response.status === 403)
         await logout();
       return false;
     }
 
-    const data = await response.json();
-    assertAuthSessionCurrent(session);
-    // A rotation that raced this response must not overwrite the newer pair.
-    if (readAuth(AUTH_STORAGE_KEYS.refreshToken) !== refreshToken) return true;
+    // Storage writes span multiple keys. A mixed pair must never move pending
+    // requests to the refresh token's account.
+    const owner = tokenAccountId(currentAccess);
+    if (!owner || tokenAccountId(data?.access_token) !== owner || !data.refresh_token) {
+      clearAuthSession(session);
+      return false;
+    }
     persistTokens(data.access_token, data.refresh_token, session.username ?? '');
     return true;
   };
@@ -409,7 +415,10 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
 /** Local partition identity comes from the immutable JWT subject, never username. */
 export function getAuthAccountId(): string | null {
   getAuthSession();
-  const token = readAuth(AUTH_STORAGE_KEYS.accessToken);
+  return tokenAccountId(readAuth(AUTH_STORAGE_KEYS.accessToken));
+}
+
+function tokenAccountId(token: string | null): string | null {
   const subject = token ? decodeJwtPayload(token)?.sub : null;
   return typeof subject === 'string' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subject) &&

@@ -10,8 +10,15 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function token(username: string, expired = false): string {
-  return `header.${btoa(JSON.stringify({ username, exp: expired ? 1 : Date.now() / 1000 + 3600 }))}.signature`;
+const aliceId = '11111111-1111-4111-8111-111111111111';
+const bobId = '22222222-2222-4222-8222-222222222222';
+
+function token(
+  username: string,
+  expired = false,
+  sub = username === 'bob' ? bobId : aliceId
+): string {
+  return `header.${btoa(JSON.stringify({ sub, username, exp: expired ? 1 : Date.now() / 1000 + 3600 }))}.signature`;
 }
 
 function setSession(username: string, expired = false): void {
@@ -133,6 +140,7 @@ describe('API request deadlines', () => {
 describe('auth session transitions', () => {
   it('partitions by canonical immutable JWT subject rather than username', () => {
     setSession('alice');
+    localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, token('alice', false, ''));
     expect(auth.getAuthAccountId()).toBeNull();
     const subject = '11111111-1111-4111-8111-111111111111';
     localStorage.setItem(
@@ -340,6 +348,33 @@ describe('access token rejection recovery', () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBe(other);
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).not.toBe(stale);
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('refresh-alice-other-tab');
+  });
+
+  it('never sends queued training under a different refresh subject', async () => {
+    const { requestTrainingData } = await import('#lib/account-data.ts');
+    setSession('alice', true);
+    // Interrupted storage writes can leave tokens from different users.
+    localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, 'refresh-bob');
+    fetchMock.mockResolvedValueOnce(credentials('bob')).mockResolvedValueOnce(Response.json({}));
+    const upload = requestTrainingData(`account:${aliceId}`, '/training/events/batch', {
+      method: 'POST',
+      body: '{}'
+    });
+    await expect(upload).rejects.toBeInstanceOf(auth.SessionChangedError);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(auth.getAuthAccountId()).toBeNull();
+  });
+
+  it.each([200, 401])('stops on an incomplete competing rotation after a %s', async (status) => {
+    setSession('alice', true);
+    const refresh = deferred<Response>();
+    fetchMock.mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(Response.json({}));
+    const request = auth.apiFetch('/user/me');
+    localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, 'competing');
+    refresh.resolve(status === 200 ? credentials('alice') : new Response(null, { status }));
+    await expect(request).rejects.toBeInstanceOf(auth.SessionChangedError);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('competing');
   });
 
   it('uses a same-account rotation when the old refresh is refused in flight', async () => {
