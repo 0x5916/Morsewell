@@ -178,9 +178,17 @@ test('verified composer keeps a cancelled or failed draft and publishes it once 
   await expect(composer.getByLabel('Message')).toHaveValue('');
 });
 
-test('thread and reply actions retain full-size hit areas on mobile and desktop', async ({
-  page
-}) => {
+const reply = {
+  id: '01900000-0000-7000-8000-000000000005',
+  author: thread.author,
+  body: 'I listen every day.',
+  parent_id: null,
+  is_deleted: false,
+  created_at: thread.created_at,
+  children: []
+};
+
+async function openThreadWithReply(page: Page) {
   await signedIn(page);
   await page.route('**/v1/forum/threads?**', (r) =>
     r.fulfill({ json: { data: [thread], total: 1 } })
@@ -188,21 +196,29 @@ test('thread and reply actions retain full-size hit areas on mobile and desktop'
   await page.route('**/v1/forum/threads/' + thread.id, (r) =>
     r.fulfill({ json: { data: thread } })
   );
-  const reply = {
-    id: '01900000-0000-7000-8000-000000000005',
-    author: thread.author,
-    body: 'I listen every day.',
-    parent_id: null,
-    is_deleted: false,
-    created_at: thread.created_at,
-    children: []
-  };
   await page.route('**/v1/forum/threads/*/replies?**', (r) =>
     r.fulfill({ json: { data: [reply], total: 1 } })
   );
   await page.goto('/en/forum');
   await page.getByRole('link', { name: new RegExp(thread.title) }).click();
   await expect(page.getByText(reply.body)).toBeVisible();
+}
+
+test('inline reply composer ignores Escape while text is being composed', async ({ page }) => {
+  await openThreadWithReply(page);
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'Your reply' });
+  await expect(field).toBeVisible();
+  await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(field).toBeVisible();
+  await field.press('Escape');
+  await expect(field).toHaveCount(0);
+});
+
+test('thread and reply actions retain full-size hit areas on mobile and desktop', async ({
+  page
+}) => {
+  await openThreadWithReply(page);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await checkTargets(page.getByRole('link', { name: 'Back to forum' }));
