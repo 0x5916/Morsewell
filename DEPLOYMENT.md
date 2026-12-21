@@ -77,6 +77,16 @@ Optionally set `PUBLIC_DISCORD_INVITE_URL` to a public invite such as `https://d
 
 A `production` enrollment requires `PUBLIC_API_BASE` and every `CORS_ORIGINS` entry to use `https://`; scripts refuse otherwise. Optional settings (Google sign-in, owner email, proxy attribution, empty `CLOUDFLARED_TUNNEL_TOKEN`) are documented in [backend/README.md](backend/README.md) and [example.env](example.env); keep `AUTH_TRUSTED_PROXY_CIDRS` empty unless the owner approves exact proxy CIDRs. Never source `.env` as shell code. Create the enrollment (see [Deployment enrollment](#deployment-enrollment)), then validate with `MORSEWELL_EXPECT_ENV=production make check`.
 
+#### Tunnel admission and HTTPS
+
+The [root stack](docker-compose.yaml) gives only the API and connector a shared internal `api_ingress` network. The connector reaches the frontend and pgAdmin on `web`. Keep the existing tunnel destinations. Choose a free private /28 per stack with `TUNNEL_IPV4_PREFIX` (first three octets, default `172.30.247`). The connector owns `.2` outside the dynamic pool. Do not attach other services to this link.
+
+Leave `AUTH_TRUSTED_PROXY_CIDRS` empty until forwarding is verified. On an isolated staging tunnel check that the API sees the connector's exact TCP peer, and that [Cloudflare appends the connecting IP](https://developers.cloudflare.com/fundamentals/reference/http-headers/#x-forwarded-for) to an existing X-Forwarded-For chain or supplies it alone. Test two known sources, IPv4 and IPv6, with and without an arbitrary prefix. Check Workers, transforms and Pseudo IPv4 for rewriting. Record only pass/fail results. If the final hop cannot be verified, retain direct-peer attribution.
+
+After verification set `AUTH_TRUSTED_PROXY_CIDRS=172.30.247.2/32` (adjust with the prefix). [Preflight](scripts/check-env.sh) rejects wider or mismatched trust with a configured tunnel. Recreate the connector in staging and confirm that the two sources still have independent [auth budgets](backend/API.md#authentication-resource-admission), direct requests ignore forwarding, and refresh and sync still work at the limit. To disable trust clear the setting and recreate the API, keeping the JWT secret unchanged.
+
+The TLS edge owns HSTS. After verifying certificates and HTTP redirects for each HTTPS host separately, stage `Strict-Transport-Security: max-age=300` on HTTPS responses only. Check the app, API, redirects and error pages before increasing the lifetime. Omit preload and subdomain coverage. The HTTP origins do not emit HSTS.
+
 ### 3. Deploy and verify
 
 `make deploy` refuses a non-empty Compose project or database data path, builds the images, starts the database, runs `scripts/migrate.sh roles` and `scripts/migrate.sh up`, starts and verifies the application, and writes the release record. If `JWT_SECRET` is empty it offers to generate one. A failed first deployment leaves the operation record and any started `db` container for inspection. Re-running `make deploy` refuses an existing project/data path; remove the `db` container and the data path deliberately before starting over, or follow `scripts/recover.sh` instructions.

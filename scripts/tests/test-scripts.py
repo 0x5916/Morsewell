@@ -213,6 +213,19 @@ def check_check_env_accept(_tmp):
     truth(quiet.stdout == "", "check-env.sh --quiet should print nothing when valid")
 
 
+def check_tunnel_peer(tmp):
+    for prefix, trusted, expected in [
+        ("", "", 0), ("", "172.30.247.2/32", 0), ("", "172.30.247.0/28", 1),
+        ("172.30.248", "172.30.247.2/32", 1), ("172.30.248", "172.30.248.2/32", 0),
+    ]:
+        path = write(os.path.join(tmp, "tunnel.env"), valid_env_text(
+            CLOUDFLARED_TUNNEL_TOKEN="fixture", TUNNEL_IPV4_PREFIX=prefix,
+            AUTH_TRUSTED_PROXY_CIDRS=trusted))
+        result = script("check-env.sh", "--env-file", path, expect=expected)
+        if not trusted:
+            contains(result.stderr, "share auth quotas", "empty tunnel trust must warn")
+
+
 def check_public_config(tmp):
     Path(tmp, "script-hashes").write_text("'sha256-fixture'")
     cases = [
@@ -758,6 +771,7 @@ CHECKS = [
     ("release_bundle", check_release_bundle),
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),
+    ("tunnel_peer", check_tunnel_peer),
     ("public_config", check_public_config),
     ("production_urls", check_production_urls),
     ("command_help", check_help),

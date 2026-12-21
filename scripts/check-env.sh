@@ -132,8 +132,18 @@ pgadmin_password="$(value_of PGADMIN_DEFAULT_PASSWORD)"
 
 # --- optional features ------------------------------------------------------
 
-[[ -n "$(value_of CLOUDFLARED_TUNNEL_TOKEN)" ]] ||
+if [[ -z "$(value_of CLOUDFLARED_TUNNEL_TOKEN)" ]]; then
   warnings+=("CLOUDFLARED_TUNNEL_TOKEN is empty: cloudflared starts with the stack and will restart-loop; set it or stop the service")
+else
+  prefix="$(value_of TUNNEL_IPV4_PREFIX)"
+  connector="${prefix:-172.30.247}.2/32"
+  trusted="$(value_of AUTH_TRUSTED_PROXY_CIDRS)"
+  if [[ -z $trusted ]]; then
+    warnings+=("Tunnel users share auth quotas. Verify forwarding before trusting $connector (see DEPLOYMENT.md)")
+  elif [[ $trusted != "$connector" ]]; then
+    problems+=("With Cloudflare Tunnel, AUTH_TRUSTED_PROXY_CIDRS must be empty or exactly $connector")
+  fi
+fi
 [[ -n "$(value_of POSTGRES_DATA_PATH)" ]] ||
   warnings+=("POSTGRES_DATA_PATH is unset; Compose falls back to ./data/postgres inside the checkout")
 
