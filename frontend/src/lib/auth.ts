@@ -303,12 +303,15 @@ async function runTokenRefresh(session: AuthSession, rejectedToken?: string): Pr
 
     assertAuthSessionCurrent(session);
     if (!response.ok) {
-      if (
-        (response.status === 400 || response.status === 401 || response.status === 403) &&
-        readAuth(AUTH_STORAGE_KEYS.refreshToken) === refreshToken
-      ) {
-        await logout();
+      // Another tab may have spent this single-use token while we were waiting.
+      // The session check above fences account changes, including logout.
+      const rotated = readAuth(AUTH_STORAGE_KEYS.refreshToken);
+      if (rotated !== refreshToken) {
+        const access = readAuth(AUTH_STORAGE_KEYS.accessToken);
+        return Boolean(rotated && access && access !== rejectedToken && !isTokenExpired(access));
       }
+      if (response.status === 400 || response.status === 401 || response.status === 403)
+        await logout();
       return false;
     }
 

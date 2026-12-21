@@ -342,6 +342,24 @@ describe('access token rejection recovery', () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('refresh-alice-other-tab');
   });
 
+  it('uses a same-account rotation when the old refresh is refused in flight', async () => {
+    setSession('alice', true);
+    const refresh = deferred<Response>();
+    fetchMock.mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(Response.json({}));
+    const request = auth.apiFetch('/user/me', {}, { retryUnauthorized: false });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const renewed = token('alice');
+    localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, renewed);
+    localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, 'rotated');
+    refresh.resolve(new Response(null, { status: 401 }));
+    await request;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('Authorization')).toBe(
+      `Bearer ${renewed}`
+    );
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('rotated');
+  });
+
   it('waits for another tab lease before refreshing without Web Locks', async () => {
     setSession('alice', true);
     localStorage.setItem('morsewell:auth-refresh-lease', `${Date.now() + 5000}|other-tab`);
