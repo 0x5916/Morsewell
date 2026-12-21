@@ -23,21 +23,40 @@ import (
 	"gorm.io/gorm"
 )
 
+func responseHeaders(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
+}
+
+func noStore(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+}
+
 func RouterV1Setup(engine *gin.Engine) {
 	routerV1Setup(engine, databases.DB, utils.DefaultPasswordWork(), authlimits.DefaultLimiter(), configs.App.AuthTrustedProxyCIDRs, utils.SendEmailChangeNotice)
 }
 
 func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, limiter *authlimits.Limiter, proxies []netip.Prefix, notify func(string) error) {
-	v1 := engine.Group("/v1")
+	public := engine.Group("/v1", responseHeaders)
 
 	// Health check endpoint
-	v1.GET("/health", func(c *gin.Context) {
+	public.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"status":    "healthy",
 			"timestamp": time.Now().Unix(),
 		})
 	})
 
+	forumHandler := handlers.ForumHandler{DB: db}
+
+	// Forum reads are public.
+	forum := public.Group("/forum")
+	forum.GET("/threads", forumHandler.ListThreads)
+	forum.GET("/threads/:id", forumHandler.GetThread)
+	forum.GET("/threads/:id/replies", forumHandler.GetThreadReplies)
+
+	// Only health and forum reads above are public cache candidates.
+	v1 := public.Group("/", noStore)
 	authHandler := handlers.AuthHandler{DB: db, Passwords: work}
 	auth := v1.Group("/auth")
 	auth.POST("/register", middlewares.AuthRequestLimit(authlimits.Registration, limiter, proxies), authHandler.Register)
@@ -56,7 +75,7 @@ func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, li
 	protected.Use(middlewares.AuthRequired())
 	protected.Use(middlewares.LoadUser(db))
 
-	admin := v1.Group("/admin", func(c *gin.Context) { c.Header("Cache-Control", "no-store") },
+	admin := v1.Group("/admin",
 		middlewares.AuthRequired(), middlewares.LoadUser(db), func(c *gin.Context) {
 			if !configs.App.CanLookupUsers(utils.MustGetUser(c).ID) {
 				c.AbortWithStatusJSON(http.StatusForbidden, common.NewErrorResponse(common.ErrorCodeAdminRequired, "Owner access required"))
@@ -109,17 +128,9 @@ func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, li
 	protected.POST("/training/learning-evidence/batch", historyHandler.PostLearningEvidence)
 	protected.GET("/training/learning-evidence/changes", historyHandler.GetLearningEvidenceChanges)
 
-	forumHandler := handlers.ForumHandler{DB: db}
-	forumCreateRateLimit := middlewares.ForumCreateRateLimit()
-
-	// Forum reads are public.
-	forum := v1.Group("/forum")
-	forum.GET("/threads", forumHandler.ListThreads)
-	forum.GET("/threads/:id", forumHandler.GetThread)
-	forum.GET("/threads/:id/replies", forumHandler.GetThreadReplies)
-
 	// Creating forum content requires a verified email; deleting requires
 	// ownership (checked in the handlers).
+	forumCreateRateLimit := middlewares.ForumCreateRateLimit()
 	forumProtected := protected.Group("/forum")
 	forumProtected.POST("/threads", middlewares.VerifiedRequired(), forumCreateRateLimit, forumHandler.CreateThread)
 	forumProtected.POST("/threads/:id/replies", middlewares.VerifiedRequired(), forumCreateRateLimit, forumHandler.CreateReply)
@@ -139,7 +150,7 @@ func RouterV2Setup(engine *gin.Engine) {
 }
 
 func routerV2Setup(engine *gin.Engine, db *gorm.DB) {
-	v2 := engine.Group("/v2")
+	v2 := engine.Group("/v2", responseHeaders, noStore)
 
 	protected := v2.Group("/")
 	protected.Use(middlewares.AuthRequired())

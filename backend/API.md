@@ -4,6 +4,8 @@ The canonical API uses `/v1`; three `/v2/training` routes remain temporary compa
 
 The [router](internal/server/router.go) defines route protection. Exact JSON fields and validation tags are in [request schemas](internal/common/input.go); response types are in [response schemas](internal/common/response.go). Handlers linked below define status codes and side effects.
 
+Responses use `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`. The unsubscribe page keeps its stricter `no-referrer` and HTML security policy. All V1 and V2 handlers except health and public forum reads send `Cache-Control: no-store`, including token issuance, refresh, account data, training downloads and authentication errors. CORS preflight caching is independent.
+
 ## Authentication and health
 
 | Method and path                         | Access            | Request                                                   | Success                                                                |
