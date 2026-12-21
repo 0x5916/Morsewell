@@ -41,7 +41,7 @@ func TestAuthJSONCompleteBodyLimit(t *testing.T) {
 			ctx.Request.Header.Set("Content-Type", "text/plain")
 			var input common.LoginInput
 			err := bindAuthJSON(ctx, &input)
-			if errors.Is(err, errAuthBodyTooLarge) != test.oversize {
+			if errors.Is(err, common.ErrBodyTooLarge) != test.oversize {
 				t.Fatalf("oversize=%v err=%v", test.oversize, err)
 			}
 			if !test.oversize && (err != nil || input.Identifier != "ordinary" || input.Password != "ordinary-password") {
@@ -88,7 +88,7 @@ func TestAuthJSONReadsAtMostLimitPlusOne(t *testing.T) {
 	reader := &endlessAuthBody{}
 	ctx.Request.Body, ctx.Request.ContentLength = reader, -1
 	err := bindAuthJSON(ctx, &common.LoginInput{})
-	if !errors.Is(err, errAuthBodyTooLarge) || reader.read != int(AuthJSONMaxBytes)+1 {
+	if !errors.Is(err, common.ErrBodyTooLarge) || reader.read != int(AuthJSONMaxBytes)+1 {
 		t.Fatalf("unbounded read: bytes=%d err=%v", reader.read, err)
 	}
 }

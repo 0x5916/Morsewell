@@ -213,7 +213,7 @@ func (h *AuthHandler) SendVerificationEmail(c *gin.Context) {
 func (h *AuthHandler) VerifyEmail(c *gin.Context) {
 	var input common.VerifyEmailInput
 	bindingErr := bindAuthJSON(c, &input)
-	if errors.Is(bindingErr, errAuthBodyTooLarge) {
+	if errors.Is(bindingErr, common.ErrBodyTooLarge) {
 		respondAuthBindingError(c, bindingErr)
 		return
 	}

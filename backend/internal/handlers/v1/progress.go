@@ -64,8 +64,7 @@ func (h ProgressHandler) AddProgress(c *gin.Context) {
 	user := utils.MustGetUser(c)
 
 	var input common.ProgressInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, common.NewErrorResponse(common.ErrorCodeInvalidRequestBody, "Invalid request body"))
+	if !common.BindWriteJSON(c, &input, common.SmallJSONMaxBytes) {
 		return
 	}
 

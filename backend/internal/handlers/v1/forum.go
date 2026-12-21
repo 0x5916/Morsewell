@@ -231,8 +231,7 @@ func (h ForumHandler) CreateThread(c *gin.Context) {
 	user := utils.MustGetUser(c)
 
 	var input common.CreateThreadInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, common.NewErrorResponse(common.ErrorCodeInvalidRequestBody, "Invalid request body"))
+	if !common.BindWriteJSON(c, &input, common.ForumJSONMaxBytes) {
 		return
 	}
 
@@ -264,8 +263,7 @@ func (h ForumHandler) CreateReply(c *gin.Context) {
 	}
 
 	var input common.CreateReplyInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, common.NewErrorResponse(common.ErrorCodeInvalidRequestBody, "Invalid request body"))
+	if !common.BindWriteJSON(c, &input, common.ForumJSONMaxBytes) {
 		return
 	}
 

@@ -51,6 +51,10 @@ Repeating a valid link to the same Google identity succeeds with 204. A Google i
 
 Disabled configuration returns `503 GOOGLE_SIGN_IN_DISABLED`; Origin/header protection returns `403 GOOGLE_REQUEST_REJECTED`; unsupported media types return `415 GOOGLE_JSON_REQUIRED`; invalid credentials return `401 GOOGLE_CREDENTIAL_INVALID`. Verification/key availability refusals return `503 GOOGLE_SIGN_IN_UNAVAILABLE` with `Retry-After: 1`. Existing body, quota, database, and token error envelopes remain. This reference defines precedence, identity constraints, trust policy, and acceptance requirements; [backend setup](README.md#google-sign-in) owns configuration.
 
+### Write limits
+
+Settings (including both training settings paths) and legacy progress accept up to 16 KiB of encoded JSON. Forum threads and replies accept 128 KiB, enough for 10,000 escaped Unicode characters plus title and metadata. Larger requests return `413 REQUEST_BODY_TOO_LARGE` after route guards. Event batches on both paths count all bytes including trailing data and retain `413 TRAINING_PAYLOAD_TOO_LARGE`. Event, session and evidence batches retain their 256 KiB limits.
+
 ### Account deletion
 
 `DELETE /v1/user/me` requires a bearer token and fresh proof for the same account. Password users send a JSON object with `current_password`. A wrong or concurrently changed password returns `401 INVALID_CREDENTIALS`.
@@ -219,6 +223,6 @@ Creation is limited to five requests per user per minute across threads and repl
 
 ## Errors and browser access
 
-Errors use `{"code":"MACHINE_CODE","error":"Human-readable message"}`. Handle machine codes instead of matching message text. The complete code catalog is [common/error.go](internal/common/error.go); route-specific outcomes are in the handlers. Typical statuses are 400 for invalid bodies/queries, 401 for missing or invalid authentication, 403 for unverified posting or ownership failures, 404 for missing content, 409 for conflicts, 413 for oversized auth/account JSON bodies, 429 for rate/guess limits, 500 for internal/storage failures, and 503 for authentication capacity refusal. The [client error mapping](../frontend/src/lib/errorLocalization.ts) localizes auth admission, oversized-body, and verification-exhaustion codes in all five catalogs without automatic credential retries or registration resubmission.
+Errors use `{"code":"MACHINE_CODE","error":"Human-readable message"}`. Handle machine codes instead of matching message text. The complete code catalog is [common/error.go](internal/common/error.go); route-specific outcomes are in the handlers. Typical statuses are 400 for invalid bodies/queries, 401 for missing or invalid authentication, 403 for unverified posting or ownership failures, 404 for missing content, 409 for conflicts, 413 for oversized request bodies, 429 for rate/guess limits, 500 for internal/storage failures, and 503 for authentication capacity refusal. The [client error mapping](../frontend/src/lib/errorLocalization.ts) localizes auth admission, oversized-body, and verification-exhaustion codes in all five catalogs without automatic credential retries or registration resubmission.
 
 In release mode the CORS middleware allows configured `CORS_ORIGINS`, falling back to `https://morsewell.com` when the allowlist is empty. Non-release mode permits origins. Allowed origins receive credentials, method/header permissions, exposed `Retry-After`, and a 204 preflight response. CORS is browser policy; it does not replace bearer authentication. Production disables development profiling routes.
