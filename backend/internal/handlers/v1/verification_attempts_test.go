@@ -39,7 +39,7 @@ func TestEmailUpdateZeroRowsRemainsServerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Callback().Update().Remove("test:email-zero-update") })
-	emailResponse(t, emailRequest((&UserHandler{DB: db}).UpdateEmail, user, `{"email":"new-address@example.invalid"}`), 500, common.ErrorCodeInternalServerError)
+	emailResponse(t, emailRequest(testEmailHandler(t, db).UpdateEmail, user, emailChangeBody(user, "new-address@example.invalid")), 500, common.ErrorCodeInternalServerError)
 	var actual models.User
 	if err := db.Take(&actual, "id = ?", user.ID).Error; err != nil || actual.Email != user.Email {
 		t.Fatalf("zero-row update changed account: %v", err)

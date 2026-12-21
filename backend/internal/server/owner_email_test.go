@@ -183,7 +183,8 @@ func TestOwnerEmailConsentAndUnsubscribe(t *testing.T) {
 		t.Fatal("old link affected renewed consent")
 	}
 	for _, email := range []string{"changed-" + user.Email, user.Email} {
-		h.call(user, "PUT", "user/email", gin.H{"email": email}, 200, nil)
+		h.call(user, "PUT", "user/email", gin.H{"email": email, "current_email": user.Email, "current_password": "old-password"}, 200, nil)
+		user.Email = email
 	}
 	if err := h.db.Model(&user).Update("email_verified", true).Error; err != nil {
 		t.Fatal(err)
@@ -260,8 +261,8 @@ func TestOwnerEmailDispatchAndHistory(t *testing.T) {
 	if confirmation.Code != 200 {
 		t.Fatal(confirmation.Code)
 	}
+	h.call(changed, "PUT", "user/email", gin.H{"email": "new-" + changed.Email, "current_email": changed.Email, "current_password": "old-password"}, 200, nil)
 	changed.Email = "new-" + changed.Email
-	h.call(changed, "PUT", "user/email", gin.H{"email": changed.Email}, 200, nil)
 	if err := h.db.Model(&changed).Update("email_verified", true).Error; err != nil {
 		t.Fatal(err)
 	}

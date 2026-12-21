@@ -86,7 +86,9 @@ async function settings(
         }
       });
     }
-    if (path === '/v1/user/deletion-challenge') {
+    if (path === '/v1/user/deletion-challenge' || path === '/v1/user/email-change-challenge') {
+      if (path.endsWith('email-change-challenge'))
+        expect(request.postDataJSON()).toEqual({ email: 'updated@example.invalid' });
       expect(request.headers()['x-opencw-auth']).toBe('google');
       challengeNumber++;
       return route.fulfill({
@@ -407,9 +409,7 @@ test('signed-in learner downloads JSON, confirms reset and re-enters their passw
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
 });
 
-test('Google deletion requires a fresh proof and explicit confirmation after a refused selection', async ({
-  page
-}) => {
+async function mockGoogle(page: Page) {
   const configured =
     process.env.PUBLIC_GOOGLE_CLIENT_ID ??
     loadEnv('production', process.cwd(), 'PUBLIC_GOOGLE_CLIENT_ID').PUBLIC_GOOGLE_CLIENT_ID;
@@ -423,6 +423,79 @@ test('Google deletion requires a fresh proof and explicit confirmation after a r
     }}};`
     })
   );
+}
+
+for (const password of [true, false]) {
+  test(`email change requires fresh ${password ? 'password' : 'Google'} proof and preserves the session`, async ({
+    page
+  }) => {
+    if (!password) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockGoogle(page);
+    }
+    await settings(page, password, { hash: '#account', profileReady: Promise.resolve() });
+    const changes: unknown[] = [];
+    let refreshes = 0;
+    await page.route('**/v1/auth/refresh', (route) => {
+      refreshes++;
+      return route.abort();
+    });
+    await page.route('**/v1/user/email', (route) => {
+      const request = route.request();
+      expect(request.method()).toBe('PUT');
+      expect(request.headers()['x-opencw-auth']).toBe(password ? undefined : 'google');
+      changes.push(request.postDataJSON());
+      if (changes.length === 1)
+        return route.fulfill({
+          status: 401,
+          json: { code: password ? 'INVALID_CREDENTIALS' : 'GOOGLE_CREDENTIAL_INVALID' }
+        });
+      return route.fulfill({ json: { message: 'Email updated' } });
+    });
+    const email = page.locator('#settings-email');
+    const form = page.locator('form').filter({ has: email });
+    const update = form.getByRole('button', { name: 'Update' });
+    await email.fill('cancel@example.invalid');
+    if (password) await form.getByLabel('Current Password').fill('discard-this');
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await expect(email).toHaveValue('operator@example.invalid');
+    await email.fill('updated@example.invalid');
+    for (const attempt of [1, 2]) {
+      if (password) {
+        const field = form.getByLabel('Current Password');
+        await expect(field).toHaveValue('');
+        await field.fill(attempt === 1 ? 'incorrect' : 'confirmed');
+      } else {
+        await update.click();
+        await form.getByRole('button', { name: 'Continue with Google' }).click();
+        await expect(form.getByRole('status')).toHaveText('Google account selected');
+      }
+      expect(changes).toHaveLength(attempt - 1);
+      await update.click();
+      if (attempt === 1) await expect(form.getByRole('alert')).toBeVisible();
+    }
+    await expect(page.getByText('Email is not verified yet.')).toBeVisible();
+    expect(refreshes).toBe(0);
+    expect(changes).toEqual(
+      [1, 2].map((n) => ({
+        current_email: 'operator@example.invalid',
+        email: 'updated@example.invalid',
+        ...(password
+          ? { current_password: n === 1 ? 'incorrect' : 'confirmed' }
+          : {
+              challenge: `fixture-challenge-${n}`,
+              credential: n === 1 ? 'wrong-google-account' : 'fixture-proof-2'
+            })
+      }))
+    );
+    expect(await page.evaluate(() => localStorage.getItem('username'))).toBe('operator');
+  });
+}
+
+test('Google deletion requires a fresh proof and explicit confirmation after a refused selection', async ({
+  page
+}) => {
+  await mockGoogle(page);
   const { section, dialog, deletes } = await settings(page, false);
   await section.getByRole('button', { name: 'Delete account' }).click();
   await dialog.getByRole('button', { name: 'Continue with Google' }).click();

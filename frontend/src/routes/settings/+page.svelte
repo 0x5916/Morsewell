@@ -33,18 +33,20 @@
   import {
     ApiError,
     deleteAccount,
-    type AccountDeletionProof,
+    type AccountProof,
     saveCWSettings,
     getUserInfo,
     updateCallSign,
     updateEmail,
+    requestEmailChallenge,
     sendVerificationEmail,
     verifyEmail,
     savePageSettings,
     type PageSettings
   } from '#lib/api.ts';
   import { langPreference, localizedHref, setLangPreference } from '#lib/i18n.svelte.ts';
-  import { locales } from '#lib/paraglide/runtime.js';
+  import { renderGoogleButton } from '#lib/google-sign-in.ts';
+  import { locales, getLocale } from '#lib/paraglide/runtime.js';
   import { getLocaleLongLabel, type LocalePreference } from '#lib/locale.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import { DEFAULT_LESSON_PLAN_CONFIG as guidedSound } from '#lib/training/v2/lesson-builder.ts';
@@ -95,6 +97,9 @@
   let emailVerified = $state(false);
   let passwordEnabled = $state<boolean | null>(null);
   let googleLinked = $state<boolean | null>(null);
+  let emailPassword = $state('');
+  let emailChallenge = $state.raw<AbortController>();
+  let emailProof = $state.raw<{ challenge: string; credential: string }>();
   let emailSaving = $state(false);
   let emailError = $state('');
   let emailSaved = $state(false);
@@ -369,11 +374,7 @@
     if (current()) pageLesson = initialPageLesson = 1;
   }
 
-  async function removeAccount(
-    session: AuthSession,
-    signal: AbortSignal,
-    proof: AccountDeletionProof
-  ) {
+  async function removeAccount(session: AuthSession, signal: AbortSignal, proof: AccountProof) {
     assertAuthSessionCurrent(session);
     const owner = getTrainingOwner();
     if (owner === 'unclaimed') throw new Error('INVALID_TOKEN');
@@ -437,6 +438,7 @@
       username = '';
       callSign = '';
       initialCallSign = '';
+      clearEmailProof();
       email = '';
       initialEmail = '';
       emailVerified = false;
@@ -471,6 +473,7 @@
       username = info.username;
       callSign = (info.call_sign ?? '').trim().toUpperCase();
       initialCallSign = callSign;
+      clearEmailProof();
       email = info.email;
       initialEmail = info.email;
       emailVerified = info.email_verified;
@@ -532,16 +535,70 @@
     });
   }
 
+  function clearEmailProof() {
+    emailChallenge?.abort();
+    emailChallenge = undefined;
+    emailProof = undefined;
+    emailPassword = '';
+  }
+
+  async function chooseEmailAccount(host: HTMLElement, request: AbortController) {
+    const { signal } = request;
+    const session = getAuthSession();
+    const submitted = email.trim();
+    try {
+      if (!PUBLIC_GOOGLE_CLIENT_ID) throw new Error('GOOGLE_SIGN_IN_DISABLED');
+      const { challenge, nonce } = await requestEmailChallenge(session, signal, submitted);
+      if (signal.aborted || !isAuthSessionCurrent(session)) return;
+      let clicked = false;
+      await renderGoogleButton(host, {
+        clientId: PUBLIC_GOOGLE_CLIENT_ID,
+        nonce,
+        locale: getLocale(),
+        signal,
+        fullWidth: true,
+        begin: () => {
+          clicked = true;
+        },
+        receive(credential) {
+          if (
+            !clicked ||
+            !credential ||
+            signal.aborted ||
+            emailProof ||
+            submitted !== email.trim() ||
+            !isAuthSessionCurrent(session)
+          )
+            return;
+          emailProof = { challenge, credential };
+        }
+      });
+    } catch (err) {
+      if (signal.aborted || !isAuthSessionCurrent(session)) return;
+      clearEmailProof();
+      emailError = localizeApiError(err, m.settings_account_data_google_unavailable);
+    }
+  }
+
   async function saveEmail(e: SubmitEvent) {
     const current = sessionScope.capture();
     e.preventDefault();
     if (!emailDirty || emailSaving || verificationSendLoading || verificationCheckLoading) return;
+    if (passwordEnabled === null) return;
     const submitted = email.trim();
+    if (!passwordEnabled && !emailProof) {
+      emailError = '';
+      emailChallenge ??= new AbortController();
+      return;
+    }
+    const proof = passwordEnabled ? { current_password: emailPassword } : emailProof;
+    if (!proof) return;
+    clearEmailProof();
     emailSaving = true;
     emailError = '';
     emailSaved = false;
     try {
-      await updateEmail(submitted);
+      await updateEmail(getAuthSession(), initialEmail, submitted, proof);
       if (!current()) return;
       initialEmail = submitted;
       emailVerified = false;
@@ -553,7 +610,13 @@
       });
     } catch (err) {
       if (!current()) return;
-      emailError = localizeApiError(err, () => m.settings_save_error());
+      if (err instanceof ApiError && err.code === 'MAIL_ADDRESS_CHANGED') {
+        emailError = m.settings_email_reload();
+      } else if (err instanceof ApiError && err.code === 'INVALID_CREDENTIALS') {
+        emailError = m.settings_google_wrong_password();
+      } else {
+        emailError = localizeApiError(err, m.settings_save_error);
+      }
     } finally {
       if (current()) emailSaving = false;
     }
@@ -947,16 +1010,65 @@
         {/if}
       </form>
 
-      <form onsubmit={saveEmail} class="settings-form">
+      <form onsubmit={saveEmail} class="settings-form" {@attach () => clearEmailProof}>
         <div class="field">
           <label for="settings-email" class="label-text">{m.settings_email_label()}</label>
           <div class="settings-input-action">
-            <input id="settings-email" type="email" bind:value={email} class="input" required />
-            {#if emailDirty || emailSaving || emailSaved}
+            <input
+              id="settings-email"
+              type="email"
+              bind:value={email}
+              class="input"
+              required
+              disabled={emailSaving}
+              oninput={() => {
+                clearEmailProof();
+                emailSaved = false;
+                emailError = '';
+              }}
+            />
+            {#if (emailDirty && (!emailChallenge || emailProof)) || emailSaving || emailSaved}
               <SaveButton saving={emailSaving} saved={emailSaved} />
             {/if}
           </div>
         </div>
+        {#if emailDirty && passwordEnabled}
+          <label class="field">
+            <span class="label-text">{m.settings_current_password_label()}</span>
+            <input
+              type="password"
+              class="input"
+              bind:value={emailPassword}
+              autocomplete="current-password"
+              required
+              disabled={emailSaving}
+            />
+          </label>
+        {:else if emailChallenge}
+          {@const request = emailChallenge}
+          {#if emailProof}
+            <p role="status">{m.settings_account_data_google_selected()}</p>
+          {:else}
+            <p>{m.settings_account_data_google_instruction()}</p>
+            <div
+              {@attach (host) => {
+                void chooseEmailAccount(host, request);
+                return () => request.abort();
+              }}
+            ></div>
+          {/if}
+        {/if}
+        {#if emailDirty && !emailSaving}
+          <button
+            type="button"
+            class="btn-ghost"
+            onclick={() => {
+              clearEmailProof();
+              email = initialEmail;
+              emailError = '';
+            }}>{m.common_cancel()}</button
+          >
+        {/if}
         {#if emailError}
           <ErrorAlert message={emailError} />
         {/if}

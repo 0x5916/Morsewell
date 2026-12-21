@@ -17,12 +17,26 @@ import (
 
 	"morsewell/internal/common"
 	"morsewell/internal/models"
+	"morsewell/internal/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+func testEmailHandler(t *testing.T, db *gorm.DB) *GoogleAuthHandler {
+	t.Helper()
+	work, err := utils.NewPasswordWork(2, nil, func(password, hash string) (bool, error) { return hash == "unused" && password == "test-password", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &GoogleAuthHandler{DB: db, Passwords: work}
+}
+
+func emailChangeBody(user models.User, email string) string {
+	return fmt.Sprintf(`{"email":%q,"current_email":%q,"current_password":"test-password"}`, email, user.Email)
+}
 
 func emailTestOTP(t *testing.T, db *gorm.DB, user models.User, code string) models.EmailOTP {
 	t.Helper()
@@ -220,9 +234,9 @@ func TestEmailVerificationAccountOrdering(t *testing.T) {
 				}
 				return nil
 			}}
-			update := (&UserHandler{DB: db}).UpdateEmail
+			update := testEmailHandler(t, db).UpdateEmail
 			locked, release := emailLockGate(t, db)
-			firstHandler, firstBody := update, fmt.Sprintf(`{"email":%q}`, address)
+			firstHandler, firstBody := update, emailChangeBody(user, address)
 			secondHandler, secondBody := auth.VerifyEmail, `{"code":"123456"}`
 			if order == "verify-before-update" {
 				firstHandler, secondHandler, firstBody, secondBody = secondHandler, firstHandler, secondBody, firstBody
@@ -331,11 +345,13 @@ func TestEmailVerificationHistory(t *testing.T) {
 		db := postgresTestDB(t)
 		user := postgresTestUser(t, db, "")
 		old := emailTestOTP(t, db, user, "123456")
-		update := (&UserHandler{DB: db}).UpdateEmail
+		update := testEmailHandler(t, db).UpdateEmail
 		address := uuid.NewString() + "@example.invalid"
-		emailResponse(t, emailRequest(update, user, fmt.Sprintf(`{"email":%q}`, address)), 200, "Email updated")
-		// The second request still carries the original middleware snapshot.
-		emailResponse(t, emailRequest(update, user, fmt.Sprintf(`{"email":%q}`, user.Email)), 200, "Email updated")
+		emailResponse(t, emailRequest(update, user, emailChangeBody(user, address)), 200, "Email updated")
+		emailResponse(t, emailRequest(update, user, emailChangeBody(user, user.Email)), 409, "MAIL_ADDRESS_CHANGED")
+		fresh := user
+		fresh.Email = address
+		emailResponse(t, emailRequest(update, fresh, emailChangeBody(fresh, user.Email)), 200, "Email updated")
 		h := &AuthHandler{DB: db, GenerateCode: func() (string, error) { return old.Code, nil }, SendEmail: func(string, string) error { return nil }}
 		emailResponse(t, emailRequest(h.VerifyEmail, user, `{"code":"123456"}`), 400, common.ErrorCodeVerificationCodeInvalid)
 		emailState(t, db, user, user.Email, false, old, false, true)
@@ -430,13 +446,14 @@ func TestEmailLockedGuards(t *testing.T) {
 			}
 			body := test.body
 			if body == "" {
-				body = fmt.Sprintf(`{"email":%q}`, requested)
+				body = emailChangeBody(user, requested)
 			}
 			var deliveries atomic.Int32
 			h := &AuthHandler{DB: db, SendEmail: func(string, string) error { deliveries.Add(1); return nil }}
 			handler := h.SendVerificationEmail
 			if test.operation == "update" {
-				handler = (&UserHandler{DB: db}).UpdateEmail
+				snapshot = user
+				handler = testEmailHandler(t, db).UpdateEmail
 			}
 			emailResponse(t, emailRequest(handler, snapshot, body), test.status, test.code)
 			emailState(t, db, user, user.Email, test.verified, otp, false, false)
@@ -471,7 +488,7 @@ func TestEmailCooldownHistory(t *testing.T) {
 				}
 			}
 			address := uuid.NewString() + "@example.invalid"
-			emailResponse(t, emailRequest((&UserHandler{DB: db}).UpdateEmail, user, fmt.Sprintf(`{"email":%q}`, address)), 200, "Email updated")
+			emailResponse(t, emailRequest(testEmailHandler(t, db).UpdateEmail, user, emailChangeBody(user, address)), 200, "Email updated")
 			response := emailRequest(h.SendVerificationEmail, user, "")
 			emailResponse(t, response, 429, common.ErrorCodeVerificationRateLimited)
 			wantRetry, wantDeliveries := "1", int32(0)
@@ -508,7 +525,7 @@ func TestEmailProviderOutsideTransaction(t *testing.T) {
 	}
 	address := uuid.NewString() + "@example.invalid"
 	// Completion while the provider is paused proves issuance released its lock.
-	updating := emailAsync((&UserHandler{DB: db}).UpdateEmail, user, fmt.Sprintf(`{"email":%q}`, address))
+	updating := emailAsync(testEmailHandler(t, db).UpdateEmail, user, emailChangeBody(user, address))
 	emailResponse(t, emailResult(t, updating), 200, "Email updated")
 	unblock()
 	emailResponse(t, emailResult(t, sending), 200, "Verification email sent")
@@ -720,7 +737,7 @@ func TestEmailUpdateInvalidatesAllPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := uuid.NewString() + "@example.invalid"
-	emailResponse(t, emailRequest((&UserHandler{DB: db}).UpdateEmail, user, fmt.Sprintf(`{"email":%q}`, address)), 200, "Email updated")
+	emailResponse(t, emailRequest(testEmailHandler(t, db).UpdateEmail, user, emailChangeBody(user, address)), 200, "Email updated")
 	emailState(t, db, user, address, false, current, false, true)
 	emailState(t, db, user, address, false, historical, false, true)
 	emailState(t, db, user, address, false, consumed, true, false)
@@ -861,7 +878,7 @@ func TestEmailDatabaseFailures(t *testing.T) {
 					handler, body = h.SendVerificationEmail, ""
 				}
 				if operation == "update" {
-					handler, body = (&UserHandler{DB: handlerDB}).UpdateEmail, fmt.Sprintf(`{"email":%q}`, address)
+					handler, body = testEmailHandler(t, handlerDB).UpdateEmail, emailChangeBody(user, address)
 				}
 				code := common.ErrorCodeDatabaseFailure
 				if (operation == "update" && fault != "owner-read") || fault == "generate" {
@@ -905,4 +922,38 @@ func TestEmailDatabaseFailures(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestEmailChangeRechecksPasswordAndNotifiesOnlyAfterCommit(t *testing.T) {
+	db, user, _ := sessionTestSetup(t)
+	if err := db.Model(&user).Update("email_verified", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	sessionTestToken(t, db, user)
+	h := testEmailHandler(t, db)
+	notices := 0
+	h.NotifyEmailChange = func(string) error { notices++; return nil }
+	body := emailChangeBody(user, "changed@example.invalid")
+	if err := db.Callback().Delete().Before("gorm:delete").Register("test:rollback-email", func(tx *gorm.DB) { tx.AddError(errors.New("rollback")) }); err != nil {
+		t.Fatal(err)
+	}
+	res := emailRequest(h.UpdateEmail, user, body)
+	db.Callback().Delete().Remove("test:rollback-email")
+	emailResponse(t, res, 500, common.ErrorCodeInternalServerError)
+	snapshot := user
+	if err := db.Model(&user).Update("password", "new-hash").Error; err != nil {
+		t.Fatal(err)
+	}
+	emailResponse(t, emailRequest(h.UpdateEmail, snapshot, body), 401, common.ErrorCodeInvalidCredentials)
+	if notices != 0 {
+		t.Fatal("notified on rollback or stale password")
+	}
+	if err := db.Model(&user).Update("password", snapshot.Password).Error; err != nil {
+		t.Fatal(err)
+	}
+	emailResponse(t, emailRequest(h.UpdateEmail, user, body), 200, "Email updated")
+	if notices != 1 {
+		t.Fatal("missing notice")
+	}
+	sessionState(t, db, user, user.Password, 1)
 }

@@ -270,6 +270,7 @@
   "settings_username_locked_hint": "用户名无法更改。",
   "settings_call_sign_label": "呼号",
   "settings_call_sign_placeholder": "例如: KJ7ABC",
+  "settings_email_reload": "邮箱地址已更改。请刷新页面后重试。",
   "settings_email_label": "邮箱",
   "settings_email_verify_status_verified": "邮箱已验证。",
   "settings_email_verify_status_unverified": "邮箱尚未验证。",

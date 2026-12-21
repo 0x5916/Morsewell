@@ -65,22 +65,6 @@ func (h UserHandler) UpdateCallSign(c *gin.Context) {
 	c.JSON(http.StatusOK, common.MessageResponse{Message: "Call sign updated"})
 }
 
-func (h UserHandler) UpdateEmail(c *gin.Context) {
-	user := utils.MustGetUser(c)
-
-	var input common.UpdateEmailInput
-	if err := bindAuthJSON(c, &input); err != nil {
-		respondAuthBindingError(c, err)
-		return
-	}
-	if err := changeEmailTransaction(c.Request.Context(), h.DB, user.ID, input.Email); err != nil {
-		respondEmailFailure(c, err, common.ErrorCodeInternalServerError, "Failed to update email")
-		return
-	}
-
-	c.JSON(http.StatusOK, common.MessageResponse{Message: "Email updated"})
-}
-
 func (h UserHandler) UpdatePassword(c *gin.Context) {
 	if authCanceled(c, nil) {
 		return

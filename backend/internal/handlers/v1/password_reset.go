@@ -41,7 +41,7 @@ func (h *AuthHandler) resetOwner(c *gin.Context, email string) (uuid.UUID, error
 
 func (h *AuthHandler) RequestPasswordReset(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	var input common.UpdateEmailInput
+	var input common.EmailInput
 	if err := bindAuthJSON(c, &input); err != nil {
 		respondAuthBindingError(c, err)
 		return

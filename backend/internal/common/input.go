@@ -30,7 +30,7 @@ type UpdateCallSignInput struct {
 	CallSign string `json:"call_sign" binding:"required,max=254"`
 }
 
-type UpdateEmailInput struct {
+type EmailInput struct {
 	Email string `json:"email" binding:"required,email,max=254"`
 }
 
@@ -136,7 +136,7 @@ type TrainingSettingsInput struct {
 }
 
 type ResetPasswordInput struct {
-	UpdateEmailInput
+	EmailInput
 	VerifyEmailInput
 	NewPassword string `json:"new_password" binding:"required,min=8,max=256"`
 }

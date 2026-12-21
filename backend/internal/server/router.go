@@ -24,10 +24,10 @@ import (
 )
 
 func RouterV1Setup(engine *gin.Engine) {
-	routerV1Setup(engine, databases.DB, utils.DefaultPasswordWork(), authlimits.DefaultLimiter(), configs.App.AuthTrustedProxyCIDRs)
+	routerV1Setup(engine, databases.DB, utils.DefaultPasswordWork(), authlimits.DefaultLimiter(), configs.App.AuthTrustedProxyCIDRs, utils.SendEmailChangeNotice)
 }
 
-func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, limiter *authlimits.Limiter, proxies []netip.Prefix) {
+func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, limiter *authlimits.Limiter, proxies []netip.Prefix, notify func(string) error) {
 	v1 := engine.Group("/v1")
 
 	// Health check endpoint
@@ -50,7 +50,7 @@ func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, li
 		return googleauth.DefaultVerifier().Verify(ctx, configs.App.GoogleClientID, credential, nonce)
 	}
 	registerGoogleAuthRoutes(auth, db, work, limiter, proxies, verifyGoogle)
-	registerAccountDeletionRoutes(v1, db, work, limiter, proxies, verifyGoogle)
+	registerAccountRoutes(v1, db, work, limiter, proxies, notify, verifyGoogle)
 
 	protected := v1.Group("/")
 	protected.Use(middlewares.AuthRequired())
@@ -93,7 +93,6 @@ func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, li
 	user := protected.Group("/user")
 	user.GET("/me", userHandler.GetUserInfo)
 	user.PUT("/callsign", userHandler.UpdateCallSign)
-	user.PUT("/email", userHandler.UpdateEmail)
 	user.PUT("/password", userHandler.UpdatePassword)
 
 	progressHandler := handlers.ProgressHandler{DB: db}

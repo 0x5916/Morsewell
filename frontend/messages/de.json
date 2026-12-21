@@ -270,6 +270,7 @@
   "settings_username_locked_hint": "Dein Benutzername kann nicht geändert werden.",
   "settings_call_sign_label": "Rufzeichen",
   "settings_call_sign_placeholder": "z. B. KJ7ABC",
+  "settings_email_reload": "Deine E-Mail-Adresse hat sich geändert. Lade die Seite neu und versuche es erneut.",
   "settings_email_label": "E-Mail",
   "settings_email_verify_status_verified": "E-Mail ist verifiziert.",
   "settings_email_verify_status_unverified": "E-Mail ist noch nicht verifiziert.",

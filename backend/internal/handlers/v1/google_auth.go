@@ -21,9 +21,10 @@ import (
 )
 
 type GoogleAuthHandler struct {
-	DB        *gorm.DB
-	Passwords *utils.PasswordWork
-	Verify    func(context.Context, string, string) (googleauth.Identity, error)
+	NotifyEmailChange func(string) error
+	DB                *gorm.DB
+	Passwords         *utils.PasswordWork
+	Verify            func(context.Context, string, string) (googleauth.Identity, error)
 }
 
 type googleAuthInput struct {

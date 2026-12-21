@@ -107,7 +107,7 @@ func authHTTPRouter(t *testing.T, db *gorm.DB, work *utils.PasswordWork, policy 
 	}
 	engine := gin.New()
 	CORSSetup(engine)
-	routerV1Setup(engine, db, work, limiter, proxies)
+	routerV1Setup(engine, db, work, limiter, proxies, nil)
 	return engine
 }
 

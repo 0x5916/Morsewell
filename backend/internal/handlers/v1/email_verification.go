@@ -184,33 +184,6 @@ func (h *AuthHandler) consumeCode(ctx context.Context, id uuid.UUID, code string
 	return rejection
 }
 
-func changeEmailTransaction(ctx context.Context, db *gorm.DB, id uuid.UUID, email string) error {
-	err := withLockedEmailUser(ctx, db, id, func(tx *gorm.DB, user *models.User) error {
-		if user.Email == email {
-			return emailRejected(http.StatusBadRequest, common.ErrorCodeEmailUnchanged, "New email must be different from current email")
-		}
-		if err := checkEmailOwner(tx, user, email); err != nil {
-			return err
-		}
-		update := tx.Model(&models.User{}).Where("id = ?", id).
-			Updates(map[string]any{"email": email, "email_verified": false})
-		if update.Error != nil {
-			return update.Error
-		}
-		if update.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		if err := tx.Where("user_id=?", id).Delete(&models.EmailConsent{}).Error; err != nil {
-			return err
-		}
-		return invalidatePendingVerifications(tx, id)
-	})
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
-		return emailRejected(http.StatusConflict, common.ErrorCodeEmailAlreadyInUse, "Email already in use")
-	}
-	return err
-}
-
 func (h *AuthHandler) issueCode(ctx context.Context, id uuid.UUID, reset *passwordReset) (models.EmailOTP, error) {
 	var otp models.EmailOTP
 	err := withLockedEmailUser(ctx, h.DB, id, func(tx *gorm.DB, user *models.User) error {

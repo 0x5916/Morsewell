@@ -55,7 +55,7 @@ func TestAuthJSONOversizeAllConsumers(t *testing.T) {
 	auth, user := &AuthHandler{}, &UserHandler{}
 	for name, handler := range map[string]func(*gin.Context){
 		"register": auth.Register, "login": auth.Login, "refresh": auth.Refresh, "logout": auth.Logout,
-		"verify": auth.VerifyEmail, "password": user.UpdatePassword, "email": user.UpdateEmail, "callsign": user.UpdateCallSign,
+		"verify": auth.VerifyEmail, "password": user.UpdatePassword, "email": (&GoogleAuthHandler{}).UpdateEmail, "callsign": user.UpdateCallSign,
 	} {
 		t.Run(name, func(t *testing.T) {
 			response := emailRequest(handler, models.User{}, strings.Repeat("x", int(AuthJSONMaxBytes)+1))

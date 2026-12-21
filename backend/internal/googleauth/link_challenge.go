@@ -64,3 +64,16 @@ func validateChallenge(secret []byte, challenge string, userID uuid.UUID, now ti
 	}
 	return claims.ExpiresAt.Time, nil
 }
+
+// Bind the purpose to this address transition without placing addresses in the JWT.
+func emailPurpose(current, next string, updated time.Time) string {
+	return "morsewell/change-email/" + LinkNonce(current+"\x00"+next+"\x00"+updated.UTC().Format(time.RFC3339Nano))
+}
+
+func NewEmailChallenge(secret []byte, id uuid.UUID, current, next string, updated, now time.Time) (string, error) {
+	return newChallenge(secret, id, now, emailPurpose(current, next, updated))
+}
+
+func ValidateEmailChallenge(secret []byte, challenge string, id uuid.UUID, current, next string, updated, now time.Time) (time.Time, error) {
+	return validateChallenge(secret, challenge, id, now, emailPurpose(current, next, updated))
+}

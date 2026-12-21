@@ -96,7 +96,7 @@ func TestGoogleDeletionRequiresNewProofForLinkedIdentity(t *testing.T) {
 	}
 	router := gin.New()
 	CORSSetup(router)
-	registerAccountDeletionRoutes(router.Group("/v1"), db, authHTTPWork(t, nil, nil), limiter, nil, func(_ context.Context, credential, nonce string) (googleauth.Identity, error) {
+	registerAccountRoutes(router.Group("/v1"), db, authHTTPWork(t, nil, nil), limiter, nil, nil, func(_ context.Context, credential, nonce string) (googleauth.Identity, error) {
 		if credential == "empty-subject" {
 			return googleauth.Identity{}, nil
 		}
@@ -138,5 +138,91 @@ func TestGoogleDeletionRequiresNewProofForLinkedIdentity(t *testing.T) {
 	authHTTPError(t, authHTTPSend(router, remove), 401, common.ErrorCodeUserNotFound)
 	if err := db.Unscoped().Take(&identity, "id=?", identity.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("identity survived: %v", err)
+	}
+}
+
+func TestEmailChangeProofAndNotice(t *testing.T) {
+	db := authHTTPDB(t)
+	user := authHTTPUser(t, db, true)
+	if err := db.Model(&user).Update("email_verified", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	identity := models.UserIdentity{UserID: user.ID, Issuer: googleauth.Issuer, Subject: uuid.NewString(), Provider: "google"}
+	if err := db.Create(&identity).Error; err != nil {
+		t.Fatal(err)
+	}
+	token, err := utils.GenerateAccessToken(user.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := configs.App.GoogleClientID
+	configs.App.GoogleClientID = "123-test.apps.googleusercontent.com"
+	t.Cleanup(func() { configs.App.GoogleClientID = previous })
+	limiter, err := authlimits.NewLimiter(authHTTPPolicy(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	CORSSetup(router)
+	next := "next-" + user.Email
+	var notices []string
+	notify := func(address string) error {
+		var actual models.User
+		if err := db.Take(&actual, "id=?", user.ID).Error; err != nil || actual.Email != next || actual.EmailVerified {
+			t.Fatal("notice before commit")
+		}
+		notices = append(notices, address)
+		return errors.New("simulated failure")
+	}
+	registerAccountRoutes(router.Group("/v1"), db, authHTTPWork(t, nil, nil), limiter, nil, notify, func(_ context.Context, credential, nonce string) (googleauth.Identity, error) {
+		if credential == nonce {
+			return googleauth.Identity{Subject: identity.Subject}, nil
+		}
+		return googleauth.Identity{Subject: "wrong", Email: user.Email}, nil
+	})
+	headers := http.Header{"Origin": {googleTestOrigin}, "X-Opencw-Auth": {"google"}}
+	req := authHTTPRequest{method: "PUT", path: "/v1/user/email", token: token}
+	req.body = fmt.Sprintf(`{"email":%q}`, next)
+	authHTTPError(t, authHTTPSend(router, req), 400, common.ErrorCodeInvalidRequestBody)
+	req.body = fmt.Sprintf(`{"email":%q,"current_email":%q,"current_password":"wrong"}`, next, user.Email)
+	authHTTPError(t, authHTTPSend(router, req), 401, common.ErrorCodeInvalidCredentials)
+	challenge := authHTTPRequest{path: "/v1/user/email-change-challenge", headers: headers, token: token, body: fmt.Sprintf(`{"email":%q}`, next)}
+	authHTTPError(t, authHTTPSend(router, challenge), 401, common.ErrorCodeInvalidCredentials)
+	req.body = fmt.Sprintf(`{"email":%q,"current_email":%q,"current_password":"old-password"}`, next, user.Email)
+	if res := authHTTPSend(router, req); res.Code != 200 || len(notices) != 1 || notices[0] != user.Email {
+		t.Fatalf("linked password change: %d notices=%d", res.Code, len(notices))
+	}
+	authHTTPError(t, authHTTPSend(router, req), 409, "MAIL_ADDRESS_CHANGED")
+	if err := db.Model(&user).Update("password", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	preflight := authHTTPRequest{method: "OPTIONS", path: req.path, headers: http.Header{"Origin": {googleTestOrigin}, "Access-Control-Request-Method": {"PUT"}, "Access-Control-Request-Headers": {"authorization, x-opencw-auth"}}}
+	if res := authHTTPSend(router, preflight); res.Code != 204 || res.Header().Get("Access-Control-Allow-Methods") != "PUT, OPTIONS" {
+		t.Fatal(res.Code, res.Header())
+	}
+	challenge.body = fmt.Sprintf(`{"email":%q}`, user.Email)
+	intent := readLinkIntent(t, authHTTPSend(router, challenge))
+	deletion, err := googleauth.NewDeletionChallenge(configs.App.JWTSecret, user.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.headers = headers
+	for _, test := range []struct {
+		address, challenge, credential string
+		status                         int
+	}{
+		{user.Email, deletion, googleauth.LinkNonce(deletion), 401},
+		{user.Email, intent.Challenge, "wrong", 401},
+		{"other@example.invalid", intent.Challenge, intent.Nonce, 401},
+		{user.Email, intent.Challenge, intent.Nonce, 200},
+		{user.Email, intent.Challenge, intent.Nonce, 401},
+	} {
+		req.body = fmt.Sprintf(`{"email":%q,"current_email":%q,"challenge":%q,"credential":%q}`, test.address, next, test.challenge, test.credential)
+		if res := authHTTPSend(router, req); res.Code != test.status {
+			t.Fatalf("Google email change: %d want %d", res.Code, test.status)
+		}
+	}
+	if len(notices) != 1 {
+		t.Fatal("notified an unverified address or refused change")
 	}
 }
