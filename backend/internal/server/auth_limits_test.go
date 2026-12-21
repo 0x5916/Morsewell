@@ -462,13 +462,13 @@ func TestAuthHTTPExistingOutcomesAndReleaseBeforeWrites(t *testing.T) {
 			case "unknown-user":
 				request.body, status, code = authHTTPLogin(fresh, "old-password"), 401, common.ErrorCodeInvalidCredentials
 			case "username-conflict":
-				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(known), 409, common.ErrorCodeUsernameAlreadyInUse
+				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(known), 409, common.ErrorCodeConflict
 			case "verified-email-conflict":
 				if err := db.Model(&known).Update("email_verified", true).Error; err != nil {
 					t.Fatal(err)
 				}
 				fresh.Email = known.Email
-				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(fresh), 409, common.ErrorCodeEmailVerifiedByAnother
+				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(fresh), 409, common.ErrorCodeConflict
 			}
 			if strings.HasPrefix(scenario, "password") {
 				request.method, request.path = http.MethodPut, "/v1/user/password"
