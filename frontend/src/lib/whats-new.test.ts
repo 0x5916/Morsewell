@@ -99,6 +99,18 @@ describe('What’s New automatic announcements', () => {
     expect(shouldAutoOpenWhatsNew({ ...base, ...overrides })).toBe(expected);
   });
 
+  it('distinguishes a first sync from saved account activity', () => {
+    const owner = 'account:learner:2';
+    const lesson = `${CW_STORAGE_KEYS.lesson}.${owner}`;
+    local.set(lesson, '1');
+    expect(hasLegacyLearningActivity()).toBe(false);
+    local.set(lesson, '2');
+    expect(hasLegacyLearningActivity()).toBe(true);
+    local.set(lesson, '1');
+    local.set(`${CW_STORAGE_KEYS.pageSettingsUpdatedAt}.${owner}`, '2026-01-01T00:00:00Z');
+    expect(hasLegacyLearningActivity()).toBe(true);
+  });
+
   it('recognizes legacy lesson, settings and queued-progress indicators', () => {
     expect(hasLegacyLearningActivity()).toBe(false);
     local.set(`${CW_STORAGE_KEYS.lesson}.unclaimed`, '1');

@@ -74,6 +74,19 @@ try {
       await expect(page.locator('main').getByRole('link', { name: 'Login' })).toBeVisible();
       await access(page, 401);
       await login(page, owner);
+      // First sign-in caches lesson one even for an account without training.
+      // Exercise both the first visit and a Home mount after reconciliation.
+      await page.waitForFunction(() =>
+        Object.keys(localStorage).some(
+          (key) => key.startsWith('learn.lesson.account:') && localStorage.getItem(key) === '1'
+        )
+      );
+      const dashboard = page.getByRole('heading', { name: 'Your training', exact: true });
+      await expect(dashboard).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
+      await page.reload();
+      await expect(dashboard).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem('morsewell.whats-new'))).toBeNull();
       await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
       if (viewport.width > 800) {
         await page.getByRole('button', { name: owner, exact: true }).press('Enter');
