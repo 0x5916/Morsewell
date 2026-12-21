@@ -49,6 +49,9 @@ for (const path of ['login', 'register']) {
     const password = page.getByLabel('Password', { exact: true });
     const divider = page.getByText('or', { exact: true });
     const emailNotice = page.getByText(signupNotice, { exact: true });
+    // The runtime Google setting replaces the prerendered form on mount.
+    if (googleEnabled)
+      await expect(page.getByRole('alert')).toContainText('Google sign-in is unavailable');
     await name.fill('kept-name');
     await password.fill('local-draft');
     await expect(divider).toHaveCount(0);
@@ -70,7 +73,6 @@ for (const path of ['login', 'register']) {
       return;
     }
 
-    await expect(page.getByRole('alert')).toContainText('Google sign-in is unavailable');
     await expect(page.locator('.google-button')).toHaveCount(0);
     await page.getByRole('button', { name: 'Try again' }).click();
     const google = page.getByRole('button', { name: 'Continue with Google' });
@@ -79,6 +81,8 @@ for (const path of ['login', 'register']) {
     expect(await google.boundingBox()).toMatchObject({ x: formField?.x, width: formField?.width });
     await expect(divider).toBeVisible();
     expect(loads).toBe(2);
+    await expect(name).toHaveValue('kept-name');
+    await expect(password).toHaveValue('local-draft');
     await google.click();
 
     const googleName = page.getByLabel('Choose your Morsewell username');
