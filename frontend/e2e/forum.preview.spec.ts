@@ -204,14 +204,44 @@ async function openThreadWithReply(page: Page) {
   await expect(page.getByText(reply.body)).toBeVisible();
 }
 
-test('inline reply composer ignores Escape while text is being composed', async ({ page }) => {
+test('inline reply composer ignores IME cancel and submit shortcuts', async ({ page }) => {
   await openThreadWithReply(page);
+  let posts = 0;
+  await page.route('**/v1/forum/threads/*/replies**', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posts++;
+    return route.fulfill({ status: 201, json: { data: reply } });
+  });
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
   const field = page.getByRole('textbox', { name: 'Your reply' });
-  await expect(field).toBeVisible();
-  await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
-  await expect(field).toBeVisible();
+  await field.fill('A composed reply');
+
+  const guardedKeys = [
+    { key: 'Escape', isComposing: true },
+    { key: 'Escape', keyCode: 229 },
+    { key: 'Enter', ctrlKey: true, isComposing: true },
+    { key: 'Enter', ctrlKey: true, keyCode: 229 },
+    { key: 'Enter', metaKey: true, isComposing: true },
+    { key: 'Enter', metaKey: true, keyCode: 229 }
+  ];
+  for (const init of guardedKeys) {
+    await field.dispatchEvent('keydown', init);
+    await expect(field).toBeVisible();
+    expect(posts, JSON.stringify(init)).toBe(0);
+  }
+
   await field.press('Escape');
+  await expect(field).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(field).toHaveValue('A composed reply');
+  await field.press('Control+Enter');
+  await expect.poll(() => posts).toBe(1);
+  await expect(field).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await field.fill('A second composed reply');
+  await field.press('Meta+Enter');
+  await expect.poll(() => posts).toBe(2);
   await expect(field).toHaveCount(0);
 });
 
