@@ -178,9 +178,17 @@ test('verified composer keeps a cancelled or failed draft and publishes it once 
   await expect(composer.getByLabel('Message')).toHaveValue('');
 });
 
-test('thread and reply actions retain full-size hit areas on mobile and desktop', async ({
-  page
-}) => {
+const reply = {
+  id: '01900000-0000-7000-8000-000000000005',
+  author: thread.author,
+  body: 'I listen every day.',
+  parent_id: null,
+  is_deleted: false,
+  created_at: thread.created_at,
+  children: []
+};
+
+async function openThreadWithReply(page: Page) {
   await signedIn(page);
   await page.route('**/v1/forum/threads?**', (r) =>
     r.fulfill({ json: { data: [thread], total: 1 } })
@@ -188,21 +196,59 @@ test('thread and reply actions retain full-size hit areas on mobile and desktop'
   await page.route('**/v1/forum/threads/' + thread.id, (r) =>
     r.fulfill({ json: { data: thread } })
   );
-  const reply = {
-    id: '01900000-0000-7000-8000-000000000005',
-    author: thread.author,
-    body: 'I listen every day.',
-    parent_id: null,
-    is_deleted: false,
-    created_at: thread.created_at,
-    children: []
-  };
   await page.route('**/v1/forum/threads/*/replies?**', (r) =>
     r.fulfill({ json: { data: [reply], total: 1 } })
   );
   await page.goto('/en/forum');
   await page.getByRole('link', { name: new RegExp(thread.title) }).click();
   await expect(page.getByText(reply.body)).toBeVisible();
+}
+
+test('inline reply composer ignores IME cancel and submit shortcuts', async ({ page }) => {
+  await openThreadWithReply(page);
+  let posts = 0;
+  await page.route('**/v1/forum/threads/*/replies**', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posts++;
+    return route.fulfill({ status: 201, json: { data: reply } });
+  });
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  const field = page.getByRole('textbox', { name: 'Your reply' });
+  await field.fill('A composed reply');
+
+  const guardedKeys = [
+    { key: 'Escape', isComposing: true },
+    { key: 'Escape', keyCode: 229 },
+    { key: 'Enter', ctrlKey: true, isComposing: true },
+    { key: 'Enter', ctrlKey: true, keyCode: 229 },
+    { key: 'Enter', metaKey: true, isComposing: true },
+    { key: 'Enter', metaKey: true, keyCode: 229 }
+  ];
+  for (const init of guardedKeys) {
+    await field.dispatchEvent('keydown', init);
+    await expect(field).toBeVisible();
+    expect(posts, JSON.stringify(init)).toBe(0);
+  }
+
+  await field.press('Escape');
+  await expect(field).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(field).toHaveValue('A composed reply');
+  await field.press('Control+Enter');
+  await expect.poll(() => posts).toBe(1);
+  await expect(field).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await field.fill('A second composed reply');
+  await field.press('Meta+Enter');
+  await expect.poll(() => posts).toBe(2);
+  await expect(field).toHaveCount(0);
+});
+
+test('thread and reply actions retain full-size hit areas on mobile and desktop', async ({
+  page
+}) => {
+  await openThreadWithReply(page);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await checkTargets(page.getByRole('link', { name: 'Back to forum' }));
