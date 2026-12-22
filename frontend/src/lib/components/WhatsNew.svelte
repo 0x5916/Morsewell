@@ -30,11 +30,9 @@
   } = $props();
   const release = import.meta.env.RELEASE;
   const pages = [
-    ['lessons', m.news_lessons, m.news_lessons_body],
-    ['keys', m.news_keys, m.news_keys_body],
+    ['email', m.news_email, m.news_email_body],
+    ['security', m.news_security, m.news_security_body],
     ['sync', m.news_sync, m.news_sync_body],
-    ['jade', m.news_jade, m.news_jade_body],
-    ['reset', m.news_reset, m.news_reset_body],
     ['community', m.news_community, m.news_community_body]
   ] as const;
   const count = PUBLIC_DISCORD_INVITE_URL ? pages.length : pages.length - 1;
@@ -279,9 +277,6 @@
     }
     footer .btn-primary {
       justify-self: end;
-    }
-    .steps:has(:nth-child(6)) + .btn-primary {
-      padding-inline: var(--space-1);
     }
   }
   @media (max-width: 32rem) {
