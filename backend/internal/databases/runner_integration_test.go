@@ -146,7 +146,7 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	ctx := t.Context()
 	var output strings.Builder
 	applyEmbedded(t, dsn, ApplyOptions{Output: &output})
-	for _, want := range []string{"applied_version=1 name=baseline", "applied_version=2 name=normalize_legacy_indexes", "applied_version=3 name=learning_reset_metadata"} {
+	for _, want := range []string{"applied_version=1 name=baseline", "applied_version=2 name=normalize_legacy_indexes", "applied_version=3 name=learning_reset_metadata", "applied_version=4 name=email_preferences"} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("migrate output %q missing %q", output.String(), want)
 		}
@@ -156,7 +156,7 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if want := [3]string{"database_version=3", "required_version=3", "pending=none"}; status.Lines() != want {
+	if want := [3]string{"database_version=4", "required_version=4", "pending=none"}; status.Lines() != want {
 		t.Fatalf("status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err != nil {
@@ -170,8 +170,8 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	applicationTables := querySingle[int](t, db, `
 		SELECT count(*) FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_name <> 'schema_migrations'`)
-	if applicationTables != 20 {
-		t.Fatalf("application tables = %d, want 20", applicationTables)
+	if applicationTables != 21 {
+		t.Fatalf("application tables = %d, want 21", applicationTables)
 	}
 	historyTable := querySingle[bool](t, db, "SELECT to_regclass('public.schema_migrations') IS NOT NULL")
 	if !historyTable {
@@ -228,8 +228,8 @@ func TestApplyMigrationsIsIdempotentAndPreservesData(t *testing.T) {
 	if users := querySingle[int](t, db, "SELECT count(*) FROM users WHERE username = 'existing-user'"); users != 1 {
 		t.Fatalf("seeded user count = %d, want 1", users)
 	}
-	if history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); history != 3 {
-		t.Fatalf("history rows = %d, want 3", history)
+	if history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); history != 4 {
+		t.Fatalf("history rows = %d, want 4", history)
 	}
 }
 
@@ -288,10 +288,10 @@ func TestNewerDatabaseSchemaIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "newer than this build supports (3)") {
+	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "newer than this build supports (4)") {
 		t.Fatalf("status problems = %v, want newer-than-build message", err)
 	}
-	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "newer than this build supports (3)") {
+	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "newer than this build supports (4)") {
 		t.Fatalf("verify error = %v, want newer-than-build message", err)
 	}
 }
@@ -306,7 +306,7 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [3]string{"database_version=none", "required_version=3", "pending=1,2,3"}; status.Lines() != want {
+	if want := [3]string{"database_version=none", "required_version=4", "pending=1,2,3,4"}; status.Lines() != want {
 		t.Fatalf("pre-adopt status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "schema_migrations table is missing") {
@@ -325,14 +325,14 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err := Adopt(ctx, dsn, AdoptOptions{Confirmed: true, Output: &output}); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
-	if !strings.Contains(output.String(), "adopted_version=1 name=baseline") || !strings.Contains(output.String(), "applied_version=2 name=normalize_legacy_indexes") || !strings.Contains(output.String(), "applied_version=3 name=learning_reset_metadata") {
+	if !strings.Contains(output.String(), "adopted_version=1 name=baseline") || !strings.Contains(output.String(), "applied_version=2 name=normalize_legacy_indexes") || !strings.Contains(output.String(), "applied_version=3 name=learning_reset_metadata") || !strings.Contains(output.String(), "applied_version=4 name=email_preferences") {
 		t.Fatalf("adopt output = %q", output.String())
 	}
 	status, err = SchemaStatus(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [3]string{"database_version=3", "required_version=3", "pending=none"}; status.Lines() != want {
+	if want := [3]string{"database_version=4", "required_version=4", "pending=none"}; status.Lines() != want {
 		t.Fatalf("post-adopt status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err != nil {
@@ -341,8 +341,8 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err := VerifySchema(ctx, dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err != nil {
 		t.Fatalf("post-adopt verify: %v", err)
 	}
-	if rows := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); rows != 3 {
-		t.Fatalf("history rows = %d, want 3", rows)
+	if rows := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); rows != 4 {
+		t.Fatalf("history rows = %d, want 4", rows)
 	}
 	// The pending normalisation migration must have run after adoption.
 	if unique := querySingle[bool](t, db, `
@@ -558,5 +558,29 @@ func TestResetMetadataUpgrade(t *testing.T) {
 		if count != 4 {
 			t.Errorf("%s: %d of 4 generations preserved with expected legacy metadata", table, count)
 		}
+	}
+}
+
+func TestEmailPreferencesUpgrade(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{Migrations: embeddedMigrations(t)[:3]})
+	db := openTestDB(t, dsn)
+	mustExec(t, db, `
+		INSERT INTO users(id,username,email,password)
+		SELECT gen_random_uuid(),name,name || '@example.invalid',''
+		FROM unnest(ARRAY['neither','support','product','both']) AS name;
+		INSERT INTO email_consents(id,user_id,topic,email,token,created_at)
+		SELECT gen_random_uuid(),id,topic,email,gen_random_uuid(),'2026-02-01T00:00:00Z'
+		FROM users CROSS JOIN unnest(ARRAY['support','product']) AS topic
+		WHERE username=topic OR username='both';
+		CREATE TABLE old_grants AS SELECT id,user_id,topic,email,created_at FROM email_consents;`)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	applyEmbedded(t, dsn, ApplyOptions{})
+	if querySingle[int](t, db, "SELECT count(*) FROM email_consents") != 0 {
+		t.Fatal("upgrade granted new permissions")
+	}
+	if querySingle[int](t, db, `SELECT count(*) FROM email_consent_history JOIN old_grants USING (id,user_id,topic,email,created_at)
+		WHERE source='legacy' AND wording_version='legacy' AND end_reason='migration'`) != 4 {
+		t.Fatal("upgrade lost historical consent")
 	}
 }

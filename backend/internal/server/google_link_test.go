@@ -68,6 +68,8 @@ func TestGoogleLinkPreservesPasswordAccountAndProgress(t *testing.T) {
 	if err := db.Model(&user).Update("email_verified", true).Error; err != nil {
 		t.Fatal(err)
 	}
+	prefs := mailHarness{t: t, db: db, api: authHTTPRouter(t, db, authHTTPWork(t, nil, nil), authHTTPPolicy(), time.Now)}
+	prefs.opt(user, "learning", true)
 	record := models.Progress{UserID: user.ID, Lesson: 12, CharWPM: 20, EffWPM: 17, Accuracy: 0.89}
 	if err := db.Create(&record).Error; err != nil {
 		t.Fatal(err)
@@ -140,6 +142,11 @@ func TestGoogleLinkPreservesPasswordAccountAndProgress(t *testing.T) {
 		if _, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return configs.App.JWTSecret, nil }); err != nil || claims.Subject != user.ID.String() {
 			t.Fatalf("sign-in did not retain original UUID: %s, %v", claims.Subject, err)
 		}
+	}
+	var choices struct{ Service, Learning bool }
+	prefs.call(user, "GET", "settings/email-preferences", nil, 200, &choices)
+	if choices.Service || !choices.Learning {
+		t.Fatal("linking changed preferences")
 	}
 	var retained models.Progress
 	if err := db.Take(&retained, "id = ? AND user_id = ?", record.ID, user.ID).Error; err != nil || retained.Lesson != record.Lesson || retained.Accuracy != record.Accuracy {

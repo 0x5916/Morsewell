@@ -6,16 +6,27 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	EmailService  = "service"
+	EmailLearning = "learning"
+)
+
+func OptionalEmailTopic(topic string) bool {
+	return topic == EmailService || topic == EmailLearning
+}
+
 // Each new consent has a distinct generation and a separate unsubscribe secret.
-// Revoking consent deletes this row; outstanding messages keep their reviewed generation.
+// Revoking consent archives this grant; outstanding messages keep their reviewed generation.
 type EmailConsent struct {
-	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
-	UserID    uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:idx_email_consent_topic"`
-	User      *User     `gorm:"constraint:OnDelete:CASCADE"`
-	Topic     string    `gorm:"not null;uniqueIndex:idx_email_consent_topic"`
-	Email     string    `gorm:"not null"`
-	Token     uuid.UUID `gorm:"type:uuid;uniqueIndex;not null"`
-	CreatedAt time.Time
+	ID             uuid.UUID `gorm:"type:uuid;primaryKey"`
+	UserID         uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:idx_email_consent_topic"`
+	User           *User     `gorm:"constraint:OnDelete:CASCADE"`
+	Topic          string    `gorm:"not null;uniqueIndex:idx_email_consent_topic"`
+	Email          string    `gorm:"not null"`
+	Source         string
+	WordingVersion string
+	Token          uuid.UUID `gorm:"type:uuid;uniqueIndex;not null"`
+	CreatedAt      time.Time
 }
 
 type OwnerMessage struct {

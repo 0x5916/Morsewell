@@ -144,6 +144,9 @@ func TestGoogleSignupAndReturningIdentity(t *testing.T) {
 	if err := db.Take(&actual, "id = ?", stored.UserID).Error; err != nil || actual.Email != identity.Email || !actual.EmailVerified {
 		t.Fatalf("returning login changed local email: %v", err)
 	}
+	if err := db.Model(&models.EmailConsent{}).Where("user_id = ?", stored.UserID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("Google authorization alone granted optional email: %d %v", count, err)
+	}
 	if err := db.Model(&models.RefreshToken{}).Where("user_id = ?", stored.UserID).Count(&count).Error; err != nil || count != 3 {
 		t.Fatalf("expected three sessions: %d %v", count, err)
 	}

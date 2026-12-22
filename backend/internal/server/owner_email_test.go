@@ -108,7 +108,7 @@ func (h *mailHarness) preview(users ...models.User) mailPreview {
 		ids = append(ids, u.ID)
 	}
 	var preview mailPreview
-	h.call(h.owner, "POST", "admin/emails/preview", gin.H{"recipients": ids, "topic": "support", "subject": "Follow-up", "body": "First line\nSecond line"}, 200, &preview)
+	h.call(h.owner, "POST", "admin/emails/preview", gin.H{"recipients": ids, "topic": "service", "subject": "Follow-up", "body": "First line\nSecond line"}, 200, &preview)
 	return preview
 }
 
@@ -139,17 +139,17 @@ func TestOwnerEmailConsentAndUnsubscribe(t *testing.T) {
 	h := newMailHarness(t)
 	user := h.user(true)
 	unverified := h.user(false)
-	var prefs struct{ Support, Product, Verified bool }
+	var prefs struct{ Service, Learning, Verified bool }
 	h.call(user, "GET", "settings/email-preferences", nil, 200, &prefs)
-	if prefs.Support || prefs.Product || !prefs.Verified {
+	if prefs.Service || prefs.Learning || !prefs.Verified {
 		t.Fatal(prefs)
 	}
-	h.call(unverified, "PUT", "settings/email-preferences", gin.H{"email": unverified.Email, "topic": "support", "enabled": true}, 403, nil)
-	h.call(user, "PUT", "settings/email-preferences", gin.H{"email": "stale@example.invalid", "topic": "support", "enabled": true}, 409, nil)
-	h.opt(user, "support", true)
-	h.opt(user, "product", true)
+	h.call(unverified, "PUT", "settings/email-preferences", gin.H{"email": unverified.Email, "topic": "service", "enabled": true}, 403, nil)
+	h.call(user, "PUT", "settings/email-preferences", gin.H{"email": "stale@example.invalid", "topic": "service", "enabled": true}, 409, nil)
+	h.opt(user, "service", true)
+	h.opt(user, "learning", true)
 	var consent models.EmailConsent
-	if err := h.db.Take(&consent, "user_id=? AND topic='support'", user.ID).Error; err != nil {
+	if err := h.db.Take(&consent, "user_id=? AND topic='service'", user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	link := "/v1/email/unsubscribe?token=" + consent.Token.String()
@@ -164,7 +164,7 @@ func TestOwnerEmailConsentAndUnsubscribe(t *testing.T) {
 		t.Fatal("confirmation contract")
 	}
 	h.call(user, "GET", "settings/email-preferences", nil, 200, &prefs)
-	if !prefs.Support || !prefs.Product {
+	if !prefs.Service || !prefs.Learning {
 		t.Fatal(prefs)
 	}
 	for range 2 {
@@ -173,13 +173,13 @@ func TestOwnerEmailConsentAndUnsubscribe(t *testing.T) {
 		}
 	}
 	h.call(user, "GET", "settings/email-preferences", nil, 200, &prefs)
-	if prefs.Support || !prefs.Product {
+	if prefs.Service || !prefs.Learning {
 		t.Fatal(prefs)
 	}
-	h.opt(user, "support", true)
+	h.opt(user, "service", true)
 	perform("POST", "List-Unsubscribe=One-Click")
 	h.call(user, "GET", "settings/email-preferences", nil, 200, &prefs)
-	if !prefs.Support {
+	if !prefs.Service {
 		t.Fatal("old link affected renewed consent")
 	}
 	for _, email := range []string{"changed-" + user.Email, user.Email} {
@@ -190,7 +190,11 @@ func TestOwnerEmailConsentAndUnsubscribe(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.call(user, "GET", "settings/email-preferences", nil, 200, &prefs)
-	if prefs.Support || prefs.Product {
+	var reasons []string
+	if err := h.db.Table("email_consent_history").Where("user_id=? AND source='settings' AND wording_version='email-v1' AND ended_at>=created_at", user.ID).Order("end_reason").Pluck("end_reason", &reasons).Error; err != nil || !reflect.DeepEqual(reasons, []string{"email_change", "email_change", "unsubscribe"}) {
+		t.Fatal(reasons, err)
+	}
+	if prefs.Service || prefs.Learning {
 		t.Fatal("old consent after address round trip")
 	}
 	for _, actor := range []models.User{{}, user} {
@@ -219,7 +223,7 @@ func TestOwnerEmailDispatchAndHistory(t *testing.T) {
 	accepted, rejected, revoked, changed := h.user(true), h.user(true), h.user(true), h.user(true)
 	unverified := h.user(false)
 	for _, u := range []models.User{accepted, rejected, revoked, changed} {
-		h.opt(u, "support", true)
+		h.opt(u, "service", true)
 	}
 	p := h.preview(accepted, rejected, revoked, unverified, changed)
 	if p.Review == "" || len(p.Recipients) != 5 || p.Recipients[3].Reason != "unverified" {
@@ -251,7 +255,7 @@ func TestOwnerEmailDispatchAndHistory(t *testing.T) {
 		t.Fatal("retry changed message")
 	}
 	var revokedConsent models.EmailConsent
-	if err := h.db.Take(&revokedConsent, "user_id=? AND topic='support'", revoked.ID).Error; err != nil {
+	if err := h.db.Take(&revokedConsent, "user_id=? AND topic='service'", revoked.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	unsub := httptest.NewRequest("POST", "/v1/email/unsubscribe?token="+revokedConsent.Token.String(), strings.NewReader("List-Unsubscribe=One-Click"))
@@ -266,7 +270,7 @@ func TestOwnerEmailDispatchAndHistory(t *testing.T) {
 	if err := h.db.Model(&changed).Update("email_verified", true).Error; err != nil {
 		t.Fatal(err)
 	}
-	h.opt(changed, "support", true)
+	h.opt(changed, "service", true)
 	var mu sync.Mutex
 	sent := map[string]*resend.SendEmailRequest{}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -320,7 +324,7 @@ func TestOwnerEmailDispatchAndHistory(t *testing.T) {
 func TestOwnerEmailAmbiguousRestart(t *testing.T) {
 	h := newMailHarness(t)
 	user := h.user(true)
-	h.opt(user, "support", true)
+	h.opt(user, "service", true)
 	for _, expire := range []bool{false, true} {
 		t.Run(fmt.Sprintf("expired_%t", expire), func(t *testing.T) {
 			id := h.submit(h.preview(user).Review, 202)
@@ -360,5 +364,128 @@ func TestOwnerEmailAmbiguousRestart(t *testing.T) {
 				t.Fatal(state, calls)
 			}
 		})
+	}
+}
+
+func TestRegistrationEmailPreferences(t *testing.T) {
+	h := newMailHarness(t)
+	for _, tc := range []struct{ service, learning, omit bool }{
+		{false, false, true}, {false, false, false}, {true, false, false}, {false, true, false}, {true, true, false},
+	} {
+		t.Run(fmt.Sprintf("service_%t_learning_%t_omit_%t", tc.service, tc.learning, tc.omit), func(t *testing.T) {
+			u := authHTTPUser(t, h.db, false)
+			body := gin.H{"username": u.Username, "email": u.Email, "password": "old-password"}
+			if !tc.omit {
+				body["email_preferences"] = gin.H{"service": tc.service, "learning": tc.learning}
+			}
+			h.call(models.User{}, "POST", "auth/register", body, 200, nil)
+			if err := h.db.Take(&u, "username=?", u.Username).Error; err != nil {
+				t.Fatal(err)
+			}
+			var prefs struct{ Service, Learning, Verified bool }
+			h.call(u, "GET", "settings/email-preferences", nil, 200, &prefs)
+			if prefs.Service != tc.service || prefs.Learning != tc.learning || prefs.Verified {
+				t.Fatal(prefs)
+			}
+			if p := h.preview(u); p.Review != "" || p.Recipients[0].Reason != "unverified" {
+				t.Fatal("unverified registration eligible")
+			}
+			var grants []models.EmailConsent
+			if err := h.db.Where("user_id=?", u.ID).Find(&grants).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, g := range grants {
+				if g.Source != "password_registration" || g.WordingVersion != "email-v1" || g.CreatedAt.IsZero() || g.Email != u.Email {
+					t.Fatal("missing consent evidence")
+				}
+			}
+			if tc.learning {
+				h.opt(u, "learning", false)
+				var n int64
+				if err := h.db.Table("email_consent_history").Where("user_id=? AND topic='learning' AND end_reason='settings' AND ended_at>=created_at", u.ID).Count(&n).Error; err != nil || n != 1 {
+					t.Fatal("missing withdrawal", n, err)
+				}
+			}
+			if err := h.db.Model(&u).Update("email_verified", true).Error; err != nil {
+				t.Fatal(err)
+			}
+			if (h.preview(u).Review != "") != tc.service {
+				t.Fatal("service eligibility after verification")
+			}
+		})
+	}
+	u := authHTTPUser(t, h.db, false)
+	for _, invalid := range []gin.H{{"learning": true}, {"learning": "yes", "service": false}, {"service": true, "learning": nil}} {
+		h.call(models.User{}, "POST", "auth/register", gin.H{"username": u.Username, "email": u.Email, "password": "old-password", "email_preferences": invalid}, 400, nil)
+	}
+}
+
+func TestLearningDeliveryRequiresCurrentGrantAndKnownTopic(t *testing.T) {
+	h := newMailHarness(t)
+	user := h.user(true)
+	h.opt(user, "service", true)
+	request := gin.H{"recipients": []uuid.UUID{user.ID}, "subject": "Tips", "body": "Try listening again."}
+	for _, topic := range []string{"", "support", "product", "essential", "other"} {
+		request["topic"] = topic
+		h.call(h.owner, "POST", "admin/emails/preview", request, 400, nil)
+	}
+	request["topic"] = "learning"
+	var preview mailPreview
+	h.call(h.owner, "POST", "admin/emails/preview", request, 200, &preview)
+	if preview.Review != "" || preview.Recipients[0].Reason != "opted_out" {
+		t.Fatal("service grant allowed learning mail")
+	}
+	h.opt(user, "learning", true)
+	calls := 0
+	worker := ownermail.Worker{DB: h.db, Settings: configs.App, Sender: sendFunc(func(_ context.Context, r *resend.SendEmailRequest, _ *resend.SendEmailOptions) (*resend.SendEmailResponse, error) {
+		calls++
+		if !strings.Contains(r.Text, "occasional promotions") {
+			t.Error("missing category disclosure")
+		}
+		return &resend.SendEmailResponse{Id: "fixture"}, nil
+	})}
+	for _, scenario := range []string{"renewed", "unclassified", "current"} {
+		h.call(h.owner, "POST", "admin/emails/preview", request, 200, &preview)
+		id := h.submit(preview.Review, 202)
+		want := "skipped"
+		switch scenario {
+		case "renewed":
+			h.opt(user, "learning", false)
+			h.opt(user, "learning", true)
+		case "unclassified":
+			if err := h.db.Model(&models.OwnerMessage{}).Where("id=?", id).Update("topic", "").Error; err != nil {
+				t.Fatal(err)
+			}
+		case "current":
+			want = "accepted"
+		}
+		if worked, err := worker.ProcessOne(t.Context()); err != nil || !worked || h.status(id)[user.ID] != want {
+			t.Fatal(scenario, worked, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatal("unexpected handoffs", calls)
+	}
+}
+
+func TestEmailPreferencesIsolatedForSharedAddress(t *testing.T) {
+	h := newMailHarness(t)
+	first, second := h.user(false), h.user(false)
+	if err := h.db.Model(&second).Update("email", first.Email).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.Model(&first).Update("email_verified", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	h.opt(first, "learning", true)
+	var choices struct{ Learning bool }
+	h.call(second, "GET", "settings/email-preferences", nil, 200, &choices)
+	if choices.Learning {
+		t.Fatal("shared address exposed another account's grant")
+	}
+	h.opt(second, "learning", false)
+	h.call(first, "GET", "settings/email-preferences", nil, 200, &choices)
+	if !choices.Learning {
+		t.Fatal("shared address allowed cross-account withdrawal")
 	}
 }

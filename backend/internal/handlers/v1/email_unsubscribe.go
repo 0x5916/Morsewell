@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"morsewell/internal/models"
-
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -51,7 +49,7 @@ func (h EmailPreferencesHandler) Unsubscribe(c *gin.Context) {
 			c.Status(400)
 			return
 		}
-		if err := db.Where("token=?", token).Delete(&models.EmailConsent{}).Error; err != nil {
+		if err := withdrawEmail(db, "unsubscribe", "token=?", token); err != nil {
 			adminDBFailure(c)
 			return
 		}

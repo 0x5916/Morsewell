@@ -11,10 +11,10 @@ Responses use `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-ori
 | Method and path                         | Access            | Request                                                   | Success                                                                |
 | --------------------------------------- | ----------------- | --------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `GET /v1/health`                        | Public            | None                                                      | 200: `status` and Unix `timestamp`                                     |
-| `POST /v1/auth/register`                | Public            | `username`, `email`, `password`                           | 200: `access_token`, `refresh_token`                                   |
+| `POST /v1/auth/register`                | Public            | `username`, `email`, `password`, optional `email_preferences` | 200: `access_token`, `refresh_token`                                   |
 | `POST /v1/auth/login`                   | Public            | `identifier`, `password`; identifier is username or email | 200: token pair                                                        |
 | `POST /v1/auth/google`                  | Google credential | `credential`, `nonce`                                     | 200: token pair; unknown identity returns `409 GOOGLE_SIGNUP_REQUIRED` |
-| `POST /v1/auth/google/register`         | Google credential | `credential`, `nonce`, `username`                         | 200: token pair for the new or already-registered identity             |
+| `POST /v1/auth/google/register`         | Google credential | `credential`, `nonce`, `username`, optional `email_preferences` | 200: token pair for the new or already-registered identity             |
 | `POST /v1/auth/google/link/challenge`   | Bearer            | `{}`                                                      | 200: `challenge` and `nonce`                                           |
 | `POST /v1/auth/google/link`             | Bearer            | `challenge`, `credential`, `current_password`              | 204: Google linked to the current account                              |
 | `POST /v1/auth/refresh`                 | Refresh token     | `refresh_token`                                           | 200: new token pair; revokes the submitted refresh token               |
@@ -45,7 +45,7 @@ Authentication and account JSON consumers enforce a complete **16 KiB** encoded-
 
 The [Google routes](internal/server/google_auth.go) require JSON, an explicitly allowed `Origin`, and `X-OpenCW-Auth: google`. Credentials are Google ID tokens, limited to 12 KiB within the existing 16 KiB body cap. The Google-signed nonce must match the expected 32-byte value encoded as unpadded base64url. All responses use `Cache-Control: no-store`. Google sign-in and both linking requests share the login quota. Google registration uses the registration quota. The Google verifier bounds its own work and key-cache admission. Link confirmation also uses the shared password-work limit.
 
-An unknown Google identity selects a username before registration. The canonical issuer and subject in `user_identities` identify the account. New usernames use the existing registration rules. A deleted identity/owner or verified-email conflict returns `409 GOOGLE_ACCOUNT_CONFLICT`, and username conflicts return `409 USERNAME_ALREADY_IN_USE`. Google-only users receive `401 INVALID_CREDENTIALS` for password login and `409 PASSWORD_NOT_AVAILABLE` for password changes.
+An unknown Google identity receives `409 GOOGLE_SIGNUP_REQUIRED` without an account or session. The client collects a username and [email choices](#optional-email) before submitting the credential and nonce again to `/auth/google/register`. The server saves choices only in the transaction that creates the account. Google authorization alone grants no email permissions. Known identities, including linked accounts, sign in without changing preferences, even on registration replay or a concurrent registration won by another request. The canonical issuer and subject in `user_identities` identify the account. New usernames use the existing registration rules. A deleted identity/owner or verified-email conflict returns `409 GOOGLE_ACCOUNT_CONFLICT`, and username conflicts return `409 USERNAME_ALREADY_IN_USE`. Google-only users receive `401 INVALID_CREDENTIALS` for password login and `409 PASSWORD_NOT_AVAILABLE` for password changes.
 
 A signed-in password user can link one Google identity. Request a challenge and pass its `nonce` to the Google chooser. Within five minutes, submit the returned Google ID token, the original `challenge`, and the current Morsewell password. The server verifies both proofs for the authenticated account and records the identity on its existing UUID. The two email addresses can differ. Both sign-in methods open the same profile and progress. Linking preserves the existing email address, its verification state, and active sessions. `GET /v1/user/me` reports `password_enabled` and `google_linked` for Settings.
 
@@ -148,14 +148,33 @@ Directory search also accepts `days`, `until`, and `metric` (`all`, `joined`, `l
 
 `GET /v1/admin/users/:id/report` uses the same period and an optional opaque `cursor`. It returns `account`, `period`, `totals`, nullable lifetime `last_completed_at`, and up to 25 dated `sessions` plus `next_cursor`. Session rows include mode, status, lesson, character/effective speed, nullable score and nullable measured duration. Completed and abandoned records appear newest first. The summary counts completed sessions across the entire period. A missing or deleted target returns 404.
 
+## Optional email
+
+Both [password](internal/handlers/v1/auth.go) and [Google](internal/handlers/v1/google_auth.go) registration accept the following optional field. When supplied as an object, both values must be Booleans. Omission or a null object grants neither permission. Invalid or incomplete objects return `400 INVALID_REQUEST_BODY`. The example shows the initial selections presented by both registration forms.
+
+```json
+{ "email_preferences": { "service": true, "learning": false } }
+```
+
+| Topic | Registration and Settings wording (`email-v1`) | Scope |
+| --- | --- | --- |
+| `service` | Keep me informed about Morsewell | Service updates, maintenance notices, bug fixes and support follow-ups. |
+| `learning` | Keep me motivated and on track | Personalised progress updates, practice reminders, learning tips, new features and occasional promotions. |
+
+Essential account, security, recovery and necessary support mail is independent of both choices. The owner composer only handles optional mail. The sender must select the appropriate topic, using `learning` for any message containing learning, feature or promotional material. Preview, signed review submission and each worker attempt reject missing, legacy and unknown topics. The server enforces the selected category and does not infer intent from free text.
+
+[Consent handling](internal/handlers/v1/email_preferences.go) binds each selected topic to the account UUID and exact address. A grant records its ID, timestamp, wording version and source (`password_registration`, `google_registration` or `settings`). Repeated enabling preserves the grant. Withdrawal archives the evidence with an end time and reason (`settings`, `unsubscribe` or `email_change`), discards the token and invalidates reviewed deliveries. Renewing creates a new ID and token. Account deletion erases active and archived records.
+
+[Migration 0004](internal/databases/migrations/0004_email_preferences.sql) archives existing grants with their original topics, IDs and timestamps, legacy source and wording markers, and reason `migration`. Neither previous topic covered the full new scope. Existing users start with both categories off, including anyone who previously opted out. Historical owner messages retain their original topics. Old links are harmless and old queued messages cannot be sent.
+
 ### Custom learner email
 
 Only the configured dashboard owner can preview, queue or read custom messages. Every admin email response uses `Cache-Control: no-store`. The feature switch and public unsubscribe address are described in the [deployment guide](../DEPLOYMENT.md#owner-dashboard).
 
 | Method and path | Request and behavior |
 | --- | --- |
-| `GET /v1/settings/email-preferences` | Signed-in learner. Returns the current `email`, `verified`, and independent Boolean `support` and `product` preferences. Both default to false. |
-| `PUT /v1/settings/email-preferences` | Send the displayed `email`, one `topic` (`support` or `product`), and Boolean `enabled`. Returns the updated preferences. Enabling requires verification. A stale address returns 409 `MAIL_ADDRESS_CHANGED`. Changing the account address revokes both consents atomically. |
+| `GET /v1/settings/email-preferences` | Signed-in learner. Returns the current `email`, `verified`, and independent Boolean `service` and `learning` choices, including selections awaiting address verification. |
+| `PUT /v1/settings/email-preferences` | Send the displayed `email`, one `topic` (`service` or `learning`), and Boolean `enabled`. Returns the updated preferences. Enabling requires verification (403). Withdrawal is also available before verification. A stale address returns 409 `MAIL_ADDRESS_CHANGED`. Changing the account address revokes both consents atomically. |
 | `GET /v1/email/unsubscribe?token=…` | Public confirmation page. Each opaque URL identifies one grant of consent for one topic and address. |
 | `POST /v1/email/unsubscribe?token=…` | Form-encoded or multipart `List-Unsubscribe=One-Click` revokes that grant idempotently. An old link cannot revoke renewed consent. |
 | `POST /v1/admin/emails/preview` | Supply 1–25 distinct account UUIDs in `recipients`, the `topic`, a single-line `subject` (up to 180 characters) and plain-text `body` (up to 8,000 characters). Returns the sender, reply address, footer, resolved recipients and exclusion reasons. A 15-minute signed `review` is issued when at least one recipient is eligible. Preview writes nothing. |
@@ -163,7 +182,7 @@ Only the configured dashboard owner can preview, queue or read custom messages. 
 | `GET /v1/admin/emails` | Owner-scoped history, newest first, up to 25 summaries with an optional `cursor` and nullable `next_cursor`. |
 | `GET /v1/admin/emails/:id` | Returns the original content, envelope and timestamp, with each reviewed recipient's submission status and reason. |
 
-The [worker](internal/ownermail/worker.go) checks current account, address and consent before each private handoff. `accepted` records a provider acknowledgement. `unknown` records an uncertain submission that cannot safely be retried. The queue persists its first-attempt time and per-recipient key before calling the provider, recovers abandoned leases after restart, and stops retries before the provider's 24-hour idempotency window ends. The [route and dispatch tests](internal/server/owner_email_test.go) exercise these behaviors with a simulated provider.
+The [worker](internal/ownermail/worker.go) checks the topic, live account, verified address and exact reviewed grant before each private handoff, including retries. `accepted` records a provider acknowledgement. `unknown` records an uncertain submission that cannot safely be retried. The queue persists its first-attempt time and per-recipient key before calling the provider, recovers abandoned leases after restart, and stops retries before the provider's 24-hour idempotency window ends. The [route and dispatch tests](internal/server/owner_email_test.go) exercise these behaviors with a simulated provider.
 
 ## Training synchronization
 

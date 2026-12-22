@@ -7,10 +7,16 @@ import (
 	"github.com/google/uuid"
 )
 
+type EmailPreferencesInput struct {
+	Service  *bool `json:"service" binding:"required"`
+	Learning *bool `json:"learning" binding:"required"`
+}
+
 type RegisterInput struct {
-	Username string `json:"username" binding:"required,username"`
-	Email    string `json:"email"    binding:"required,email,max=254"`
-	Password string `json:"password" binding:"required,min=8,max=256"`
+	EmailPreferences *EmailPreferencesInput `json:"email_preferences"`
+	Username         string                 `json:"username" binding:"required,username"`
+	Email            string                 `json:"email"    binding:"required,email,max=254"`
+	Password         string                 `json:"password" binding:"required,min=8,max=256"`
 }
 
 type LoginInput struct {

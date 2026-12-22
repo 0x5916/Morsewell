@@ -109,7 +109,7 @@ func (h AdminHandler) PreviewEmail(c *gin.Context) {
 	if !mailInput(c, 64<<10, &req) {
 		return
 	}
-	validTopic := req.Topic == "support" || req.Topic == "product"
+	validTopic := models.OptionalEmailTopic(req.Topic)
 	validSubject := strings.TrimSpace(req.Subject) != "" && strings.IndexFunc(req.Subject, unicode.IsControl) < 0 && utf8.RuneCountInString(req.Subject) <= 180
 	validBody := strings.TrimSpace(req.Body) != "" && !strings.ContainsRune(req.Body, 0) && utf8.RuneCountInString(req.Body) <= 8000
 	if !validTopic || !validSubject || !validBody || len(req.Recipients) < 1 || len(req.Recipients) > 25 {
@@ -163,9 +163,9 @@ func (h AdminHandler) PreviewEmail(c *gin.Context) {
 		}
 		recipients = append(recipients, r)
 	}
-	why := "You opted in to Morsewell support follow-ups."
-	if req.Topic == "product" {
-		why = "You opted in to Morsewell product updates."
+	why := "You receive Morsewell service updates and support follow-ups."
+	if req.Topic == models.EmailLearning {
+		why = "You opted in to Morsewell learning updates and occasional promotions."
 	}
 	msg := models.OwnerMessage{
 		ID: uuid.New(), Topic: req.Topic, Subject: req.Subject, Body: req.Body,
@@ -192,7 +192,7 @@ func (h AdminHandler) QueueEmail(c *gin.Context) {
 		return
 	}
 	review, ok := readReview(input.Review, utils.MustGetUser(c).ID)
-	if !ok {
+	if !ok || !models.OptionalEmailTopic(review.Message.Topic) {
 		mailError(c, 400, "MAIL_INVALID")
 		return
 	}

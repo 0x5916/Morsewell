@@ -179,6 +179,9 @@ func (w Worker) ProcessOne(ctx context.Context) (bool, error) {
 // changes and unsubscribe commits cannot slip between validation and handoff.
 func (w Worker) eligible(tx *gorm.DB, msg models.OwnerMessage, r models.OwnerRecipient) (models.EmailConsent, string, error) {
 	var consent models.EmailConsent
+	if !models.OptionalEmailTopic(msg.Topic) {
+		return consent, "unclassified", nil
+	}
 	if !w.Settings.CanLookupUsers(msg.OwnerID) {
 		return consent, "owner_changed", nil
 	}

@@ -68,7 +68,12 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		Email:    input.Email,
 		Password: hash,
 	}
-	err = db.Create(&user).Error
+	err = utils.PrivateSQL(db).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+		return registerEmailPreferences(tx, &user, input.EmailPreferences, "password_registration")
+	})
 	if authCanceled(c, err) {
 		return
 	}

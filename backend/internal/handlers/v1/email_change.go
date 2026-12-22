@@ -84,7 +84,7 @@ func (h *GoogleAuthHandler) UpdateEmail(c *gin.Context) {
 		if update.RowsAffected != 1 {
 			return gorm.ErrRecordNotFound
 		}
-		if err := tx.Where("user_id=?", id).Delete(&models.EmailConsent{}).Error; err != nil {
+		if err := withdrawEmail(tx, "email_change", "user_id=?", id); err != nil {
 			return err
 		}
 		return invalidatePendingVerifications(tx, id)

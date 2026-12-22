@@ -11,8 +11,8 @@ func TestLoadMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 3 {
-		t.Fatalf("embedded migrations = %d, want 3", len(migrations))
+	if len(migrations) != 4 {
+		t.Fatalf("embedded migrations = %d, want 4", len(migrations))
 	}
 	expected := []struct {
 		version  int64
@@ -22,6 +22,7 @@ func TestLoadMigrations(t *testing.T) {
 		{1, "baseline", "863ca552e836d1da0d6c730663f7e1b8d115e651958aa5839096fab1bbac060e"},
 		{2, "normalize_legacy_indexes", "770f3b34d79d9163d10969e12fe56d28a682cfef5a62377f607bdd0b61b7ce48"},
 		{3, "learning_reset_metadata", "0f42a0e125171eae9c14c9c8c6ed87cffdcd444f3c94eb74149496bba9c9448c"},
+		{4, "email_preferences", "c3cb4ab806b4426e5fdf22858a098c6def672f69bfeeb5cc44c7740816c9b6c1"},
 	}
 	for index, want := range expected {
 		got := migrations[index]
@@ -35,8 +36,8 @@ func TestLoadMigrations(t *testing.T) {
 			t.Fatalf("migration %d has empty SQL", got.Version)
 		}
 	}
-	if required := requiredVersion(migrations); required != 3 {
-		t.Fatalf("required version = %d, want 3", required)
+	if required := requiredVersion(migrations); required != 4 {
+		t.Fatalf("required version = %d, want 4", required)
 	}
 }
 
@@ -113,7 +114,7 @@ func TestDurationEnv(t *testing.T) {
 	t.Run("overrides win", func(t *testing.T) {
 		lock, statement, err := migrationTimeouts(3*time.Second, 4*time.Second)
 		if err != nil || lock != 3*time.Second || statement != 4*time.Second {
-			t.Fatalf("overrides = %s/%s, %v; want 3s/4s", lock, statement, err)
+			t.Fatalf("overrides = %s/%s, %v; want 4s/4s", lock, statement, err)
 		}
 	})
 }

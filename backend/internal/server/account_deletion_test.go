@@ -23,7 +23,9 @@ import (
 func TestDeleteAccountErasesDataAndRejectsStaleMailReview(t *testing.T) {
 	h := newMailHarness(t)
 	user, other := h.user(true), h.user(true)
-	h.opt(user, "support", true)
+	h.opt(user, "service", true)
+	h.opt(user, "learning", true)
+	h.opt(user, "learning", false)
 	preview := h.preview(user)
 	h.submit(h.preview(user).Review, 202)
 	thread := models.ForumThread{UserID: user.ID, Category: "help", Title: "Example", Body: "Example post"}
@@ -64,6 +66,9 @@ func TestDeleteAccountErasesDataAndRejectsStaleMailReview(t *testing.T) {
 		t.Fatal(status)
 	}
 	h.submit(preview.Review, 409)
+	if err := h.db.Table("email_consent_history").Where("user_id=?", user.ID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatal("residual consent history", count, err)
+	}
 	for _, table := range []any{&models.EmailOTP{}, &models.OwnerRecipient{}, &models.EmailConsent{}, &models.Progress{}, &models.ForumThread{}, &models.RefreshToken{}} {
 		if err := h.db.Unscoped().Model(table).Where("user_id=?", user.ID).Count(&count).Error; err != nil || count != 0 {
 			t.Fatalf("residual %T: %d %v", table, count, err)
