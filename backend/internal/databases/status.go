@@ -27,7 +27,7 @@ func SchemaStatus(ctx context.Context, dsn string) (Status, error) {
 	return inspectSchema(ctx, db, migrations)
 }
 
-// inspectSchema reads and validates the migration history and baseline
+// inspectSchema reads and validates the migration history and schema
 // invariants on an open connection. It never writes. `migrate status` reports
 // its result as Status.Problems, while the startup/verify path turns the same
 // problems into errors, so the diagnostics cannot drift between the two.
@@ -78,7 +78,7 @@ func inspectSchema(ctx context.Context, db *sql.DB, migrations []Migration) (Sta
 	if len(status.Problems) > 0 {
 		return status, nil
 	}
-	expected, err := parseBaselineSQL(migrations[0].SQL)
+	expected, err := currentSchema(migrations)
 	if err != nil {
 		return Status{}, fmt.Errorf("parse baseline migration: %w", err)
 	}

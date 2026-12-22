@@ -8,9 +8,7 @@ import (
 	"strings"
 )
 
-// Schema invariants are derived from the embedded baseline SQL so the
-// migrations remain the single source of truth. The parser intentionally
-// understands only the small, controlled set of statements the baseline uses:
+// The baseline parser only understands the statements the baseline uses:
 // CREATE TABLE blocks (one column per 4-space-indented line, inline
 // CONSTRAINT checks), CREATE [UNIQUE] INDEX, and
 // ALTER TABLE ONLY <table> ADD CONSTRAINT.
@@ -56,13 +54,46 @@ type constraintObject struct {
 	Check      string
 }
 
-// schemaObjects is the expected schema shape derived from a baseline SQL file.
+// schemaObjects is the expected schema shape for catalog checks.
 type schemaObjects struct {
 	Tables        []string
 	Columns       map[string][]string
+	NotNull       map[string][]string
 	Indexes       []indexObject
 	Constraints   []constraintObject
 	tablePosition map[string]int
+}
+
+// Keep adoption at the baseline. Startup and status also require the objects
+// added by 0004, using PostgreSQL's catalog form of the two CHECK expressions.
+func currentSchema(migrations []Migration) (schemaObjects, error) {
+	s, err := parseBaselineSQL(migrations[0].SQL)
+	if err != nil || requiredVersion(migrations) < 4 {
+		return s, err
+	}
+	const history = "email_consent_history"
+	s.Tables = append(s.Tables, history)
+	s.NotNull = map[string][]string{
+		history:          {"id", "user_id", "email", "topic", "source", "wording_version", "ended_at", "end_reason"},
+		"email_consents": {"source", "wording_version"},
+	}
+	s.Columns[history] = append(s.NotNull[history], "legacy_token_hash", "created_at")
+	s.Columns["email_consents"] = append(s.Columns["email_consents"], s.NotNull["email_consents"]...)
+	s.Indexes = append(s.Indexes,
+		indexObject{Table: history, Name: "idx_email_consent_history_user", Columns: []string{"user_id"}},
+		indexObject{Table: history, Name: "idx_email_legacy_token", Columns: []string{"legacy_token_hash"},
+			Unique: true, Predicate: "legacy_token_hash IS NOT NULL"},
+	)
+	s.Constraints = append(s.Constraints,
+		constraintObject{Table: history, Name: "email_consent_history_pkey", Kind: "p", Columns: []string{"id"}},
+		constraintObject{Table: history, Name: "email_consent_history_user_id_fkey", Kind: "f", Columns: []string{"user_id"},
+			RefTable: "users", RefColumns: []string{"id"}, OnDelete: "CASCADE"},
+		constraintObject{Table: "email_consents", Name: "email_consent_timestamp", Kind: "c",
+			Check: "created_at IS NOT NULL OR source = 'migration'::text"},
+		constraintObject{Table: "email_consents", Name: "valid_email_topic", Kind: "c",
+			Check: "topic = ANY (ARRAY['service'::text, 'learning'::text])"},
+	)
+	return s, nil
 }
 
 // parseBaselineSQL extracts the expected tables, columns, indexes and
@@ -265,8 +296,13 @@ func checkSchemaInvariants(ctx context.Context, db catalogQueryer, expected sche
 			continue
 		}
 		for _, column := range expected.Columns[table] {
-			if !columns[column] {
+			if _, ok := columns[column]; !ok {
 				problems = append(problems, fmt.Sprintf("missing column %q.%q", table, column))
+			}
+		}
+		for _, column := range expected.NotNull[table] {
+			if nullable, ok := columns[column]; ok && nullable {
+				problems = append(problems, fmt.Sprintf("column %q.%q must be NOT NULL", table, column))
 			}
 		}
 	}
@@ -358,9 +394,10 @@ func sameColumns(want, got []string) bool {
 	return true
 }
 
+// Each table maps its column names to whether the column allows NULL.
 func readCatalogColumns(ctx context.Context, db catalogQueryer) (map[string]map[string]bool, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT table_name, column_name
+		SELECT table_name, column_name, is_nullable = 'YES'
 		FROM information_schema.columns
 		WHERE table_schema = 'public'`)
 	if err != nil {
@@ -370,13 +407,14 @@ func readCatalogColumns(ctx context.Context, db catalogQueryer) (map[string]map[
 	present := make(map[string]map[string]bool)
 	for rows.Next() {
 		var table, column string
-		if err := rows.Scan(&table, &column); err != nil {
+		var nullable bool
+		if err := rows.Scan(&table, &column, &nullable); err != nil {
 			return nil, fmt.Errorf("scan schema column: %w", err)
 		}
 		if present[table] == nil {
 			present[table] = make(map[string]bool)
 		}
-		present[table][column] = true
+		present[table][column] = nullable
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("read schema columns: %w", err)

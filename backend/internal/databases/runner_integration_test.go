@@ -451,6 +451,19 @@ func TestVerifyDetectsMissingSchemaObjects(t *testing.T) {
 		{"missing table", "DROP TABLE owner_recipients CASCADE", `missing table "owner_recipients"`},
 		{"missing column", "ALTER TABLE users DROP COLUMN call_sign", `call_sign`},
 		{"missing index", "DROP INDEX idx_users_verified_email", `missing index "idx_users_verified_email"`},
+		{"history", "DROP TABLE email_consent_history", `missing table "email_consent_history"`},
+		{"history column", "ALTER TABLE email_consent_history DROP COLUMN end_reason", `missing column "email_consent_history"."end_reason"`},
+		{"source", "ALTER TABLE email_consents DROP COLUMN source CASCADE", `missing column "email_consents"."source"`},
+		{"wording", "ALTER TABLE email_consents DROP COLUMN wording_version", `missing column "email_consents"."wording_version"`},
+		{"nullable source", "ALTER TABLE email_consents ALTER COLUMN source DROP NOT NULL", `column "email_consents"."source" must be NOT NULL`},
+		{"nullable reason", "ALTER TABLE email_consent_history ALTER COLUMN end_reason DROP NOT NULL", `column "email_consent_history"."end_reason" must be NOT NULL`},
+		{"history primary key", "ALTER TABLE email_consent_history DROP CONSTRAINT email_consent_history_pkey", `missing constraint "email_consent_history_pkey"`},
+		{"history foreign key", "ALTER TABLE email_consent_history DROP CONSTRAINT email_consent_history_user_id_fkey", `missing constraint "email_consent_history_user_id_fkey"`},
+		{"timestamp check", "ALTER TABLE email_consents DROP CONSTRAINT email_consent_timestamp", `missing constraint "email_consent_timestamp"`},
+		{"topic check", "ALTER TABLE email_consents DROP CONSTRAINT valid_email_topic", `missing constraint "valid_email_topic"`},
+		{"history index", "DROP INDEX idx_email_consent_history_user", `missing index "idx_email_consent_history_user"`},
+		{"legacy token", "DROP INDEX idx_email_legacy_token", `missing index "idx_email_legacy_token"`},
+		{"current token", "DROP INDEX idx_email_consents_token", `missing index "idx_email_consents_token"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dsn := newTestDatabase(t)
@@ -459,6 +472,10 @@ func TestVerifyDetectsMissingSchemaObjects(t *testing.T) {
 			err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("verify error = %v, want containing %q", err, tc.want)
+			}
+			status, err := SchemaStatus(t.Context(), dsn)
+			if err != nil || !strings.Contains(strings.Join(status.Problems, " "), tc.want) {
+				t.Fatalf("status problems = %v, error = %v, want %q", status.Problems, err, tc.want)
 			}
 		})
 	}
@@ -470,6 +487,14 @@ func TestVerifyRejectsUnsafeConstraintAndIndexDefinitions(t *testing.T) {
 		statements []string
 		want       string
 	}{
+		{
+			name: "legacy token index loses its predicate",
+			statements: []string{
+				`DROP INDEX idx_email_legacy_token`,
+				`CREATE UNIQUE INDEX idx_email_legacy_token ON email_consent_history (legacy_token_hash)`,
+			},
+			want: `index "idx_email_legacy_token" has predicate`,
+		},
 		{
 			name: "unique index replaced by a non-unique index",
 			statements: []string{
