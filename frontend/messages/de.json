@@ -808,6 +808,7 @@
   "mail_product_only": "Du erhältst nur sachliche Produktinformationen. Entferne das Häkchen zum Abbestellen. Wenn du es erneut setzt, erhältst du alle Servicehinweise.",
   "mail_learning": "Lernen und Angebote",
   "mail_choose_topic": "E-Mail-Thema auswählen",
+  "mail_topic_hint": "Nutze sachliche Produktinformationen für Änderungen wie Fehlerbehebungen. Enthält die E-Mail Lerntipps, neue Funktionen oder Angebote, wähle „Lernen und Angebote“.",
   "mail_verify_first": "Bestätige deine Adresse, um optionale E-Mails zu erhalten oder zu aktivieren. Abbestellen kannst du sie schon jetzt.",
   "mail_pref_address": "Wähle, welche E-Mails Morsewell an {email} senden darf.",
   "mail_support": "Rückfragen vom Support",

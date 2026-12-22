@@ -808,6 +808,7 @@
   "mail_product_only": "你目前只接收不含推廣內容的產品更新郵件。取消勾選即可取消訂閱。重新勾選後，你將接收所有服務更新。",
   "mail_learning": "學習與推廣",
   "mail_choose_topic": "選擇郵件主題",
+  "mail_topic_hint": "對於錯誤修正等客觀資訊，請選擇「僅限客觀的產品更新資訊」。如果郵件包含學習技巧、新功能介紹或優惠資訊，請選擇「學習與推廣」。",
   "mail_verify_first": "驗證電子郵件地址後才能接收或開啟選用郵件。驗證前也可以取消訂閱。",
   "mail_pref_address": "選擇允許 Morsewell 寄送到 {email} 的郵件類型。",
   "mail_support": "支援後續聯絡",

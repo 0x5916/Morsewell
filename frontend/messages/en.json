@@ -808,6 +808,7 @@
   "mail_product_only": "You receive only factual product updates. Turn this off to unsubscribe. Turning it back on enables all service updates.",
   "mail_learning": "Learning and promotions",
   "mail_choose_topic": "Choose an email topic",
+  "mail_topic_hint": "Use factual product updates for changes such as bug fixes. If the email includes learning tips, new features or offers, choose “Learning and promotions”.",
   "mail_verify_first": "Verify your address to receive or enable optional emails. You can turn them off now.",
   "mail_pref_address": "Choose which emails Morsewell may send to {email}.",
   "mail_support": "Support follow-ups",

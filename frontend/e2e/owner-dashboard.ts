@@ -137,7 +137,10 @@ try {
       await page.getByRole('link', { name: 'Compose email', exact: true }).click();
       const subject = 'Browser fixture ' + viewport.width;
       await page.getByLabel('Subject', { exact: true }).fill(subject);
-      await page.getByLabel('Email topic').selectOption('service');
+      const topic = page.getByRole('combobox', { name: 'Email topic' });
+      await topic.selectOption('service_product');
+      await expect(topic).toHaveAccessibleDescription(/bug fixes.*new features.*promotions/i);
+      await topic.selectOption('service_support');
       await page.getByLabel('Message', { exact: true }).fill('Private support follow-up.');
       await page.getByRole('button', { name: 'Review email', exact: true }).press('Enter');
       await expect(page.getByRole('heading', { name: 'Review email', exact: true })).toBeFocused();

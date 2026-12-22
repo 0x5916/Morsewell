@@ -146,9 +146,11 @@
       >
     </SelectedRecipients>
     <form class="panel composer-form" onsubmit={preview}>
-      <label class="field"
-        ><span class="label-text">{m.mail_topic()}</span>
+      <div class="field">
+        <label class="label-text" for="mail-topic">{m.mail_topic()}</label>
         <select
+          id="mail-topic"
+          aria-describedby="mail-topic-hint"
           required
           class="input"
           bind:value={draft.topic}
@@ -161,7 +163,8 @@
           <option value="service_product">{m.mail_factual_product()}</option>
           <option value="learning">{m.mail_learning()}</option>
         </select>
-      </label>
+        <p class="field-hint" id="mail-topic-hint">{m.mail_topic_hint()}</p>
+      </div>
       <label class="field"
         ><span class="label-text">{m.mail_subject()}</span>
         <input
