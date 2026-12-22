@@ -25,13 +25,12 @@ ALTER TABLE email_consents
     ADD CONSTRAINT email_consent_timestamp CHECK (created_at IS NOT NULL OR source = 'migration'),
     ADD CONSTRAINT valid_email_topic CHECK (topic IN ('service', 'learning'));
 
--- Only the intersection carries forward, for the same account and address.
--- The later grant established the overlap. Leave unknown dates unknown.
+-- One active service grant per current address. The archived topics limit
+-- its scope until the user withdraws it. Never infer learning consent.
 INSERT INTO email_consents (id, user_id, email, topic, token, source, wording_version, created_at)
 SELECT gen_random_uuid(), h.user_id, h.email, 'service', gen_random_uuid(), 'migration', 'legacy',
-       CASE WHEN count(h.created_at) = 2 THEN max(h.created_at) END
+       CASE WHEN count(h.created_at) = count(*) THEN max(h.created_at) END
 FROM email_consent_history h
 JOIN users u ON u.id = h.user_id AND u.email = h.email AND u.deleted_at IS NULL
 WHERE h.topic IN ('support', 'product')
-GROUP BY h.user_id, h.email
-HAVING count(DISTINCT h.topic) = 2;
+GROUP BY h.user_id, h.email;

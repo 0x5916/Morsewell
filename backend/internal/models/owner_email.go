@@ -11,10 +11,6 @@ const (
 	EmailLearning = "learning"
 )
 
-func OptionalEmailTopic(topic string) bool {
-	return topic == EmailService || topic == EmailLearning
-}
-
 // Each new consent has a distinct generation and a separate unsubscribe secret.
 // Revoking consent archives this grant; outstanding messages keep their reviewed generation.
 type EmailConsent struct {

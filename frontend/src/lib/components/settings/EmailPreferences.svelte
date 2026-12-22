@@ -67,7 +67,13 @@
     <p class="body-text">
       {prefs.verified ? m.mail_pref_address({ email: prefs.email }) : m.mail_verify_first()}
     </p>
-    <EmailChoices choices={prefs} verified={prefs.verified} {busy} onchange={change} />
+    <EmailChoices
+      choices={prefs}
+      serviceScope={prefs.service_scope}
+      verified={prefs.verified}
+      {busy}
+      onchange={change}
+    />
   {/if}
   {#if error}<div tabindex="-1" bind:this={errorBox}><ErrorAlert message={error} /></div>
     <button type="button" class="btn-ghost" onclick={load}>{m.common_retry()}</button>

@@ -6,6 +6,7 @@ import (
 
 	"morsewell/internal/common"
 	"morsewell/internal/models"
+	"morsewell/internal/ownermail"
 	"morsewell/internal/utils"
 
 	"github.com/gin-gonic/gin"
@@ -56,11 +57,16 @@ func withdrawEmail(db *gorm.DB, reason, predicate string, args ...any) error {
 func emailPreferences(tx *gorm.DB, u *models.User) (gin.H, error) {
 	result := gin.H{"email": u.Email, "verified": u.EmailVerified, models.EmailService: false, models.EmailLearning: false}
 
-	var topics []string
-	err := tx.Model(&models.EmailConsent{}).Where("user_id=? AND email=?", u.ID, u.Email).Pluck("topic", &topics).Error
-	for _, topic := range topics {
-		if models.OptionalEmailTopic(topic) {
-			result[topic] = true
+	var scopes []string
+	err := tx.Table("email_consents AS consent").Select(ownermail.ScopeSQL).
+		Where("user_id=? AND email=?", u.ID, u.Email).Scan(&scopes).Error
+	for _, scope := range scopes {
+		switch scope {
+		case models.EmailService, models.EmailLearning:
+			result[scope] = true
+		case "support", "product":
+			result[models.EmailService] = true
+			result["service_scope"] = scope
 		}
 	}
 	return result, err

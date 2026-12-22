@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"morsewell/internal/ownermail"
 	"morsewell/internal/testdb"
 
 	"github.com/google/uuid"
@@ -580,16 +581,24 @@ func TestEmailPreferencesUpgrade(t *testing.T) {
 		CREATE TABLE old_grants AS SELECT * FROM email_consents;`)
 	applyEmbedded(t, dsn, ApplyOptions{})
 	applyEmbedded(t, dsn, ApplyOptions{})
-	if querySingle[int](t, db, "SELECT count(*) FROM email_consents") != 2 {
-		t.Fatal("expected only the two matching pairs of grants to carry forward")
+	if querySingle[int](t, db, "SELECT count(*) FROM email_consents") != 5 {
+		t.Fatal("expected one service grant per account with a matching historical grant")
 	}
-	if querySingle[int](t, db, `
-		SELECT count(*) FROM email_consents c JOIN users u ON u.id=c.user_id AND u.email=c.email
-		WHERE u.username IN ('both','undated') AND c.topic='service'
-		  AND c.source='migration' AND c.wording_version='legacy'
-		  AND c.created_at IS NOT DISTINCT FROM CASE WHEN u.username='both' THEN '2026-03-01T00:00:00Z'::timestamptz END
-		  AND NOT EXISTS (SELECT 1 FROM old_grants g WHERE g.id=c.id OR g.token=c.token)`) != 2 {
-		t.Fatal("unexpected service subscription or fabricated consent evidence")
+	for name, scope := range map[string]string{
+		"both": "service", "support": "support", "product": "product", "stale": "support", "undated": "service",
+	} {
+		got := querySingle[string](t, db, `
+			SELECT `+ownermail.ScopeSQL+`
+			FROM email_consents consent JOIN users u ON u.id=consent.user_id AND u.email=consent.email
+			WHERE u.username=$1 AND consent.topic='service'
+			  AND consent.source='migration' AND consent.wording_version='legacy'
+			  AND consent.created_at IS NOT DISTINCT FROM CASE
+			    WHEN u.username IN ('both','product') THEN '2026-03-01T00:00:00Z'::timestamptz
+			    WHEN u.username IN ('support','stale') THEN '2026-02-01T00:00:00Z'::timestamptz END
+			  AND NOT EXISTS (SELECT 1 FROM old_grants g WHERE g.id=consent.id OR g.token=consent.token)`, name)
+		if got != scope {
+			t.Errorf("%s: got scope %q, want %q", name, got, scope)
+		}
 	}
 	if querySingle[int](t, db, `
 		SELECT count(*) FROM email_consent_history h JOIN old_grants g USING (id,user_id,topic,email)

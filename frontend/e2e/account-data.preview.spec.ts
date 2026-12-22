@@ -699,3 +699,51 @@ test('verification explains delivery failure, respects cooldown and unlocks pref
   await expect(prefs.last()).toBeEnabled();
   expect(sends).toBe(3);
 });
+
+for (const scope of ['support', 'product'] as const) {
+  test(`Settings shows the ${scope} restriction until service is switched off and on`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    const prefs = {
+      email: 'operator@example.invalid',
+      verified: true,
+      service: true,
+      learning: false,
+      service_scope: scope as string | undefined
+    };
+    await settings(page, true, { hash: '#account', profileReady: Promise.resolve() });
+    await page.route('**/v1/settings/email-preferences', (route) => {
+      const request = route.request();
+      if (request.method() === 'PUT') {
+        const { email, topic, enabled } = request.postDataJSON();
+        expect(email).toBe(prefs.email);
+        if (topic === 'service') {
+          prefs.service = enabled;
+          if (!enabled) prefs.service_scope = undefined;
+        } else if (topic === 'learning') prefs.learning = enabled;
+      }
+      return route.fulfill({ json: prefs });
+    });
+    await page.reload();
+    const boxes = page.getByRole('region', { name: 'Email preferences' }).getByRole('checkbox');
+    const service = boxes.first();
+    const restriction =
+      scope === 'support' ? /only support follow-ups/ : /only factual product updates/;
+    await expect(boxes).toHaveCount(2);
+    await expect(service).toBeChecked();
+    await expect(service).toHaveAccessibleDescription(restriction);
+    await boxes.last().press('Space');
+    await expect(boxes.last()).toBeChecked();
+    await expect(service).toHaveAccessibleDescription(restriction);
+    await service.press('Space');
+    await expect(service).not.toBeChecked();
+    await service.press('Space');
+    await expect(service).toBeChecked();
+    await expect(service).toHaveAccessibleDescription(/Service updates, maintenance notices/);
+    await expect(boxes.last()).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+  });
+}

@@ -487,8 +487,10 @@ export function getLearnerReport(id: string, days: number, until: string, cursor
 }
 
 export type EmailTopic = 'service' | 'learning';
+export type OwnerEmailTopic = EmailTopic | 'service_support' | 'service_product';
 export type EmailChoices = Record<EmailTopic, boolean>;
 export interface EmailPreferences extends EmailChoices {
+  service_scope?: 'support' | 'product';
   email: string;
   verified: boolean;
 }
@@ -520,7 +522,7 @@ export type SubmissionStatus = 'queued' | 'sending' | 'accepted' | 'skipped' | '
 export interface SentMessageSummary {
   id: string;
   subject: string;
-  topic: EmailTopic | 'support' | 'product';
+  topic: OwnerEmailTopic | 'support' | 'product';
   created_at: string;
 }
 export interface SentMessage extends SentMessageSummary {
@@ -532,7 +534,7 @@ export interface SentMessage extends SentMessageSummary {
 }
 export function previewMail(
   recipients: string[],
-  topic: EmailTopic,
+  topic: OwnerEmailTopic,
   subject: string,
   body: string
 ) {

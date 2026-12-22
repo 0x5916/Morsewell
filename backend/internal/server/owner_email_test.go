@@ -103,12 +103,17 @@ type mailPreview struct {
 
 func (h *mailHarness) preview(users ...models.User) mailPreview {
 	h.t.Helper()
+	return h.previewTopic("service", users...)
+}
+
+func (h *mailHarness) previewTopic(topic string, users ...models.User) mailPreview {
+	h.t.Helper()
 	ids := []uuid.UUID{}
 	for _, u := range users {
 		ids = append(ids, u.ID)
 	}
 	var preview mailPreview
-	h.call(h.owner, "POST", "admin/emails/preview", gin.H{"recipients": ids, "topic": "service", "subject": "Follow-up", "body": "First line\nSecond line"}, 200, &preview)
+	h.call(h.owner, "POST", "admin/emails/preview", gin.H{"recipients": ids, "topic": topic, "subject": "Follow-up", "body": "First line\nSecond line"}, 200, &preview)
 	return preview
 }
 
@@ -487,5 +492,82 @@ func TestEmailPreferencesIsolatedForSharedAddress(t *testing.T) {
 	h.call(first, "GET", "settings/email-preferences", nil, 200, &choices)
 	if !choices.Learning {
 		t.Fatal("shared address allowed cross-account withdrawal")
+	}
+}
+
+func TestMigratedServiceScope(t *testing.T) {
+	h := newMailHarness(t)
+	for _, scope := range []string{"support", "product"} {
+		t.Run(scope, func(t *testing.T) {
+			u := h.user(true)
+			if err := h.db.Exec(`
+				INSERT INTO email_consents (id,user_id,email,topic,source,wording_version,token)
+				VALUES(gen_random_uuid(),?,?,'service','migration','legacy',gen_random_uuid())`, u.ID, u.Email).Error; err != nil {
+				t.Fatal(err)
+			}
+			if h.previewTopic("service_"+scope, u).Review != "" {
+				t.Fatal("missing history allowed delivery")
+			}
+			if err := h.db.Exec(`
+				INSERT INTO email_consent_history (id,user_id,email,topic,source,wording_version,end_reason)
+				VALUES(gen_random_uuid(),?,?,?,'legacy','legacy','migration')`, u.ID, u.Email, scope).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			check := func(service bool, want string) {
+				t.Helper()
+				var prefs struct {
+					Service bool
+					Scope   string `json:"service_scope"`
+				}
+				h.call(u, "GET", "settings/email-preferences", nil, 200, &prefs)
+				if prefs.Service != service || prefs.Scope != want {
+					t.Fatal(prefs)
+				}
+			}
+			check(true, scope)
+			h.opt(u, "learning", true)
+			h.opt(u, "learning", false)
+			check(true, scope)
+			var review string
+			for _, topic := range []string{"service", "service_support", "service_product", "learning"} {
+				p := h.previewTopic(topic, u)
+				if topic == "service_"+scope {
+					review = p.Review
+				} else if p.Review != "" || p.Recipients[0].Reason != "opted_out" {
+					t.Fatal("unexpected eligibility", topic)
+				}
+			}
+			calls := 0
+			worker := ownermail.Worker{DB: h.db, Settings: configs.App, Sender: sendFunc(func(_ context.Context, r *resend.SendEmailRequest, _ *resend.SendEmailOptions) (*resend.SendEmailResponse, error) {
+				calls++
+				return &resend.SendEmailResponse{Id: "fixture"}, nil
+			})}
+			run := func(id uuid.UUID, want string) {
+				t.Helper()
+				if worked, err := worker.ProcessOne(t.Context()); err != nil || !worked || h.status(id)[u.ID] != want {
+					t.Fatal(want, worked, err)
+				}
+			}
+			run(h.submit(review, 202), "accepted")
+			// A broader queued classification must still fail with the same reviewed grant ID.
+			id := h.submit(h.previewTopic("service_"+scope, u).Review, 202)
+			if err := h.db.Model(&models.OwnerMessage{}).Where("id=?", id).Update("topic", "service").Error; err != nil {
+				t.Fatal(err)
+			}
+			run(id, "skipped")
+			if calls != 1 {
+				t.Fatal("unexpected deliveries", calls)
+			}
+			h.opt(u, "service", false)
+			check(false, "")
+			h.opt(u, "service", true)
+			check(true, "")
+			for _, topic := range []string{"service", "service_support", "service_product"} {
+				if h.previewTopic(topic, u).Review == "" {
+					t.Fatal("explicit opt-in did not grant full service", topic)
+				}
+			}
+		})
 	}
 }

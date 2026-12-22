@@ -161,11 +161,20 @@ Both [password](internal/handlers/v1/auth.go) and [Google](internal/handlers/v1/
 | `service` | Keep me informed about Morsewell | Service updates, maintenance notices, bug fixes and support follow-ups. |
 | `learning` | Keep me motivated and on track | Personalised progress updates, practice reminders, learning tips, new features and occasional promotions. |
 
-Essential account, security, recovery and necessary support mail is independent of both choices. The owner composer only handles optional mail. The sender must select the appropriate topic, using `learning` for any message containing learning, feature or promotional material. Preview, signed review submission and each worker attempt reject missing, legacy and unknown topics. The server enforces the selected category and does not infer intent from free text.
+Essential account, security, recovery and necessary support mail is independent of both choices. The owner composer only handles optional mail. Use `service` for general service notices, `service_support` for support follow-ups alone, and `service_product` for factual product updates alone. Any learning, new feature or promotional content requires `learning`. The two narrower classifications share the service preference and unsubscribe link. Preview, signed review submission and each worker attempt reject missing, legacy and unknown topics. The server enforces the selected category and does not infer intent from free text.
 
 [Consent handling](internal/handlers/v1/email_preferences.go) binds each selected topic to the account UUID and exact address. A grant records its ID, timestamp, wording version and source (`password_registration`, `google_registration` or `settings`). Repeated enabling preserves the grant. Withdrawal archives the evidence with an end time and reason (`settings`, `unsubscribe` or `email_change`), discards the token and invalidates reviewed deliveries. Renewing creates a new ID and token. Account deletion erases active and archived records.
 
-[Migration 0004](internal/databases/migrations/0004_email_preferences.sql) archives existing grants with their original topics, IDs and timestamps, legacy source and wording markers, and reason `migration`. Only accounts with both `support` and `product` enabled for their current address retain `service`. Either opt-out keeps service email off. Every existing account starts with `learning` off. The carried subscription has a fresh ID and unsubscribe token, source `migration` and wording marker `legacy`. Its timestamp is the later of the two original grants, or null if either date is unknown. This records continuity without claiming acceptance of the new wording. Historical owner messages retain their original topics. Old links are harmless and old queued messages cannot be sent.
+[Migration 0004](internal/databases/migrations/0004_email_preferences.sql) preserves the original grant IDs, topics, addresses and timestamps in history with reason `migration`. Only grants matching the live account and its current address count. All existing accounts start with `learning` off.
+
+| Legacy choices | Service preference | Optional service messages allowed |
+| --- | --- | --- |
+| Both | On | All three service classifications |
+| Support only | On, `service_scope: "support"` | `service_support` only |
+| Product only | On, `service_scope: "product"` | `service_product` only |
+| Neither | Off | None |
+
+A carried service grant has a fresh ID and unsubscribe token, source `migration` and wording marker `legacy`. Its timestamp is the latest matching grant time, or null if any matching date is unknown. This records no new affirmative consent. [Scope checks](internal/ownermail/scope.go) use the archived topics only for migrated grants. Missing evidence blocks delivery. Changing `learning` or repeating the current `service` value preserves the restriction. Switching service off ends the grant. Switching it back on in Settings creates a full service grant under the current wording. Old links and queued legacy messages cannot use the new grant.
 
 ### Custom learner email
 
@@ -173,7 +182,7 @@ Only the configured dashboard owner can preview, queue or read custom messages. 
 
 | Method and path | Request and behavior |
 | --- | --- |
-| `GET /v1/settings/email-preferences` | Signed-in learner. Returns the current `email`, `verified`, and independent Boolean `service` and `learning` choices, including selections awaiting address verification. |
+| `GET /v1/settings/email-preferences` | Signed-in learner. Returns the current `email`, `verified`, and independent Boolean `service` and `learning` choices, including selections awaiting address verification. Only restricted service grants include the read-only `service_scope` shown above. |
 | `PUT /v1/settings/email-preferences` | Send the displayed `email`, one `topic` (`service` or `learning`), and Boolean `enabled`. Returns the updated preferences. Enabling requires verification (403). Withdrawal is also available before verification. A stale address returns 409 `MAIL_ADDRESS_CHANGED`. Changing the account address revokes both consents atomically. |
 | `GET /v1/email/unsubscribe?token=…` | Public confirmation page. Each opaque URL identifies one grant of consent for one topic and address. |
 | `POST /v1/email/unsubscribe?token=…` | Form-encoded or multipart `List-Unsubscribe=One-Click` revokes that grant idempotently. An old link cannot revoke renewed consent. |

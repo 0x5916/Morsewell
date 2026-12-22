@@ -1,24 +1,35 @@
 <script lang="ts">
-  import type { EmailChoices, EmailTopic } from '#lib/api.ts';
+  import type { EmailChoices, EmailTopic, EmailPreferences } from '#lib/api.ts';
   import * as m from '#lib/paraglide/messages.js';
 
   let {
     choices,
     busy,
     verified = true,
+    serviceScope,
     onchange
   }: {
     choices: EmailChoices;
     busy: boolean;
     verified?: boolean;
+    serviceScope?: EmailPreferences['service_scope'];
     onchange: (topic: EmailTopic, enabled: boolean) => void;
   } = $props();
 
   const id = $props.id();
-  const topics = [
-    { topic: 'service', title: m.mail_service_title, detail: m.mail_service_detail },
+  const topics = $derived([
+    {
+      topic: 'service',
+      title: m.mail_service_title,
+      detail:
+        serviceScope === 'support'
+          ? m.mail_support_only
+          : serviceScope === 'product'
+            ? m.mail_product_only
+            : m.mail_service_detail
+    },
     { topic: 'learning', title: m.mail_learning_title, detail: m.mail_learning_detail }
-  ] as const;
+  ] as const);
 </script>
 
 <div class="choices">

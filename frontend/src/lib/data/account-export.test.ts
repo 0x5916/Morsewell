@@ -29,6 +29,7 @@ vi.mock('../api', () => ({
   }),
   getEmailPreferences: async () => ({
     service: true,
+    service_scope: 'support',
     learning: false,
     unsubscribe_token: 'private-secret'
   })
@@ -110,7 +111,7 @@ it('downloads every cloud page and only this account’s additional local record
     account: { username: 'alice' },
     preferences: {
       sound: { target_daily_minutes: 10 },
-      email: { service: true },
+      email: { service: true, service_scope: 'support' },
       device: { theme: 'dark', palette: 100 }
     },
     learning_progress: {

@@ -16,6 +16,7 @@ import (
 	"morsewell/internal/common"
 	"morsewell/internal/configs"
 	"morsewell/internal/models"
+	"morsewell/internal/ownermail"
 	"morsewell/internal/utils"
 
 	"github.com/gin-gonic/gin"
@@ -109,10 +110,10 @@ func (h AdminHandler) PreviewEmail(c *gin.Context) {
 	if !mailInput(c, 64<<10, &req) {
 		return
 	}
-	validTopic := models.OptionalEmailTopic(req.Topic)
+	scopes := ownermail.EligibleScopes(req.Topic)
 	validSubject := strings.TrimSpace(req.Subject) != "" && strings.IndexFunc(req.Subject, unicode.IsControl) < 0 && utf8.RuneCountInString(req.Subject) <= 180
 	validBody := strings.TrimSpace(req.Body) != "" && !strings.ContainsRune(req.Body, 0) && utf8.RuneCountInString(req.Body) <= 8000
-	if !validTopic || !validSubject || !validBody || len(req.Recipients) < 1 || len(req.Recipients) > 25 {
+	if scopes == nil || !validSubject || !validBody || len(req.Recipients) < 1 || len(req.Recipients) > 25 {
 		mailError(c, 400, "MAIL_INVALID")
 		return
 	}
@@ -132,7 +133,7 @@ func (h AdminHandler) PreviewEmail(c *gin.Context) {
 	}
 	err := privateMailDB(c, h.DB).Model(&models.User{}).
 		Select("users.id,users.username,users.email,users.email_verified,consent.id AS consent_id").
-		Joins("LEFT JOIN email_consents consent ON consent.user_id=users.id AND consent.email=users.email AND consent.topic=?", req.Topic).
+		Joins("LEFT JOIN email_consents consent ON consent.user_id=users.id AND consent.email=users.email AND "+ownermail.ScopeSQL+" IN ?", scopes).
 		Where("users.id IN ?", req.Recipients).Scan(&rows).Error
 	if err != nil {
 		adminDBFailure(c)
@@ -164,7 +165,12 @@ func (h AdminHandler) PreviewEmail(c *gin.Context) {
 		recipients = append(recipients, r)
 	}
 	why := "You receive Morsewell service updates and support follow-ups."
-	if req.Topic == models.EmailLearning {
+	switch req.Topic {
+	case "service_support":
+		why = "You receive Morsewell support follow-ups."
+	case "service_product":
+		why = "You receive factual Morsewell product updates."
+	case models.EmailLearning:
 		why = "You opted in to Morsewell learning updates and occasional promotions."
 	}
 	msg := models.OwnerMessage{
@@ -192,7 +198,7 @@ func (h AdminHandler) QueueEmail(c *gin.Context) {
 		return
 	}
 	review, ok := readReview(input.Review, utils.MustGetUser(c).ID)
-	if !ok || !models.OptionalEmailTopic(review.Message.Topic) {
+	if !ok || ownermail.EligibleScopes(review.Message.Topic) == nil {
 		mailError(c, 400, "MAIL_INVALID")
 		return
 	}

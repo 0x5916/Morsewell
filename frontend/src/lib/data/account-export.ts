@@ -188,7 +188,7 @@ export async function downloadAccountData(cancel: AbortSignal): Promise<void> {
         'char_wpm eff_wpm freq start_delay target_daily_minutes updated_at'
       ),
       page: select(settings.page_settings, 'language cur_lesson updated_at'),
-      email: select(email, 'service learning'),
+      email: select(email, 'service service_scope learning'),
       device: {
         theme: readStoredTheme(),
         palette: readStoredTemperature(),

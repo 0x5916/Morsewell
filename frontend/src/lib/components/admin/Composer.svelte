@@ -157,6 +157,8 @@
         >
           <option value="" disabled>{m.mail_choose_topic()}</option>
           <option value="service">{m.mail_service()}</option>
+          <option value="service_support">{m.mail_support()}</option>
+          <option value="service_product">{m.mail_factual_product()}</option>
           <option value="learning">{m.mail_learning()}</option>
         </select>
       </label>

@@ -179,7 +179,8 @@ func (w Worker) ProcessOne(ctx context.Context) (bool, error) {
 // changes and unsubscribe commits cannot slip between validation and handoff.
 func (w Worker) eligible(tx *gorm.DB, msg models.OwnerMessage, r models.OwnerRecipient) (models.EmailConsent, string, error) {
 	var consent models.EmailConsent
-	if !models.OptionalEmailTopic(msg.Topic) {
+	scopes := EligibleScopes(msg.Topic)
+	if scopes == nil {
 		return consent, "unclassified", nil
 	}
 	if !w.Settings.CanLookupUsers(msg.OwnerID) {
@@ -212,7 +213,8 @@ func (w Worker) eligible(tx *gorm.DB, msg models.OwnerMessage, r models.OwnerRec
 	if !recipient.EmailVerified {
 		return consent, "unverified", nil
 	}
-	err = tx.Clauses(clause.Locking{Strength: "SHARE"}).Take(&consent, "id=? AND user_id=? AND email=? AND topic=?", r.ConsentID, r.UserID, r.Email, msg.Topic).Error
+	err = tx.Table("email_consents AS consent").Clauses(clause.Locking{Strength: "SHARE"}).
+		Take(&consent, "id=? AND user_id=? AND email=? AND "+ScopeSQL+" IN ?", r.ConsentID, r.UserID, r.Email, scopes).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return consent, "opted_out", nil
 	}
