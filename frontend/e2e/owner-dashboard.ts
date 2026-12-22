@@ -7,6 +7,7 @@ const { base, owner, learner, password, id }: Record<string, string> = JSON.pars
 );
 const browser = await chromium.launch();
 async function login(page: Page, username: string) {
+  await page.route('https://accounts.google.com/**', (route) => route.abort());
   await page.goto('/en/login');
   await page.getByLabel('Username or Email').fill(username);
   await page.locator('[autocomplete="current-password"]').fill(password);
@@ -43,12 +44,12 @@ try {
     await login(recipientPage, learner);
     await recipientPage.goto('/en/settings');
     const support = recipientPage.getByRole('checkbox', {
-      name: 'Support follow-ups',
+      name: 'Keep me informed about Morsewell',
       exact: true
     });
     await expect(support).not.toBeChecked();
     await expect(
-      recipientPage.getByRole('checkbox', { name: 'Product updates' })
+      recipientPage.getByRole('checkbox', { name: 'Keep me motivated and on track' })
     ).not.toBeChecked();
     await support.focus();
     await support.press('Space');
@@ -136,6 +137,7 @@ try {
       await page.getByRole('link', { name: 'Compose email', exact: true }).click();
       const subject = 'Browser fixture ' + viewport.width;
       await page.getByLabel('Subject', { exact: true }).fill(subject);
+      await page.getByLabel('Email topic').selectOption('service');
       await page.getByLabel('Message', { exact: true }).fill('Private support follow-up.');
       await page.getByRole('button', { name: 'Review email', exact: true }).press('Enter');
       await expect(page.getByRole('heading', { name: 'Review email', exact: true })).toBeFocused();

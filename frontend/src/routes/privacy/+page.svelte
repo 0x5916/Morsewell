@@ -14,6 +14,9 @@
     <h2 class="section-title">{m.privacy_practice_title()}</h2>
     <p>{m.privacy_practice_body()}</p>
     <p>{m.privacy_account_body()}</p>
+    <p>{m.privacy_email_choices()}</p>
+    <p>{m.privacy_email_controls()}</p>
+    <p>{m.privacy_email_history()}</p>
   </section>
 
   <section>

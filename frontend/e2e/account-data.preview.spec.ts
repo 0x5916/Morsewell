@@ -123,8 +123,8 @@ async function settings(
         json: {
           email: 'operator@example.invalid',
           verified: !initial?.unverified,
-          support: !initial?.unverified,
-          product: false
+          service: !initial?.unverified,
+          learning: false
         }
       });
     if (path === '/v1/training/snapshot')
@@ -362,7 +362,7 @@ test('signed-in learner downloads JSON, confirms reset and re-enters their passw
   const { section, dialog, deletes, epoch } = await settings(page, true);
   expect(await downloadArchive(page, section)).toMatchObject({
     account: { id: operatorId, username: 'operator' },
-    preferences: { email: { support: true } },
+    preferences: { email: { service: true } },
     learning_progress: {
       sessions: [{ session_id: legacySession.session_id, lesson: 4, accuracy: 0.9 }]
     }
@@ -386,7 +386,7 @@ test('signed-in learner downloads JSON, confirms reset and re-enters their passw
     preferences: {
       page: { language: 'en', cur_lesson: 1 },
       sound: { freq: 600 },
-      email: { support: true }
+      email: { service: true }
     },
     learning_progress: { sessions: [], this_device: { sessions: [] } }
   });

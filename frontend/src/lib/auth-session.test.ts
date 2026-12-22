@@ -759,11 +759,19 @@ describe('Google authentication fencing', () => {
       error: null
     });
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBeNull();
-    await google.register('new-user');
+    await google.register({
+      username: 'new-user',
+      email_preferences: { service: false, learning: true }
+    });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       expect.stringMatching(/\/auth\/google$/),
       expect.stringMatching(/\/auth\/google\/register$/)
     ]);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('email_preferences');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).email_preferences).toEqual({
+      service: false,
+      learning: true
+    });
     for (const [, init] of fetchMock.mock.calls) {
       expect(init.headers).toMatchObject({
         'Content-Type': 'application/json',
@@ -799,7 +807,10 @@ describe('Google authentication fencing', () => {
     google.begin();
     await google.receive('token');
     await auth.logout();
-    await google.register('new-user');
+    await google.register({
+      username: 'new-user',
+      email_preferences: { service: false, learning: true }
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(get(auth.user)).toBeNull();
     google.dispose();
@@ -852,14 +863,23 @@ describe('Google authentication fencing', () => {
       .mockResolvedValueOnce(Response.json({ code: 'GOOGLE_CREDENTIAL_INVALID' }, { status: 401 }));
     google.begin();
     await google.receive('token');
-    await google.register('taken');
+    await google.register({
+      username: 'taken',
+      email_preferences: { service: false, learning: true }
+    });
     expect(google.update.mock.calls.at(-1)![0]).toMatchObject({ needsUsername: true });
-    await google.register('available');
+    await google.register({
+      username: 'available',
+      email_preferences: { service: false, learning: true }
+    });
     expect(google.update.mock.calls.at(-1)![0]).toMatchObject({
       busy: false,
       needsUsername: false
     });
-    await google.register('again');
+    await google.register({
+      username: 'again',
+      email_preferences: { service: false, learning: true }
+    });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     google.dispose();
   });
@@ -922,7 +942,10 @@ describe('Google authentication fencing', () => {
       )
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     await expect(
-      auth.googleSignIn('token', 'nonce', auth.beginCredentialAttempt(), 'requested-name')
+      auth.googleSignIn('token', 'nonce', auth.beginCredentialAttempt(), {
+        username: 'requested-name',
+        email_preferences: auth.registrationChoices()
+      })
     ).rejects.toThrow('GOOGLE_SIGN_IN_UNAVAILABLE');
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBeNull();
     expect(get(auth.user)).toBeNull();

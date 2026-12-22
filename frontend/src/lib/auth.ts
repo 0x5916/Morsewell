@@ -3,6 +3,16 @@ import { writable } from 'svelte/store';
 import { extractErrorCodeFromBody } from '#lib/errorCode.ts';
 import { AUTH_STORAGE_KEYS } from '#lib/storageKeys.ts';
 import { fetchApiResponse, RequestTimeoutError } from '#lib/request-timeout.ts';
+import type { EmailChoices } from './api';
+
+export function registrationChoices(): EmailChoices {
+  return { service: true, learning: false };
+}
+
+export interface GoogleRegistration {
+  username: string;
+  email_preferences: EmailChoices;
+}
 
 export interface AuthUser {
   username: string;
@@ -133,10 +143,15 @@ function initAuthUnsafe() {
   authResolved = true;
 }
 
-export async function register(username: string, email: string, password: string): Promise<void> {
+export async function register(
+  username: string,
+  email: string,
+  password: string,
+  email_preferences: EmailChoices
+): Promise<void> {
   await postCredentials(
     '/auth/register',
-    { username, email, password },
+    { username, email, password, email_preferences },
     'REGISTER_FAILED',
     username
   );
@@ -198,11 +213,11 @@ export function googleSignIn(
   credential: string,
   nonce: string,
   attempt: CredentialAttempt,
-  username?: string
+  registration?: GoogleRegistration
 ): Promise<void> {
   return postCredentials(
-    username === undefined ? '/auth/google' : '/auth/google/register',
-    username === undefined ? { credential, nonce } : { credential, nonce, username },
+    registration ? '/auth/google/register' : '/auth/google',
+    { credential, nonce, ...registration },
     'GOOGLE_SIGN_IN_UNAVAILABLE',
     '',
     attempt,
@@ -216,7 +231,7 @@ export function googleSignIn(
  */
 async function postCredentials(
   path: string,
-  payload: Record<string, string>,
+  payload: Record<string, unknown>,
   fallbackCode: string,
   fallbackUsername: string,
   attempt: CredentialAttempt = beginCredentialAttempt(),

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { loadEnv } from 'vite';
 
 test.use({ serviceWorkers: 'block' });
@@ -7,9 +7,26 @@ const googleEnabled = Boolean(
   loadEnv('production', process.cwd(), 'PUBLIC_GOOGLE_CLIENT_ID').PUBLIC_GOOGLE_CLIENT_ID
 );
 
-const signupNotice =
-  'We use your email to verify your address and tell you about changes that affect access to your account. ' +
-  'Support follow-ups and product updates are off by default. You can turn them on in Settings.';
+async function expectSignupChoices(page: Page) {
+  const boxes = page.getByRole('checkbox');
+  await expect(boxes).toHaveCount(2);
+  await expect(boxes.first()).toHaveAccessibleName('Keep me informed about Morsewell');
+  await expect(boxes.first()).toHaveAccessibleDescription(
+    'Service updates, maintenance notices, bug fixes and support follow-ups.'
+  );
+  await expect(boxes.first()).toBeChecked();
+  await expect(boxes.last()).toHaveAccessibleName('Keep me motivated and on track');
+  await expect(boxes.last()).toHaveAccessibleDescription(
+    'Personalised progress updates, practice reminders, learning tips, new features and occasional promotions.'
+  );
+  await expect(boxes.last()).not.toBeChecked();
+  const tab = page.context().browser()?.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab';
+  await boxes.first().focus();
+  await page.keyboard.press(tab);
+  await expect(boxes.last()).toBeFocused();
+  await page.keyboard.press(tab);
+  await expect(page.locator('form button[type=submit]')).toBeFocused();
+}
 
 const googleFixture = `
   let callback;
@@ -48,20 +65,15 @@ for (const path of ['login', 'register']) {
     });
     const password = page.getByLabel('Password', { exact: true });
     const divider = page.getByText('or', { exact: true });
-    const emailNotice = page.getByText(signupNotice, { exact: true });
+    const boxes = page.getByRole('checkbox');
     // The runtime Google setting replaces the prerendered form on mount.
     if (googleEnabled)
       await expect(page.getByRole('alert')).toContainText('Google sign-in is unavailable');
     await name.fill('kept-name');
     await password.fill('local-draft');
     await expect(divider).toHaveCount(0);
-    if (path === 'register') {
-      await expect(emailNotice).toBeVisible();
-      await expect(
-        page.getByRole('button', { name: 'Register', exact: true })
-      ).toHaveAccessibleDescription(signupNotice);
-      await expect(page.getByRole('checkbox')).toHaveCount(0);
-    } else await expect(emailNotice).toHaveCount(0);
+    if (path === 'register') await expectSignupChoices(page);
+    else await expect(boxes).toHaveCount(0);
     await expect(
       page.getByRole('main').getByRole('link', { name: 'Privacy policy' })
     ).toHaveAttribute('href', '/en/privacy');
@@ -87,14 +99,12 @@ for (const path of ['login', 'register']) {
 
     const googleName = page.getByLabel('Choose your Morsewell username');
     await expect(googleName).toBeFocused();
-    await expect(emailNotice).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Create account', exact: true })
-    ).toHaveAccessibleDescription(signupNotice);
+    await expectSignupChoices(page);
+    await boxes.last().press('Space');
+    await expect(boxes.last()).toBeChecked();
     await expect(
       page.getByRole('main').getByRole('link', { name: 'Privacy policy' })
     ).toHaveAttribute('href', '/en/privacy');
-    await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(name).toHaveCount(0);
     await expect(password).toHaveCount(0);
     await expect(divider).toHaveCount(0);
@@ -106,7 +116,7 @@ for (const path of ['login', 'register']) {
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(google).toBeFocused();
     await expect(divider).toBeVisible();
-    await expect(emailNotice).toHaveCount(path === 'register' ? 1 : 0);
+    await expect(boxes).toHaveCount(path === 'register' ? 2 : 0);
     await expect(name).toHaveValue('kept-name');
     await expect(password).toHaveValue('local-draft');
   });
@@ -187,4 +197,77 @@ test('recovery remains accessible when the browser blocks storage', async ({ pag
   await page.goto('/en/login');
   await page.getByRole('button', { name: 'Forgot password?' }).click({ timeout: 7000 });
   await expect(page.getByRole('heading', { name: 'Reset password' })).toBeVisible();
+});
+
+test('mobile password signup submits all four choices independently', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route('https://accounts.google.com/**', (route) =>
+    route.fulfill({ contentType: 'application/javascript', body: googleFixture })
+  );
+  await page.route('**/v1/auth/register', (route) =>
+    route.fulfill({ status: 409, json: { code: 'CONFLICT' } })
+  );
+  await page.goto('/en/register');
+  if (googleEnabled)
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expectSignupChoices(page);
+  await page.getByLabel('Username', { exact: true }).fill('learner');
+  await page.getByLabel('Email', { exact: true }).fill('learner@example.invalid');
+  for (const name of ['Password', 'Confirm Password'])
+    await page.getByLabel(name, { exact: true }).fill('test-password');
+  const boxes = page.getByRole('checkbox');
+  for (const service of [true, false])
+    for (const learning of [false, true]) {
+      await boxes.first().setChecked(service);
+      await boxes.last().setChecked(learning);
+      const sent = page.waitForRequest('**/v1/auth/register');
+      await page.getByRole('button', { name: 'Register', exact: true }).click();
+      expect((await sent).postDataJSON().email_preferences).toEqual({ service, learning });
+      await expect(boxes.first()).toBeEnabled();
+    }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('direct Google sign-in collects choices only at new account confirmation', async ({
+  page
+}) => {
+  await page.route('**/runtime-config.js', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `globalThis.__morsewell = {PUBLIC_GOOGLE_CLIENT_ID:'123-fixture.apps.googleusercontent.com',PUBLIC_API_BASE:'/v1'}`
+    })
+  );
+  await page.route('https://accounts.google.com/**', (route) =>
+    route.fulfill({ contentType: 'application/javascript', body: googleFixture })
+  );
+  await page.route('**/v1/auth/google', (route) => {
+    expect(route.request().postDataJSON()).not.toHaveProperty('email_preferences');
+    return route.fulfill({ status: 409, json: { code: 'GOOGLE_SIGNUP_REQUIRED' } });
+  });
+  await page.route('**/v1/auth/google/register', (route) =>
+    route.fulfill({ status: 409, json: { code: 'USERNAME_ALREADY_IN_USE' } })
+  );
+  await page.goto('/en/login');
+  const google = page.getByRole('button', { name: 'Continue with Google' });
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await google.click();
+  await expect(page.getByRole('heading', { name: 'Register', exact: true })).toBeVisible();
+  await expectSignupChoices(page);
+  await page.getByRole('checkbox').last().check();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: 'Login', exact: true })).toBeVisible();
+  await google.click();
+  await expect(page.getByRole('heading', { name: 'Register', exact: true })).toBeVisible();
+  await expectSignupChoices(page);
+  await page.getByLabel('Choose your Morsewell username').fill('learner');
+  await page.getByRole('checkbox').first().uncheck();
+  await page.getByRole('checkbox').last().check();
+  const sent = page.waitForRequest('**/v1/auth/google/register');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  expect((await sent).postDataJSON()).toMatchObject({
+    username: 'learner',
+    email_preferences: { service: false, learning: true }
+  });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('checkbox').last()).toBeChecked();
 });

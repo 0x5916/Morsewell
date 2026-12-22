@@ -486,12 +486,11 @@ export function getLearnerReport(id: string, days: number, until: string, cursor
   );
 }
 
-export type EmailTopic = 'support' | 'product';
-export interface EmailPreferences {
+export type EmailTopic = 'service' | 'learning';
+export type EmailChoices = Record<EmailTopic, boolean>;
+export interface EmailPreferences extends EmailChoices {
   email: string;
   verified: boolean;
-  support: boolean;
-  product: boolean;
 }
 export function getEmailPreferences() {
   return apiGetJson<EmailPreferences>('/settings/email-preferences', 'SETTINGS_FETCH_FAILED');
@@ -521,7 +520,7 @@ export type SubmissionStatus = 'queued' | 'sending' | 'accepted' | 'skipped' | '
 export interface SentMessageSummary {
   id: string;
   subject: string;
-  topic: EmailTopic;
+  topic: EmailTopic | 'support' | 'product';
   created_at: string;
 }
 export interface SentMessage extends SentMessageSummary {

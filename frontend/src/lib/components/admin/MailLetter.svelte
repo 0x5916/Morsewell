@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { EmailTopic } from '#lib/api.ts';
+  import type { SentMessage } from '#lib/api.ts';
   import { topicLabels } from '#lib/admin-mail.svelte.ts';
   import { formatDateTime } from '#lib/format.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -13,7 +13,7 @@
     footer,
     createdAt
   }: {
-    topic: EmailTopic;
+    topic: SentMessage['topic'];
     from: string;
     replyTo: string;
     subject?: string;
@@ -26,7 +26,7 @@
 <article class="panel letter">
   <dl>
     <dt>{m.mail_topic()}</dt>
-    <dd>{topicLabels[topic]()}</dd>
+    <dd>{topicLabels[topic]?.() ?? m.mail_other_reason()}</dd>
     {#if createdAt}<dt>{m.admin_date()}</dt>
       <dd><time datetime={createdAt}>{formatDateTime(createdAt)}</time></dd>{/if}
     <dt>{m.mail_from()}</dt>

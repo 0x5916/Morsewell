@@ -10,16 +10,25 @@
   import { getLocale } from '#lib/paraglide/runtime.js';
   import { AUTH_STORAGE_KEYS } from '#lib/storageKeys.ts';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
+  import EmailChoices from '#lib/components/EmailChoices.svelte';
+  import { registrationChoices } from '#lib/auth.ts';
   import RegistrationUsername from '#lib/components/RegistrationUsername.svelte';
   import * as m from '#lib/paraglide/messages.js';
 
   let {
     disabled,
     authRevision,
-    passwordForm
-  }: { disabled: boolean; authRevision: number; passwordForm: Snippet } = $props();
+    passwordForm,
+    onSignupChange
+  }: {
+    disabled: boolean;
+    authRevision: number;
+    passwordForm: Snippet;
+    onSignupChange: (active: boolean) => void;
+  } = $props();
   let flowState = $state<GoogleFlowState>({ busy: false, needsUsername: false, error: null });
   let username = $state('');
+  let choices = $state(registrationChoices());
   let buttonState = $state<'loading' | 'ready' | 'failed'>('loading');
   let flow: ReturnType<typeof createGoogleSignInFlow> | undefined;
   let googleRegion: HTMLDivElement;
@@ -54,6 +63,7 @@
       try {
         const nextFlow = createGoogleSignInFlow((value) => {
           flowState = value;
+          onSignupChange(value.needsUsername);
         });
         flow = mountedFlow = nextFlow;
         await renderGoogleButton(container, {
@@ -62,7 +72,11 @@
           locale: getLocale(),
           fullWidth: true,
           signal: controller.signal,
-          begin: () => nextFlow.begin(),
+          begin: () => {
+            choices = registrationChoices();
+            username = '';
+            nextFlow.begin();
+          },
           receive: (credential) => void nextFlow.receive(credential)
         });
         if (controller.signal.aborted) return;
@@ -119,7 +133,7 @@
       class="auth-form"
       onsubmit={(event) => {
         event.preventDefault();
-        void flow?.register(username);
+        void flow?.register({ username, email_preferences: choices });
       }}
     >
       <RegistrationUsername
@@ -128,13 +142,12 @@
         disabled={disabled || flowState.busy}
         focusOnMount
       />
-      <p id="google-signup-email-notice" class="body-text">{m.signup_email_notice()}</p>
-      <button
-        class="btn-primary"
-        type="submit"
-        aria-describedby="google-signup-email-notice"
-        disabled={disabled || flowState.busy}
-      >
+      <EmailChoices
+        {choices}
+        busy={disabled || flowState.busy}
+        onchange={(topic, enabled) => (choices[topic] = enabled)}
+      />
+      <button class="btn-primary" type="submit" disabled={disabled || flowState.busy}>
         {flowState.busy ? m.register_submitting() : m.google_create_account()}
       </button>
       <button
