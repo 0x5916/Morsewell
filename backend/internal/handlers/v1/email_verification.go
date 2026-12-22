@@ -184,33 +184,6 @@ func (h *AuthHandler) consumeCode(ctx context.Context, id uuid.UUID, code string
 	return rejection
 }
 
-func changeEmailTransaction(ctx context.Context, db *gorm.DB, id uuid.UUID, email string) error {
-	err := withLockedEmailUser(ctx, db, id, func(tx *gorm.DB, user *models.User) error {
-		if user.Email == email {
-			return emailRejected(http.StatusBadRequest, common.ErrorCodeEmailUnchanged, "New email must be different from current email")
-		}
-		if err := checkEmailOwner(tx, user, email); err != nil {
-			return err
-		}
-		update := tx.Model(&models.User{}).Where("id = ?", id).
-			Updates(map[string]any{"email": email, "email_verified": false})
-		if update.Error != nil {
-			return update.Error
-		}
-		if update.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		if err := tx.Where("user_id=?", id).Delete(&models.EmailConsent{}).Error; err != nil {
-			return err
-		}
-		return invalidatePendingVerifications(tx, id)
-	})
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
-		return emailRejected(http.StatusConflict, common.ErrorCodeEmailAlreadyInUse, "Email already in use")
-	}
-	return err
-}
-
 func (h *AuthHandler) issueCode(ctx context.Context, id uuid.UUID, reset *passwordReset) (models.EmailOTP, error) {
 	var otp models.EmailOTP
 	err := withLockedEmailUser(ctx, h.DB, id, func(tx *gorm.DB, user *models.User) error {
@@ -232,6 +205,19 @@ func (h *AuthHandler) issueCode(ctx context.Context, id uuid.UUID, reset *passwo
 				seconds := int((remaining + time.Second - 1) / time.Second)
 				return &emailFailure{status: http.StatusTooManyRequests, code: common.ErrorCodeVerificationRateLimited,
 					message: "Please wait before requesting another verification email", retryAfter: seconds}
+			}
+		}
+		if reset != nil {
+			// Include superseded codes and failed deliveries. Suppression must
+			// leave the newest pending code and its attempt counter untouched.
+			var issued int64
+			if err := tx.Unscoped().Model(&models.EmailOTP{}).
+				Where("user_id = ? AND created_at > ? AND code LIKE ?", id, now.Add(-time.Hour), resetPrefix+"%").
+				Count(&issued).Error; err != nil {
+				return err
+			}
+			if issued >= 5 {
+				return emailRejected(http.StatusTooManyRequests, common.ErrorCodeVerificationRateLimited, "Hourly reset limit reached")
 			}
 		}
 		generate := h.GenerateCode

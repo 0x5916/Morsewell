@@ -150,7 +150,7 @@
                 >{item.subject}</strong
               >
               <p class="meta-row" id={'sent-meta-' + item.id}>
-                <span>{topicLabels[item.topic]()}</span>
+                <span>{topicLabels[item.topic]?.() ?? m.mail_other_reason()}</span>
                 <time datetime={item.created_at}>{formatDateTime(item.created_at)}</time>
               </p>
             </div>

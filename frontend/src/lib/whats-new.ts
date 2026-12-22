@@ -36,6 +36,9 @@ export function hasLegacyLearningActivity(): boolean {
       const lessonKey = `${CW_STORAGE_KEYS.lesson}.`;
       if (key === CW_STORAGE_KEYS.lesson || key.startsWith(lessonKey)) {
         const lesson = Number.parseInt(localStorage.getItem(key) ?? '', 10);
+        // First sign-in caches the default lesson even with no saved settings.
+        // Explicit saves have their own timestamp marker below.
+        if (lesson === 1 && key.startsWith(`${lessonKey}account:`)) continue;
         if (Number.isInteger(lesson) && lesson >= 1) return true;
       }
       const queueKey = `${CW_STORAGE_KEYS.progressQueue}.`;

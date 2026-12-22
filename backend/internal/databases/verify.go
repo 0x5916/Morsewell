@@ -17,7 +17,7 @@ type VerifyOptions struct {
 
 // VerifySchema runs the same compatibility checks the server performs before
 // serving: migration history exists, versions and checksums match the binary,
-// the baseline schema invariants are present, and the runtime role is least
+// the schema invariants are present, and the runtime role is least
 // privilege. Errors are actionable one-line messages.
 func VerifySchema(ctx context.Context, dsn string, opts VerifyOptions) error {
 	migrations, err := loadMigrations()

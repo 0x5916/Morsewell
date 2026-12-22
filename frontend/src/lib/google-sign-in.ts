@@ -3,6 +3,7 @@ import {
   beginCredentialAttempt,
   googleSignIn,
   isAuthSessionCurrent,
+  type GoogleRegistration,
   type CredentialAttempt
 } from '#lib/auth.ts';
 import { extractErrorCode } from '#lib/errorCode.ts';
@@ -159,14 +160,14 @@ export function createGoogleSignInFlow(update: (state: GoogleFlowState) => void)
     }
   }
 
-  async function exchange(username?: string) {
+  async function exchange(registration?: GoogleRegistration) {
     if (!alive || busy || !attempt || !canContinue() || !credential) return;
     const activeAttempt = attempt;
     const request = ++revision;
     busy = true;
     emit();
     try {
-      await googleSignIn(credential, nonce, activeAttempt, username);
+      await googleSignIn(credential, nonce, activeAttempt, registration);
       credential = '';
       needsUsername = false;
       busy = false;
@@ -187,7 +188,7 @@ export function createGoogleSignInFlow(update: (state: GoogleFlowState) => void)
       const code = extractErrorCode(failure);
       needsUsername =
         code === 'GOOGLE_SIGNUP_REQUIRED' ||
-        (username !== undefined &&
+        (registration !== undefined &&
           ['USERNAME_ALREADY_IN_USE', 'INVALID_REQUEST_BODY'].includes(code ?? ''));
       if (!needsUsername) credential = '';
       busy = false;
@@ -213,12 +214,12 @@ export function createGoogleSignInFlow(update: (state: GoogleFlowState) => void)
       }
     },
     receive(value: string) {
-      if (!alive || busy || !canContinue()) return Promise.resolve();
+      if (!alive || busy || needsUsername || !canContinue()) return Promise.resolve();
       credential = value;
       return exchange();
     },
-    register(username: string) {
-      return exchange(username);
+    register(registration: GoogleRegistration) {
+      return exchange(registration);
     },
     cancel() {
       reset();

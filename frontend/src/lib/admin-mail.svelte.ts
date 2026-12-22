@@ -4,7 +4,7 @@ import {
   getUserInfo,
   type EmailReview,
   type MailRecipient,
-  type EmailTopic
+  type OwnerEmailTopic
 } from '#lib/api.ts';
 import { getAuthSession, isAuthSessionCurrent, user } from '#lib/auth.ts';
 import * as m from '#lib/paraglide/messages.js';
@@ -13,7 +13,7 @@ import { localizeApiError } from '#lib/errorLocalization.ts';
 export const recipientLimit = 25;
 export class MailDraft {
   recipients = $state.raw<MailRecipient[]>([]);
-  topic = $state<EmailTopic>('support');
+  topic = $state<OwnerEmailTopic | ''>('');
   subject = $state('');
   body = $state('');
   preview = $state.raw<EmailReview | null>(null);
@@ -80,7 +80,14 @@ export class AdminMailSession {
 }
 export const [getAdminMailSession, setAdminMailSession] = createContext<AdminMailSession>();
 
-export const topicLabels = { support: m.mail_support, product: m.mail_product };
+export const topicLabels = {
+  service: m.mail_service,
+  service_support: m.mail_support,
+  service_product: m.mail_factual_product,
+  learning: m.mail_learning,
+  support: m.mail_support,
+  product: m.mail_product
+};
 export function mailReason(reason: string) {
   switch (reason) {
     case 'unverified':

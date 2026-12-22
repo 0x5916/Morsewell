@@ -21,15 +21,17 @@ import (
 )
 
 type GoogleAuthHandler struct {
-	DB        *gorm.DB
-	Passwords *utils.PasswordWork
-	Verify    func(context.Context, string, string) (googleauth.Identity, error)
+	NotifyEmailChange func(string) error
+	DB                *gorm.DB
+	Passwords         *utils.PasswordWork
+	Verify            func(context.Context, string, string) (googleauth.Identity, error)
 }
 
 type googleAuthInput struct {
-	Credential string `json:"credential" binding:"required,max=12288"`
-	Nonce      string `json:"nonce" binding:"required"`
-	Username   string `json:"username"`
+	EmailPreferences *common.EmailPreferencesInput `json:"email_preferences"`
+	Credential       string                        `json:"credential" binding:"required,max=12288"`
+	Nonce            string                        `json:"nonce" binding:"required"`
+	Username         string                        `json:"username"`
 }
 
 var (
@@ -91,7 +93,7 @@ func (h *GoogleAuthHandler) authenticate(c *gin.Context, register bool) {
 		h.respondError(c, googleauth.ErrInvalidCredential)
 		return
 	}
-	pair, err := h.createGoogleAccount(db, identity, input.Username)
+	pair, err := h.createGoogleAccount(db, identity, input)
 	if err != nil {
 		h.respondError(c, err)
 		return
@@ -146,15 +148,18 @@ func issueGoogleTokens(db *gorm.DB, identity models.UserIdentity) (common.AuthTo
 	return pair, err
 }
 
-func (h *GoogleAuthHandler) createGoogleAccount(db *gorm.DB, identity googleauth.Identity, username string) (common.AuthTokenPairResponse, error) {
+func (h *GoogleAuthHandler) createGoogleAccount(db *gorm.DB, identity googleauth.Identity, input googleAuthInput) (common.AuthTokenPairResponse, error) {
 	var pair common.AuthTokenPairResponse
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := googleVerifiedEmailConflict(tx, identity.Email); err != nil {
 			return err
 		}
-		user := models.User{Username: username, Email: identity.Email,
+		user := models.User{Username: input.Username, Email: identity.Email,
 			EmailVerified: strings.HasSuffix(strings.ToLower(identity.Email), "@gmail.com") || identity.HostedDomain != ""}
 		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+		if err := registerEmailPreferences(tx, &user, input.EmailPreferences, "google_registration"); err != nil {
 			return err
 		}
 		stored := models.UserIdentity{UserID: user.ID, Provider: "google", Issuer: googleauth.Issuer, Subject: identity.Subject}
@@ -184,7 +189,7 @@ func (h *GoogleAuthHandler) createGoogleAccount(db *gorm.DB, identity googleauth
 		return pair, conflict
 	}
 	var count int64
-	if lookupErr := db.Unscoped().Model(&models.User{}).Where("username = ?", username).Count(&count).Error; lookupErr != nil {
+	if lookupErr := db.Unscoped().Model(&models.User{}).Where("username = ?", input.Username).Count(&count).Error; lookupErr != nil {
 		return pair, lookupErr
 	}
 	if count > 0 {

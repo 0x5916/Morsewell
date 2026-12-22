@@ -88,3 +88,68 @@ func TestAuthBodyCapExactAndQuotaPrecedence(t *testing.T) {
 	authHTTPError(t, authHTTPSend(engine, authHTTPRequest{path: "/v1/auth/register", body: oversize}), 413, common.ErrorCodeRequestBodyTooLarge)
 	authHTTPError(t, authHTTPSend(engine, authHTTPRequest{path: "/v1/auth/register", body: oversize}), http.StatusTooManyRequests, common.ErrorCodeAuthRateLimited)
 }
+
+func TestCompleteWriteLimits(t *testing.T) {
+	db := authHTTPDB(t)
+	user := authHTTPUser(t, db, true)
+	token, err := utils.GenerateAccessToken(user.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := authHTTPRouter(t, db, authHTTPWork(t, nil, nil), authHTTPPolicy(), time.Now)
+	routerV2Setup(engine, db)
+	send := func(method, path, body string, chunked bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		if chunked {
+			req.ContentLength = -1
+			req.TransferEncoding = []string{"chunked"}
+		}
+		res := httptest.NewRecorder()
+		engine.ServeHTTP(res, req)
+		return res
+	}
+	const threads = "/v1/forum/threads"
+	const forumLimit = common.ForumJSONMaxBytes
+	if res := send("POST", threads, strings.Repeat(" ", forumLimit+1), true); res.Code != 403 {
+		t.Fatal(res.Code)
+	}
+	if err := db.Model(&user).Update("email_verified", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Unscoped().Where("user_id = ?", user.ID).Delete(&models.ForumThread{}) })
+	for _, route := range []struct {
+		method, path string
+		limit        int
+	}{
+		{"POST", "/v1/settings/cw", common.SmallJSONMaxBytes}, {"POST", "/v1/settings/page", common.SmallJSONMaxBytes}, {"PUT", "/v1/cw/progress", common.SmallJSONMaxBytes},
+		{"PUT", "/v1/training/settings", common.SmallJSONMaxBytes}, {"PUT", "/v2/training/settings", common.SmallJSONMaxBytes},
+		{"POST", "/v1/training/events/batch", common.TrainingV2MaxPayloadBytes}, {"POST", "/v2/training/events/batch", common.TrainingV2MaxPayloadBytes},
+		{"POST", threads, forumLimit},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			code := common.ErrorCodeRequestBodyTooLarge
+			if route.limit == common.TrainingV2MaxPayloadBytes {
+				code = common.ErrorCodeTrainingPayloadTooLarge
+			}
+			exact := "{}" + strings.Repeat(" ", route.limit-2)
+			if res := send(route.method, route.path, exact, true); res.Code != 400 {
+				t.Fatal(res.Code)
+			}
+			for _, chunked := range []bool{true, false} {
+				authHTTPError(t, send(route.method, route.path, exact+" ", chunked), 413, code)
+			}
+		})
+	}
+	body := `{"category":"help","title":"Test","body":"` + strings.Repeat(`\ud83d\ude80`, 10000) + `"}`
+	body += strings.Repeat(" ", forumLimit-len(body))
+	if res := send("POST", threads, body, true); res.Code != 201 {
+		t.Fatal(res.Code)
+	}
+	var thread models.ForumThread
+	if err := db.Take(&thread, "user_id = ?", user.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	authHTTPError(t, send("POST", threads+"/"+thread.ID.String()+"/replies", body+" ", true), 413, common.ErrorCodeRequestBodyTooLarge)
+}

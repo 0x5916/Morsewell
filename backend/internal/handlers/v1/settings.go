@@ -104,8 +104,7 @@ func (h SettingsHandler) GetPageSettings(c *gin.Context) {
 
 func (h SettingsHandler) UpdateCWSettings(c *gin.Context) {
 	var input common.CWSettingsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, common.NewErrorResponse(common.ErrorCodeInvalidRequestBody, "Invalid request body"))
+	if !common.BindWriteJSON(c, &input, common.SmallJSONMaxBytes) {
 		return
 	}
 
@@ -123,8 +122,7 @@ func (h SettingsHandler) UpdateCWSettings(c *gin.Context) {
 
 func (h SettingsHandler) UpdatePageSettings(c *gin.Context) {
 	var input common.PageSettingsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, common.NewErrorResponse(common.ErrorCodeInvalidRequestBody, "Invalid request body"))
+	if !common.BindWriteJSON(c, &input, common.SmallJSONMaxBytes) {
 		return
 	}
 

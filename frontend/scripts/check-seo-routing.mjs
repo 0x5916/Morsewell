@@ -10,6 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 
 const base = new URL(process.argv[2] ?? process.env.SEO_BASE_URL ?? 'http://127.0.0.1:8089');
 const publicOrigin = 'https://morsewell.com';
@@ -60,7 +61,34 @@ let checks = 0;
 async function expectStatus(path, status, headers, forwarded = true) {
   const response = await request(path, headers, forwarded);
   assert.equal(response.status, status, `${path} expected ${status}, got ${response.status}`);
-  checks += 1;
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assert.equal(response.headers['x-frame-options'], 'DENY');
+  assert.equal(
+    response.headers['content-security-policy'],
+    "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+  );
+  assert.equal(
+    response.headers['referrer-policy'],
+    path.split('?')[0] === '/recover-device.html'
+      ? 'no-referrer'
+      : 'strict-origin-when-cross-origin'
+  );
+  assert.equal(response.headers['permissions-policy'], 'camera=(), microphone=(), geolocation=()');
+  const trial = response.headers['content-security-policy-report-only'];
+  if (response.headers['content-type']?.startsWith('text/html')) {
+    assert.ok(trial?.includes("script-src 'self'"), path);
+    assert.ok(!trial.match(/script-src [^;]*'unsafe-(inline|eval)'/), path);
+    checks += 2;
+    for (const [, body] of response.body.matchAll(/<script>([\s\S]*?)<\/script>/gi)) {
+      const digest = createHash('sha256').update(body).digest('base64');
+      assert.ok(trial.includes(`'sha256-${digest}'`), `${path} inline script missing from trial`);
+      checks++;
+    }
+  } else {
+    assert.equal(trial, undefined);
+    checks++;
+  }
+  checks += 6;
   return response;
 }
 
@@ -108,6 +136,21 @@ for (const path of pages) {
   assert.ok(robots(response.body)?.includes('index'), `${path} should be indexable`);
   assert.ok(response.body.includes('<html lang="'), `${path} should expose a document language`);
   checks += 2;
+}
+
+const asset = (await request('/en')).body.match(/\/_app\/immutable\/[^"']+\.js/)?.[0];
+assert.ok(asset);
+for (const [path, status, cache] of [
+  ['/en', 200, 'no-cache'],
+  ['/en/forum/example', 200, 'no-cache'],
+  ['/manifest.webmanifest', 200, 'no-cache'],
+  ['/runtime-config.js', 200, 'no-store'],
+  ['/service-worker.js', 200, 'no-store'],
+  [asset, 200, 'public, max-age=31536000, immutable'],
+  ['/_app/immutable/missing.js', 404, 'no-cache']
+]) {
+  assert.equal((await expectStatus(path, status)).headers['cache-control'], cache);
+  checks++;
 }
 
 // The production image must never inherit the test-environment noindex header.

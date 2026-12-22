@@ -38,28 +38,14 @@ type TrainingHandler struct {
 func (h TrainingHandler) PostEventsBatch(c *gin.Context) {
 	user := utils.MustGetUser(c)
 
-	if c.Request.ContentLength > common.TrainingV2MaxPayloadBytes {
+	raw, err := common.ReadBody(c, common.TrainingV2MaxPayloadBytes)
+	if errors.Is(err, common.ErrBodyTooLarge) {
 		c.JSON(http.StatusRequestEntityTooLarge, common.NewErrorResponse(
 			common.ErrorCodeTrainingPayloadTooLarge, "Payload exceeds the 256 KB batch limit"))
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, common.TrainingV2MaxPayloadBytes)
-
-	var raw json.RawMessage
-	if err := c.ShouldBindJSON(&raw); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			c.JSON(http.StatusRequestEntityTooLarge, common.NewErrorResponse(
-				common.ErrorCodeTrainingPayloadTooLarge, "Payload exceeds the 256 KB batch limit"))
-			return
-		}
-		c.JSON(http.StatusBadRequest, common.NewErrorResponse(
-			common.ErrorCodeInvalidRequestBody, "Invalid request body"))
-		return
-	}
-
 	var input common.TrainingEventBatchInput
-	if json.Unmarshal(raw, &input) != nil {
+	if err != nil || json.Unmarshal(raw, &input) != nil {
 		c.JSON(http.StatusBadRequest, common.NewErrorResponse(common.ErrorCodeInvalidRequestBody, "Invalid request body"))
 		return
 	}
@@ -244,9 +230,7 @@ func scanTrainingHistory(db *gorm.DB, rows *sql.Rows) (training.MasteryAccumulat
 // settings endpoint) and stores the training target_daily_minutes field.
 func (h TrainingHandler) PutSettings(c *gin.Context) {
 	var input common.TrainingSettingsInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, common.NewErrorResponse(
-			common.ErrorCodeInvalidRequestBody, "Invalid request body"))
+	if !common.BindWriteJSON(c, &input, common.SmallJSONMaxBytes) {
 		return
 	}
 

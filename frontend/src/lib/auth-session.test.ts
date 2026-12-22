@@ -10,8 +10,15 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function token(username: string, expired = false): string {
-  return `header.${btoa(JSON.stringify({ username, exp: expired ? 1 : Date.now() / 1000 + 3600 }))}.signature`;
+const aliceId = '11111111-1111-4111-8111-111111111111';
+const bobId = '22222222-2222-4222-8222-222222222222';
+
+function token(
+  username: string,
+  expired = false,
+  sub = username === 'bob' ? bobId : aliceId
+): string {
+  return `header.${btoa(JSON.stringify({ sub, username, exp: expired ? 1 : Date.now() / 1000 + 3600 }))}.signature`;
 }
 
 function setSession(username: string, expired = false): void {
@@ -133,6 +140,7 @@ describe('API request deadlines', () => {
 describe('auth session transitions', () => {
   it('partitions by canonical immutable JWT subject rather than username', () => {
     setSession('alice');
+    localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, token('alice', false, ''));
     expect(auth.getAuthAccountId()).toBeNull();
     const subject = '11111111-1111-4111-8111-111111111111';
     localStorage.setItem(
@@ -340,6 +348,51 @@ describe('access token rejection recovery', () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBe(other);
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).not.toBe(stale);
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('refresh-alice-other-tab');
+  });
+
+  it('never sends queued training under a different refresh subject', async () => {
+    const { requestTrainingData } = await import('#lib/account-data.ts');
+    setSession('alice', true);
+    // Interrupted storage writes can leave tokens from different users.
+    localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, 'refresh-bob');
+    fetchMock.mockResolvedValueOnce(credentials('bob')).mockResolvedValueOnce(Response.json({}));
+    const upload = requestTrainingData(`account:${aliceId}`, '/training/events/batch', {
+      method: 'POST',
+      body: '{}'
+    });
+    await expect(upload).rejects.toBeInstanceOf(auth.SessionChangedError);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(auth.getAuthAccountId()).toBeNull();
+  });
+
+  it.each([200, 401])('stops on an incomplete competing rotation after a %s', async (status) => {
+    setSession('alice', true);
+    const refresh = deferred<Response>();
+    fetchMock.mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(Response.json({}));
+    const request = auth.apiFetch('/user/me');
+    localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, 'competing');
+    refresh.resolve(status === 200 ? credentials('alice') : new Response(null, { status }));
+    await expect(request).rejects.toBeInstanceOf(auth.SessionChangedError);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('competing');
+  });
+
+  it('uses a same-account rotation when the old refresh is refused in flight', async () => {
+    setSession('alice', true);
+    const refresh = deferred<Response>();
+    fetchMock.mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(Response.json({}));
+    const request = auth.apiFetch('/user/me', {}, { retryUnauthorized: false });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const renewed = token('alice');
+    localStorage.setItem(AUTH_STORAGE_KEYS.accessToken, renewed);
+    localStorage.setItem(AUTH_STORAGE_KEYS.refreshToken, 'rotated');
+    refresh.resolve(new Response(null, { status: 401 }));
+    await request;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('Authorization')).toBe(
+      `Bearer ${renewed}`
+    );
+    expect(localStorage.getItem(AUTH_STORAGE_KEYS.refreshToken)).toBe('rotated');
   });
 
   it('waits for another tab lease before refreshing without Web Locks', async () => {
@@ -706,11 +759,19 @@ describe('Google authentication fencing', () => {
       error: null
     });
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBeNull();
-    await google.register('new-user');
+    await google.register({
+      username: 'new-user',
+      email_preferences: { service: false, learning: true }
+    });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       expect.stringMatching(/\/auth\/google$/),
       expect.stringMatching(/\/auth\/google\/register$/)
     ]);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('email_preferences');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).email_preferences).toEqual({
+      service: false,
+      learning: true
+    });
     for (const [, init] of fetchMock.mock.calls) {
       expect(init.headers).toMatchObject({
         'Content-Type': 'application/json',
@@ -746,7 +807,10 @@ describe('Google authentication fencing', () => {
     google.begin();
     await google.receive('token');
     await auth.logout();
-    await google.register('new-user');
+    await google.register({
+      username: 'new-user',
+      email_preferences: { service: false, learning: true }
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(get(auth.user)).toBeNull();
     google.dispose();
@@ -799,14 +863,23 @@ describe('Google authentication fencing', () => {
       .mockResolvedValueOnce(Response.json({ code: 'GOOGLE_CREDENTIAL_INVALID' }, { status: 401 }));
     google.begin();
     await google.receive('token');
-    await google.register('taken');
+    await google.register({
+      username: 'taken',
+      email_preferences: { service: false, learning: true }
+    });
     expect(google.update.mock.calls.at(-1)![0]).toMatchObject({ needsUsername: true });
-    await google.register('available');
+    await google.register({
+      username: 'available',
+      email_preferences: { service: false, learning: true }
+    });
     expect(google.update.mock.calls.at(-1)![0]).toMatchObject({
       busy: false,
       needsUsername: false
     });
-    await google.register('again');
+    await google.register({
+      username: 'again',
+      email_preferences: { service: false, learning: true }
+    });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     google.dispose();
   });
@@ -869,7 +942,10 @@ describe('Google authentication fencing', () => {
       )
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     await expect(
-      auth.googleSignIn('token', 'nonce', auth.beginCredentialAttempt(), 'requested-name')
+      auth.googleSignIn('token', 'nonce', auth.beginCredentialAttempt(), {
+        username: 'requested-name',
+        email_preferences: auth.registrationChoices()
+      })
     ).rejects.toThrow('GOOGLE_SIGN_IN_UNAVAILABLE');
     expect(localStorage.getItem(AUTH_STORAGE_KEYS.accessToken)).toBeNull();
     expect(get(auth.user)).toBeNull();

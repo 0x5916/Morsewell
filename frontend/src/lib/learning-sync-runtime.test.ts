@@ -74,6 +74,7 @@ beforeEach(async () => {
 afterEach(() => {
   dispose?.();
   dispose = undefined;
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 describe('learning evidence sync lifecycle', () => {
@@ -119,6 +120,36 @@ describe('learning evidence sync lifecycle', () => {
     expect(runtime.learningSyncState.synced).toBe(false);
     expect(auth.request).toHaveBeenCalledOnce();
   });
+  it('keeps evidence queued without timed retries after a 413 from the proxy', async () => {
+    const { openLearningEvidenceDb, createLearningEvidenceRepository } =
+      await import('./data/learning-evidence');
+    const db = await openLearningEvidenceDb(window.indexedDB);
+    const repository = createLearningEvidenceRepository(db, 'account:a');
+    await repository.append([
+      {
+        id: 'plan',
+        kind: 'plan',
+        policy_version: 'learning-policy-1.0',
+        recorded_at: '2026-10-27T00:00:00.000Z',
+        session_id: 's1'
+      }
+    ]);
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    auth.request.mockResolvedValueOnce(new Response('Too large', { status: 413 }));
+    dispose = runtime.initializeLearningSync();
+    await vi.waitFor(() => expect(runtime.learningSyncState.error).toBeTruthy());
+    expect(auth.request.mock.calls[0][0]).toMatch(/\/batch$/);
+    expect(await repository.pending()).toHaveLength(1);
+    expect(timers).not.toHaveBeenCalledWith(expect.any(Function), 15000);
+    expect(runtime.learningSyncState.unavailable).toBe(true);
+    auth.request.mockResolvedValueOnce(
+      Response.json({ acknowledged_ids: ['plan'], rejected_records: [] })
+    );
+    await runtime.syncLearningNow({ force: true });
+    expect(await repository.pending()).toHaveLength(0);
+    db.close();
+  });
+
   it('treats permanent evidence rejection as terminal and keeps coverage usable', async () => {
     const { openLearningEvidenceDb, createLearningEvidenceRepository } =
       await import('./data/learning-evidence');

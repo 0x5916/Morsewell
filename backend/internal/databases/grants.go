@@ -65,7 +65,7 @@ func checkRuntimePrivileges(ctx context.Context, db *sql.DB, allowAdmin bool) er
 		}
 		return fmt.Errorf("runtime role %q can CREATE in schema public; use a least-privilege runtime role or set DB_ALLOW_ADMIN_RUNTIME=1 for local development only", role)
 	}
-	for _, table := range baselineTableNames() {
+	for _, table := range runtimeTableNames() {
 		var canSelect bool
 		if err := db.QueryRowContext(ctx, "SELECT has_table_privilege(current_user, $1, 'SELECT')", "public."+table).Scan(&canSelect); err != nil {
 			return fmt.Errorf("check runtime SELECT privilege on table %q: %w", table, err)
@@ -77,15 +77,15 @@ func checkRuntimePrivileges(ctx context.Context, db *sql.DB, allowAdmin bool) er
 	return nil
 }
 
-// baselineTableNames returns the expected application tables parsed from the
-// embedded baseline. Parsing failure is reported by the invariant step before
+// runtimeTableNames returns the expected application tables.
+// Parsing failure is reported by the invariant step before
 // this check runs, so an empty list here is safe.
-func baselineTableNames() []string {
+func runtimeTableNames() []string {
 	migrations, err := loadMigrations()
 	if err != nil || len(migrations) == 0 {
 		return nil
 	}
-	expected, err := parseBaselineSQL(migrations[0].SQL)
+	expected, err := currentSchema(migrations)
 	if err != nil {
 		return nil
 	}

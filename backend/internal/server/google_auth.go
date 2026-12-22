@@ -31,15 +31,18 @@ func isGoogleLinkPath(path string) bool {
 // existing policy. In particular, debug mode cannot enable arbitrary origins.
 func googleCORS(c *gin.Context) bool {
 	path := c.Request.URL.Path
-	deletion := path == "/v1/user/me" && ((c.Request.Method == http.MethodDelete && c.GetHeader("X-OpenCW-Auth") != "") ||
-		(c.Request.Method == http.MethodOptions && strings.Contains(strings.ToLower(c.GetHeader("Access-Control-Request-Headers")), "x-opencw-auth")))
-	challenge := path == "/v1/user/deletion-challenge"
-	if !isGoogleAuthPath(path) && !deletion && !challenge {
-		return false
-	}
 	method := http.MethodPost
-	if deletion {
+	switch path {
+	case "/v1/user/me":
 		method = http.MethodDelete
+	case "/v1/user/email":
+		method = http.MethodPut
+	}
+	account := method != http.MethodPost && ((c.Request.Method == method && c.GetHeader("X-OpenCW-Auth") != "") ||
+		(c.Request.Method == http.MethodOptions && strings.Contains(strings.ToLower(c.GetHeader("Access-Control-Request-Headers")), "x-opencw-auth")))
+	challenge := path == "/v1/user/deletion-challenge" || path == "/v1/user/email-change-challenge"
+	if !isGoogleAuthPath(path) && !account && !challenge {
+		return false
 	}
 	allowed := configs.App.GoogleClientID != "" && len(c.Request.Header.Values("Origin")) == 1 && configs.App.GoogleOriginAllowed(c.GetHeader("Origin"))
 	c.Header("Vary", "Origin")
@@ -47,7 +50,7 @@ func googleCORS(c *gin.Context) bool {
 		c.Header("Access-Control-Allow-Origin", c.GetHeader("Origin"))
 		c.Header("Access-Control-Allow-Methods", method+", OPTIONS")
 		headers := "Content-Type, X-OpenCW-Auth"
-		if isGoogleLinkPath(path) || deletion || challenge {
+		if isGoogleLinkPath(path) || account || challenge {
 			headers += ", Authorization"
 		}
 		c.Header("Access-Control-Allow-Headers", headers)
@@ -66,8 +69,8 @@ func googleCORS(c *gin.Context) bool {
 	return true
 }
 
-func registerAccountDeletionRoutes(v1 *gin.RouterGroup, db *gorm.DB, work *utils.PasswordWork, limiter *authlimits.Limiter, proxies []netip.Prefix, verify func(context.Context, string, string) (googleauth.Identity, error)) {
-	handler := handlers.GoogleAuthHandler{DB: db, Passwords: work, Verify: verify}
+func registerAccountRoutes(v1 *gin.RouterGroup, db *gorm.DB, work *utils.PasswordWork, limiter *authlimits.Limiter, proxies []netip.Prefix, notify func(string) error, verify func(context.Context, string, string) (googleauth.Identity, error)) {
+	handler := handlers.GoogleAuthHandler{DB: db, Passwords: work, Verify: verify, NotifyEmailChange: notify}
 	user := v1.Group("/user", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		if c.Request.Method == http.MethodPost || len(c.Request.Header.Values("X-OpenCW-Auth")) != 0 {
@@ -84,6 +87,8 @@ func registerAccountDeletionRoutes(v1 *gin.RouterGroup, db *gorm.DB, work *utils
 	}, middlewares.AuthRequired(), middlewares.AuthRequestLimit(authlimits.Login, limiter, proxies), middlewares.LoadUser(db))
 	user.POST("/deletion-challenge", handler.DeletionChallenge)
 	user.DELETE("/me", handler.DeleteAccount)
+	user.POST("/email-change-challenge", handler.EmailChallenge)
+	user.PUT("/email", handler.UpdateEmail)
 }
 
 func googleRequestProtection(c *gin.Context) {

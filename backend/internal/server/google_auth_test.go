@@ -178,9 +178,15 @@ func TestGoogleRegisteredRoutesCreateAndReuseAccount(t *testing.T) {
 	if err := db.Model(&models.User{}).Where("email = ?", email).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("username prompt created an account: %d %v", count, err)
 	}
-	body := strings.TrimSuffix(googleTestBody, "}") + `,"username":"` + username + `"}`
+	body := strings.TrimSuffix(googleTestBody, "}") + `,"username":"` + username + `","email_preferences":{"service":false,"learning":true}}`
 	created := googleTestRequest(engine, "POST", "/v1/auth/google/register", googleTestOrigin, "application/json", "google", body)
 	first := authHTTPTokenPair(t, created)
+	var grant models.EmailConsent
+	if err := db.Take(&grant, "email=?", email).Error; err != nil || grant.Topic != "learning" || grant.Source != "google_registration" || grant.WordingVersion != "email-v1" {
+		t.Fatal("Google preferences not recorded", err)
+	}
+	replay := strings.Replace(body, `"service":false,"learning":true`, `"service":true,"learning":false`, 1)
+	authHTTPTokenPair(t, googleTestRequest(engine, "POST", "/v1/auth/google/register", googleTestOrigin, "application/json", "google", replay))
 	linkHeaders := http.Header{"Origin": {googleTestOrigin}, "X-Opencw-Auth": {"google"}}
 	for path, body := range map[string]string{
 		linkRoute + "/challenge": "{}",
@@ -206,6 +212,10 @@ func TestGoogleRegisteredRoutesCreateAndReuseAccount(t *testing.T) {
 		if json.Unmarshal(response.Body.Bytes(), &info) != nil || response.Code != 200 || info.Username != username || info.PasswordEnabled || !info.EmailVerified || !info.GoogleLinked {
 			t.Fatalf("issued token did not resolve its Google-only account: %d %s", response.Code, response.Body)
 		}
+	}
+	var grants []models.EmailConsent
+	if err := db.Where("user_id=?", grant.UserID).Find(&grants).Error; err != nil || len(grants) != 1 || grants[0].ID != grant.ID {
+		t.Fatal("returning Google sign-in changed preferences", err)
 	}
 	if err := db.Model(&models.UserIdentity{}).Where("issuer = ? AND subject = ?", googleauth.Issuer, subject).Count(&count).Error; err != nil || count != 1 {
 		t.Fatalf("returning login changed identity ownership: %d %v", count, err)

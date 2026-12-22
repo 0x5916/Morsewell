@@ -235,13 +235,13 @@ describe('Morsewell PWA assets', () => {
   it('revalidates the manifest and service worker in nginx', () => {
     const nginx = readFileSync(file('nginx.conf'), 'utf8');
     expect(nginx).toMatch(
-      /location = \/manifest\.webmanifest\s*\{[\s\S]*?application\/manifest\+json[\s\S]*?Cache-Control "no-cache"/
+      /location = \/manifest\.webmanifest\s*\{[^}]*application\/manifest\+json/
     );
-    expect(nginx).toMatch(
-      /location = \/service-worker\.js\s*\{[\s\S]*?application\/javascript[\s\S]*?Cache-Control "no-store"/
-    );
-    expect(nginx).toMatch(
-      /add_header Cache-Control "no-cache" always;\s+[^{}]*include \/etc\/nginx\/morsewell\/robots\//
-    );
+    expect(nginx).toMatch(/location = \/service-worker\.js\s*\{[^}]*application\/javascript/);
+    expect(nginx).toContain('add_header Cache-Control $shell_cache always;');
+    expect(nginx).toMatch(/map \$uri \$shell_cache \{\s*default "no-cache";/);
+    expect(nginx).toContain('/service-worker.js "no-store";');
+    expect(nginx).toContain('/runtime-config.js "no-store";');
+    expect(nginx).toContain('add_header_inherit merge;');
   });
 });

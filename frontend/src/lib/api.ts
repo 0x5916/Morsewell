@@ -316,12 +316,17 @@ function googleRequestOptions(signal: AbortSignal) {
   return { headers: { 'X-OpenCW-Auth': 'google' }, signal, retryUnauthorized: false };
 }
 
-async function requestGoogleChallenge(path: string, session: AuthSession, signal: AbortSignal) {
+async function requestGoogleChallenge(
+  path: string,
+  session: AuthSession,
+  signal: AbortSignal,
+  body: { email?: string } = {}
+) {
   assertAuthSessionCurrent(session);
   const result = await apiSendJson<GoogleLinkChallenge>(
     path,
     'POST',
-    {},
+    body,
     'GOOGLE_SIGN_IN_UNAVAILABLE',
     googleRequestOptions(signal)
   );
@@ -337,13 +342,12 @@ export function requestDeletionChallenge(session: AuthSession, signal: AbortSign
   return requestGoogleChallenge('/user/deletion-challenge', session, signal);
 }
 
-export type AccountDeletionProof =
-  { current_password: string } | { challenge: string; credential: string };
+export type AccountProof = { current_password: string } | { challenge: string; credential: string };
 
 export async function deleteAccount(
   session: AuthSession,
   signal: AbortSignal,
-  proof: AccountDeletionProof
+  proof: AccountProof
 ) {
   assertAuthSessionCurrent(session);
   const headers = { ...JSON_HEADERS, ...('credential' in proof && { 'X-OpenCW-Auth': 'google' }) };
@@ -378,8 +382,27 @@ export async function savePageSettings(settings: PageSettings): Promise<void> {
   });
 }
 
-export async function updateEmail(email: string): Promise<void> {
-  await apiSendJson('/user/email', 'PUT', { email }, 'INTERNAL_SERVER_ERROR');
+export function requestEmailChallenge(session: AuthSession, signal: AbortSignal, email: string) {
+  return requestGoogleChallenge('/user/email-change-challenge', session, signal, { email });
+}
+
+export async function updateEmail(
+  session: AuthSession,
+  currentEmail: string,
+  email: string,
+  proof: AccountProof
+): Promise<void> {
+  assertAuthSessionCurrent(session);
+  await apiSendJson(
+    '/user/email',
+    'PUT',
+    { email, current_email: currentEmail, ...proof },
+    'INTERNAL_SERVER_ERROR',
+    {
+      retryUnauthorized: false,
+      headers: 'credential' in proof ? { 'X-OpenCW-Auth': 'google' } : undefined
+    }
+  );
 }
 
 export async function sendVerificationEmail(): Promise<void> {
@@ -463,12 +486,13 @@ export function getLearnerReport(id: string, days: number, until: string, cursor
   );
 }
 
-export type EmailTopic = 'support' | 'product';
-export interface EmailPreferences {
+export type EmailTopic = 'service' | 'learning';
+export type OwnerEmailTopic = EmailTopic | 'service_support' | 'service_product';
+export type EmailChoices = Record<EmailTopic, boolean>;
+export interface EmailPreferences extends EmailChoices {
+  service_scope?: 'support' | 'product';
   email: string;
   verified: boolean;
-  support: boolean;
-  product: boolean;
 }
 export function getEmailPreferences() {
   return apiGetJson<EmailPreferences>('/settings/email-preferences', 'SETTINGS_FETCH_FAILED');
@@ -498,7 +522,7 @@ export type SubmissionStatus = 'queued' | 'sending' | 'accepted' | 'skipped' | '
 export interface SentMessageSummary {
   id: string;
   subject: string;
-  topic: EmailTopic;
+  topic: OwnerEmailTopic | 'support' | 'product';
   created_at: string;
 }
 export interface SentMessage extends SentMessageSummary {
@@ -510,7 +534,7 @@ export interface SentMessage extends SentMessageSummary {
 }
 export function previewMail(
   recipients: string[],
-  topic: EmailTopic,
+  topic: OwnerEmailTopic,
   subject: string,
   body: string
 ) {

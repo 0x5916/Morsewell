@@ -361,6 +361,15 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
     padding-bottom: calc(var(--bottom-nav-height, 0px) + var(--space-2));
   }
 
+  /* Keep focus above the fixed tabs even when tabbing through fields quickly. */
+  html:has(.auth-form) {
+    scroll-behavior: auto;
+  }
+
+  .auth-form :is(input, button) {
+    scroll-margin-block-end: calc(var(--bottom-nav-height, 0px) + var(--space-2));
+  }
+
   /* Hide the bar while the soft keyboard or the training keyboard tray is open */
   body.keyboard-open .bottom-nav,
   body.practice-keyboard-open .bottom-nav {

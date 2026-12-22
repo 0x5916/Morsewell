@@ -129,6 +129,8 @@ if anchor not in source:
     raise SystemExit("Review frontend/nginx.conf: expected a location / block")
 proxy = """    # Test stack only: same-origin API through the frontend container.
     location /v1/ {
+        # Keep the API response policy, including its private cache controls.
+        add_header_inherit off;
         proxy_pass http://backend:8080;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;

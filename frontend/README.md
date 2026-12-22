@@ -2,6 +2,8 @@
 
 The frontend uses SvelteKit 3, Svelte 5, TypeScript 6, Tailwind CSS 4, and Paraglide for English, German, Japanese, Simplified Chinese, and Traditional Chinese. Production uses `adapter-static` and nginx, with no SvelteKit server runtime. Shared framework configuration lives in [kit-options.js](scripts/kit-options.js), consumed by Vite, Vitest, and ESLint.
 
+The [nginx policy](nginx.conf) enforces framing, object and base URL restrictions. Script restrictions remain report-only. The image [hashes inline scripts](scripts/csp-hashes.mjs) after prerendering, including the fallback and recovery page. [Startup](runtime-config.sh) adds the validated API origin and [Google Identity Services sources](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid#content_security_policy). Observe `securitypolicyviolation` events locally. There is no remote reporting destination. Before enforcement, check the deployed build and any edge-injected resources, real Google sign-in and linking, recovery popups and worker upgrades. Keep opener access for recovery and Google.
+
 Known pages are prerendered in five locale variants. Forum thread IDs exist only at runtime: [`/forum/[id]`](src/routes/forum/[id]/+page.ts) renders client-side through the HTTP 200 fallback in [nginx.conf](nginx.conf). Other unknown URLs retain HTTP 404.
 
 The [service worker](src/service-worker/index.ts) uses the shared route/locale inventory and
@@ -41,16 +43,20 @@ For optional Google sign-in, set `PUBLIC_GOOGLE_CLIENT_ID` to the same web clien
 
 ## Checks and builds
 
-For real-device validation, use the private USB preview and disposable API with
-Chrome and TalkBack.
+With Chrome and TalkBack on the private USB preview and disposable API, check
+control announcements and focus order. Replay a prompt, enter an answer and
+reach results without revealing answers during recall. Record the device,
+browser version and any failures.
 
 For repeatable synthetic UI states, run `npm run acceptance` and open
 `http://127.0.0.1:4174/__acceptance`. The chooser replaces only the dedicated
 `morsewell_ui_acceptance` database and test-origin auth/training preferences; close
 other acceptance tabs first. It covers empty/returning/interrupted/completed
 learning, ten-second loading, a Practice save that fails once, unavailable account
-settings, and pending uploads. Finish and check a Practice passage to trigger the
-save failure, then use **Retry save**. Return to the chooser to reset a scenario.
+settings, and pending uploads. In the save-failure scenario, enter a copy and
+choose **Score this passage**. Confirm the failure and zero saved sessions.
+Close the results and choose **Retry saving**. Verify [one saved session and
+no checkpoint](e2e/practice.acceptance.spec.ts). Return to the chooser to reset.
 
 The launcher forces a local mock API (every request returns 503), disables Google
 sign-in, and binds only to loopback. Never enter real credentials here. These

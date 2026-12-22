@@ -213,7 +213,21 @@ def check_check_env_accept(_tmp):
     truth(quiet.stdout == "", "check-env.sh --quiet should print nothing when valid")
 
 
+def check_tunnel_peer(tmp):
+    for prefix, trusted, expected in [
+        ("", "", 0), ("", "172.30.247.2/32", 0), ("", "172.30.247.0/28", 1),
+        ("172.30.248", "172.30.247.2/32", 1), ("172.30.248", "172.30.248.2/32", 0),
+    ]:
+        path = write(os.path.join(tmp, "tunnel.env"), valid_env_text(
+            CLOUDFLARED_TUNNEL_TOKEN="fixture", TUNNEL_IPV4_PREFIX=prefix,
+            AUTH_TRUSTED_PROXY_CIDRS=trusted))
+        result = script("check-env.sh", "--env-file", path, expect=expected)
+        if not trusted:
+            contains(result.stderr, "share auth quotas", "empty tunnel trust must warn")
+
+
 def check_public_config(tmp):
+    Path(tmp, "script-hashes").write_text("'sha256-fixture'")
     cases = [
         ("PUBLIC_API_BASE", "/v1", 0),
         ("PUBLIC_API_BASE", "https://api.example.org:8443/proxy/v1", 0),
@@ -237,6 +251,11 @@ def check_public_config(tmp):
         script("check-env.sh", "--env-file", path, expect=expected)
         runtime = run(["sh", "frontend/runtime-config.sh", tmp, tmp], env=clean_env(values))
         truth(runtime.returncode == expected, "runtime disagrees with preflight for " + key)
+    for api, expected in [("/v1", ""), ("https://api.example.org:8443/proxy/v1", "https://api.example.org:8443")]:
+        result = run(["sh", "frontend/runtime-config.sh", tmp, tmp], env=clean_env({"PUBLIC_API_BASE": api}))
+        policy = Path(tmp, "csp.conf").read_text()
+        truth(result.returncode == 0 and f"connect-src 'self' {expected} https://accounts.google.com/gsi/" in policy
+              and "'sha256-fixture'" in policy and "/proxy" not in policy, "report-only CSP origin")
     for flag in ("true", "false"):
         result = run(["sh", "frontend/runtime-config.sh", tmp, tmp],
                      env=clean_env({"PUBLIC_API_BASE": "/v1", "PUBLIC_TEST_ENVIRONMENT": flag}))
@@ -752,6 +771,7 @@ CHECKS = [
     ("release_bundle", check_release_bundle),
     ("bash_version", check_bash_version),
     ("script_syntax", check_script_syntax),
+    ("tunnel_peer", check_tunnel_peer),
     ("public_config", check_public_config),
     ("production_urls", check_production_urls),
     ("command_help", check_help),

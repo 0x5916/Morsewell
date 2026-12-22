@@ -107,7 +107,7 @@ func authHTTPRouter(t *testing.T, db *gorm.DB, work *utils.PasswordWork, policy 
 	}
 	engine := gin.New()
 	CORSSetup(engine)
-	routerV1Setup(engine, db, work, limiter, proxies)
+	routerV1Setup(engine, db, work, limiter, proxies, nil)
 	return engine
 }
 
@@ -462,13 +462,13 @@ func TestAuthHTTPExistingOutcomesAndReleaseBeforeWrites(t *testing.T) {
 			case "unknown-user":
 				request.body, status, code = authHTTPLogin(fresh, "old-password"), 401, common.ErrorCodeInvalidCredentials
 			case "username-conflict":
-				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(known), 409, common.ErrorCodeUsernameAlreadyInUse
+				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(known), 409, common.ErrorCodeConflict
 			case "verified-email-conflict":
 				if err := db.Model(&known).Update("email_verified", true).Error; err != nil {
 					t.Fatal(err)
 				}
 				fresh.Email = known.Email
-				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(fresh), 409, common.ErrorCodeEmailVerifiedByAnother
+				request.path, request.body, status, code = "/v1/auth/register", authHTTPRegister(fresh), 409, common.ErrorCodeConflict
 			}
 			if strings.HasPrefix(scenario, "password") {
 				request.method, request.path = http.MethodPut, "/v1/user/password"
@@ -868,4 +868,49 @@ func TestAuthHTTPExpiredDeadlineDoesNotConsumeQuota(t *testing.T) {
 	}
 	authHTTPError(t, authHTTPSend(engine, authHTTPRequest{path: "/v1/auth/login", body: "{"}), 400, common.ErrorCodeInvalidRequestBody)
 	authHTTPFree(t, work)
+}
+
+func TestTunnelAuthBudgets(t *testing.T) {
+	db := authHTTPDB(t)
+	user := authHTTPUser(t, db, true)
+	old := configs.App.GoogleClientID
+	configs.App.GoogleClientID = "123-test.apps.googleusercontent.com"
+	t.Cleanup(func() { configs.App.GoogleClientID = old })
+	now := time.Now()
+	engine := authHTTPRouter(t, db, authHTTPWork(t, nil, nil), authlimits.DefaultPolicy(), func() time.Time { return now }, netip.MustParsePrefix("172.30.247.2/32"))
+	send := func(path, xff, body, token string) *httptest.ResponseRecorder {
+		headers := http.Header{"Origin": {googleTestOrigin}, "X-Forwarded-For": {xff}}
+		if strings.Contains(path, "/google") {
+			headers.Set("X-OpenCW-Auth", "google")
+		}
+		return authHTTPSend(engine, authHTTPRequest{path: path, peer: "172.30.247.2:32000", body: body, headers: headers, token: token})
+	}
+	const a = "203.0.113.21"
+	const b = "2001:db8::2"
+	login := send("/v1/auth/login", a, authHTTPLogin(user, "old-password"), "")
+	pair := authHTTPTokenPair(t, login)
+	readLinkIntent(t, send(linkRoute+"/challenge", a, "{}", pair.AccessToken))
+	for range 8 {
+		authHTTPError(t, send("/v1/auth/request-password-reset", b+", "+a, "{", ""), 400, common.ErrorCodeInvalidRequestBody)
+	}
+	limited := send("/v1/auth/google", "192.0.2.1, "+a, "{", "")
+	authHTTPError(t, limited, 429, common.ErrorCodeAuthRateLimited)
+	if limited.Header().Get("Retry-After") != "60" || limited.Header().Get("Access-Control-Allow-Origin") != googleTestOrigin || limited.Header().Get("Access-Control-Expose-Headers") != "Retry-After" {
+		t.Fatal("Google quota response lost retry or CORS headers")
+	}
+	authHTTPError(t, send("/v1/auth/login", b, "{", ""), 400, common.ErrorCodeInvalidRequestBody)
+	for range 3 {
+		authHTTPError(t, send("/v1/auth/register", a, "{", ""), 400, common.ErrorCodeInvalidRequestBody)
+	}
+	authHTTPError(t, send("/v1/auth/google/register", a, "{", ""), 429, common.ErrorCodeAuthRateLimited)
+	authHTTPError(t, send("/v1/auth/register", b, "{", ""), 400, common.ErrorCodeInvalidRequestBody)
+
+	refresh := send("/v1/auth/refresh", a, fmt.Sprintf(`{"refresh_token":%q}`, pair.RefreshToken), "")
+	token := authHTTPTokenPair(t, refresh).AccessToken
+	snapshot := authHTTPSend(engine, authHTTPRequest{method: "GET", path: "/v1/training/snapshot", peer: "172.30.247.2:32001", headers: http.Header{"X-Forwarded-For": {a}}, token: token})
+	if snapshot.Code != 200 {
+		t.Fatalf("sync refused during throttling: %d", snapshot.Code)
+	}
+	now = now.Add(time.Minute)
+	authHTTPError(t, send("/v1/auth/login", a, "{", ""), 400, common.ErrorCodeInvalidRequestBody)
 }

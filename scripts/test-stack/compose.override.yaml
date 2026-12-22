@@ -16,6 +16,7 @@ services:
         target: /var/lib/postgresql
 
   backend:
+    networks: !override [default]
     environment:
       # Acceptance-only convenience: the bootstrap administrator is the runtime
       # role. Production rejects this (scripts/check-env.sh).
@@ -26,6 +27,7 @@ services:
       - "127.0.0.1:${TEST_API_PORT}:8080"
 
   frontend:
+    networks: !override [default]
     ports: !override
       - "127.0.0.1:${TEST_FRONTEND_PORT}:80"
     volumes:

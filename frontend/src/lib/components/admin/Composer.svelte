@@ -53,7 +53,7 @@
   async function preview(event: SubmitEvent) {
     event.preventDefault();
     const submitting = draft;
-    if (!submitting.recipients.length || submitting.pending) return;
+    if (!submitting.topic || !submitting.recipients.length || submitting.pending) return;
     const current = scope.begin();
     error = '';
     submitting.pending = 'preview';
@@ -103,7 +103,7 @@
     {review ? m.mail_review() : m.mail_compose()}
   </h2>
   {#if error}<div tabindex="-1" bind:this={errorBox}><ErrorAlert message={error} /></div>{/if}
-  {#if review}
+  {#if review && draft.topic}
     <MailLetter
       topic={draft.topic}
       from={review.from}
@@ -146,14 +146,25 @@
       >
     </SelectedRecipients>
     <form class="panel composer-form" onsubmit={preview}>
-      <label class="field"
-        ><span class="label-text">{m.mail_topic()}</span>
-        <select class="input" bind:value={draft.topic} onchange={edit} disabled={!!draft.pending}>
-          <option value="support">{m.mail_support()}</option><option value="product"
-            >{m.mail_product()}</option
-          >
+      <div class="field">
+        <label class="label-text" for="mail-topic">{m.mail_topic()}</label>
+        <select
+          id="mail-topic"
+          aria-describedby="mail-topic-hint"
+          required
+          class="input"
+          bind:value={draft.topic}
+          onchange={edit}
+          disabled={!!draft.pending}
+        >
+          <option value="" disabled>{m.mail_choose_topic()}</option>
+          <option value="service">{m.mail_service()}</option>
+          <option value="service_support">{m.mail_support()}</option>
+          <option value="service_product">{m.mail_factual_product()}</option>
+          <option value="learning">{m.mail_learning()}</option>
         </select>
-      </label>
+        <p class="field-hint" id="mail-topic-hint">{m.mail_topic_hint()}</p>
+      </div>
       <label class="field"
         ><span class="label-text">{m.mail_subject()}</span>
         <input

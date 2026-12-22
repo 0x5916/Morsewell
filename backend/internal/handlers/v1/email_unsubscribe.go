@@ -1,14 +1,17 @@
 package handlers
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
 	"strings"
 
 	"morsewell/internal/models"
+	"morsewell/internal/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 const UnsubscribePath = "/v1/email/unsubscribe"
@@ -51,7 +54,7 @@ func (h EmailPreferencesHandler) Unsubscribe(c *gin.Context) {
 			c.Status(400)
 			return
 		}
-		if err := db.Where("token=?", token).Delete(&models.EmailConsent{}).Error; err != nil {
+		if err := unsubscribeEmail(db, token); err != nil {
 			adminDBFailure(c)
 			return
 		}
@@ -73,4 +76,28 @@ func (h EmailPreferencesHandler) Unsubscribe(c *gin.Context) {
 		unsubscribeText
 		Complete bool
 	}{copy, complete})
+}
+
+func unsubscribeEmail(db *gorm.DB, token uuid.UUID) error {
+	// Either legacy link can end the carried service grant, never a renewal.
+	const matches = `(token=? OR (
+		source='migration' AND topic='service' AND (user_id,email) = (
+			SELECT user_id,email FROM email_consent_history
+			WHERE legacy_token_hash=sha256(uuid_send(?::uuid))
+			  AND source='legacy' AND end_reason='migration' AND topic IN ('support','product')
+		)))`
+	// Resolve without locking. Like Settings, lock the user first, then
+	// recheck both the generation and the link in the withdrawal statement.
+	var grant models.EmailConsent
+	result := db.Select("id", "user_id").Where(matches, token, token).Limit(1).Find(&grant)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return result.Error
+	}
+	err := utils.WithLockedUser(db.Statement.Context, db, grant.UserID, func(tx *gorm.DB, u *models.User) error {
+		return withdrawEmail(tx, "unsubscribe", "user_id=? AND id=? AND "+matches, u.ID, grant.ID, token, token)
+	})
+	if errors.Is(err, utils.ErrUserNotFound) {
+		return nil
+	}
+	return err
 }

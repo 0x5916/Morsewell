@@ -86,7 +86,9 @@ async function settings(
         }
       });
     }
-    if (path === '/v1/user/deletion-challenge') {
+    if (path === '/v1/user/deletion-challenge' || path === '/v1/user/email-change-challenge') {
+      if (path.endsWith('email-change-challenge'))
+        expect(request.postDataJSON()).toEqual({ email: 'updated@example.invalid' });
       expect(request.headers()['x-opencw-auth']).toBe('google');
       challengeNumber++;
       return route.fulfill({
@@ -121,8 +123,8 @@ async function settings(
         json: {
           email: 'operator@example.invalid',
           verified: !initial?.unverified,
-          support: !initial?.unverified,
-          product: false
+          service: !initial?.unverified,
+          learning: false
         }
       });
     if (path === '/v1/training/snapshot')
@@ -360,7 +362,7 @@ test('signed-in learner downloads JSON, confirms reset and re-enters their passw
   const { section, dialog, deletes, epoch } = await settings(page, true);
   expect(await downloadArchive(page, section)).toMatchObject({
     account: { id: operatorId, username: 'operator' },
-    preferences: { email: { support: true } },
+    preferences: { email: { service: true } },
     learning_progress: {
       sessions: [{ session_id: legacySession.session_id, lesson: 4, accuracy: 0.9 }]
     }
@@ -384,7 +386,7 @@ test('signed-in learner downloads JSON, confirms reset and re-enters their passw
     preferences: {
       page: { language: 'en', cur_lesson: 1 },
       sound: { freq: 600 },
-      email: { support: true }
+      email: { service: true }
     },
     learning_progress: { sessions: [], this_device: { sessions: [] } }
   });
@@ -407,9 +409,7 @@ test('signed-in learner downloads JSON, confirms reset and re-enters their passw
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
 });
 
-test('Google deletion requires a fresh proof and explicit confirmation after a refused selection', async ({
-  page
-}) => {
+async function mockGoogle(page: Page) {
   const configured =
     process.env.PUBLIC_GOOGLE_CLIENT_ID ??
     loadEnv('production', process.cwd(), 'PUBLIC_GOOGLE_CLIENT_ID').PUBLIC_GOOGLE_CLIENT_ID;
@@ -423,6 +423,79 @@ test('Google deletion requires a fresh proof and explicit confirmation after a r
     }}};`
     })
   );
+}
+
+for (const password of [true, false]) {
+  test(`email change requires fresh ${password ? 'password' : 'Google'} proof and preserves the session`, async ({
+    page
+  }) => {
+    if (!password) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockGoogle(page);
+    }
+    await settings(page, password, { hash: '#account', profileReady: Promise.resolve() });
+    const changes: unknown[] = [];
+    let refreshes = 0;
+    await page.route('**/v1/auth/refresh', (route) => {
+      refreshes++;
+      return route.abort();
+    });
+    await page.route('**/v1/user/email', (route) => {
+      const request = route.request();
+      expect(request.method()).toBe('PUT');
+      expect(request.headers()['x-opencw-auth']).toBe(password ? undefined : 'google');
+      changes.push(request.postDataJSON());
+      if (changes.length === 1)
+        return route.fulfill({
+          status: 401,
+          json: { code: password ? 'INVALID_CREDENTIALS' : 'GOOGLE_CREDENTIAL_INVALID' }
+        });
+      return route.fulfill({ json: { message: 'Email updated' } });
+    });
+    const email = page.locator('#settings-email');
+    const form = page.locator('form').filter({ has: email });
+    const update = form.getByRole('button', { name: 'Update' });
+    await email.fill('cancel@example.invalid');
+    if (password) await form.getByLabel('Current Password').fill('discard-this');
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await expect(email).toHaveValue('operator@example.invalid');
+    await email.fill('updated@example.invalid');
+    for (const attempt of [1, 2]) {
+      if (password) {
+        const field = form.getByLabel('Current Password');
+        await expect(field).toHaveValue('');
+        await field.fill(attempt === 1 ? 'incorrect' : 'confirmed');
+      } else {
+        await update.click();
+        await form.getByRole('button', { name: 'Continue with Google' }).click();
+        await expect(form.getByRole('status')).toHaveText('Google account selected');
+      }
+      expect(changes).toHaveLength(attempt - 1);
+      await update.click();
+      if (attempt === 1) await expect(form.getByRole('alert')).toBeVisible();
+    }
+    await expect(page.getByText('Email is not verified yet.')).toBeVisible();
+    expect(refreshes).toBe(0);
+    expect(changes).toEqual(
+      [1, 2].map((n) => ({
+        current_email: 'operator@example.invalid',
+        email: 'updated@example.invalid',
+        ...(password
+          ? { current_password: n === 1 ? 'incorrect' : 'confirmed' }
+          : {
+              challenge: `fixture-challenge-${n}`,
+              credential: n === 1 ? 'wrong-google-account' : 'fixture-proof-2'
+            })
+      }))
+    );
+    expect(await page.evaluate(() => localStorage.getItem('username'))).toBe('operator');
+  });
+}
+
+test('Google deletion requires a fresh proof and explicit confirmation after a refused selection', async ({
+  page
+}) => {
+  await mockGoogle(page);
   const { section, dialog, deletes } = await settings(page, false);
   await section.getByRole('button', { name: 'Delete account' }).click();
   await dialog.getByRole('button', { name: 'Continue with Google' }).click();
@@ -626,3 +699,51 @@ test('verification explains delivery failure, respects cooldown and unlocks pref
   await expect(prefs.last()).toBeEnabled();
   expect(sends).toBe(3);
 });
+
+for (const scope of ['support', 'product'] as const) {
+  test(`Settings shows the ${scope} restriction until service is switched off and on`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    const prefs = {
+      email: 'operator@example.invalid',
+      verified: true,
+      service: true,
+      learning: false,
+      service_scope: scope as string | undefined
+    };
+    await settings(page, true, { hash: '#account', profileReady: Promise.resolve() });
+    await page.route('**/v1/settings/email-preferences', (route) => {
+      const request = route.request();
+      if (request.method() === 'PUT') {
+        const { email, topic, enabled } = request.postDataJSON();
+        expect(email).toBe(prefs.email);
+        if (topic === 'service') {
+          prefs.service = enabled;
+          if (!enabled) prefs.service_scope = undefined;
+        } else if (topic === 'learning') prefs.learning = enabled;
+      }
+      return route.fulfill({ json: prefs });
+    });
+    await page.reload();
+    const boxes = page.getByRole('region', { name: 'Email preferences' }).getByRole('checkbox');
+    const service = boxes.first();
+    const restriction =
+      scope === 'support' ? /only support follow-ups/ : /only factual product updates/;
+    await expect(boxes).toHaveCount(2);
+    await expect(service).toBeChecked();
+    await expect(service).toHaveAccessibleDescription(restriction);
+    await boxes.last().press('Space');
+    await expect(boxes.last()).toBeChecked();
+    await expect(service).toHaveAccessibleDescription(restriction);
+    await service.press('Space');
+    await expect(service).not.toBeChecked();
+    await service.press('Space');
+    await expect(service).toBeChecked();
+    await expect(service).toHaveAccessibleDescription(/Service updates, maintenance notices/);
+    await expect(boxes.last()).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+  });
+}

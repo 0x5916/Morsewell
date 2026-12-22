@@ -90,6 +90,7 @@ func TestTrainingRoutesShareStoredData(t *testing.T) {
 		return response.Body.Bytes()
 	}
 	settingsBody := `{"char_wpm":20,"eff_wpm":12,"freq":600,"start_delay":0,"target_daily_minutes":15}`
+	settingsBody += strings.Repeat(" ", common.SmallJSONMaxBytes-len(settingsBody))
 	for _, version := range []string{"/v2", "/v1"} {
 		var result common.TrainingSettingsUpdateResponse
 		if err := json.Unmarshal(send("PUT", version+"/training/settings", settingsBody), &result); err != nil || result.UpdatedAt.IsZero() {
@@ -104,7 +105,15 @@ func TestTrainingRoutesShareStoredData(t *testing.T) {
 	if settings.CharWPM != 22 || settings.TargetDailyMinutes == nil || *settings.TargetDailyMinutes != 15 {
 		t.Fatalf("legacy settings lost shared values or daily goal: %+v", settings)
 	}
-	batch := routeEventBatch
+	batch := routeEventBatch + strings.Repeat(" ", common.TrainingV2MaxPayloadBytes-len(routeEventBatch))
+	for _, version := range []string{"/v2", "/v1"} {
+		response := authHTTPSend(engine, authHTTPRequest{method: "POST", path: version + "/training/events/batch", body: batch + " ", token: token})
+		authHTTPError(t, response, 413, common.ErrorCodeTrainingPayloadTooLarge)
+	}
+	var count int64
+	if err := db.Model(&models.TrainingEvent{}).Where("user_id = ?", user.ID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("oversize batch stored events: %d %v", count, err)
+	}
 	for _, version := range []string{"/v2", "/v1"} {
 		var result common.TrainingEventBatchResponse
 		if err := json.Unmarshal(send("POST", version+"/training/events/batch", batch), &result); err != nil || len(result.AcknowledgedIDs) != 1 || result.AcknowledgedIDs[0] != "route-event" || len(result.RejectedEvents) != 0 {

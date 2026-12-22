@@ -73,3 +73,32 @@ func TestDeletionProofIsBoundToPurposeAccountAndExpiration(t *testing.T) {
 		t.Fatal("link proof authorized deletion")
 	}
 }
+
+func TestEmailChallengeScope(t *testing.T) {
+	key, owner, now := []byte("synthetic-key"), uuid.New(), time.Now().Truncate(time.Second)
+	const current, next = "first@example.invalid", "second@example.invalid"
+	proof, err := NewEmailChallenge(key, owner, current, next, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ValidateDeletionChallenge(key, proof, owner, now); err == nil {
+		t.Fatal("email challenge authorized deletion")
+	}
+	if _, err = ValidateLinkChallenge(key, proof, owner, now); err == nil {
+		t.Fatal("email challenge authorized linking")
+	}
+	for _, test := range []struct {
+		id          uuid.UUID
+		from, to    string
+		updated, at time.Time
+	}{
+		{uuid.New(), current, next, now, now},
+		{owner, next, current, now, now},
+		{owner, current, next, now.Add(time.Second), now},
+		{owner, current, next, now, now.Add(5 * time.Minute)},
+	} {
+		if _, err := ValidateEmailChallenge(key, proof, test.id, test.from, test.to, test.updated, test.at); err == nil {
+			t.Fatal("accepted stale or mismatched email proof")
+		}
+	}
+}

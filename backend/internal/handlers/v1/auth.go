@@ -39,28 +39,15 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	defer reservation.Close()
 	db := h.DB.WithContext(c.Request.Context())
 	var user models.User
-	err := db.Select("id").Where("username = ?", input.Username).Take(&user).Error
+	err := db.Select("id").Where("username = ? OR (email = ? AND email_verified = true)", input.Username, input.Email).Take(&user).Error
 	if authCanceled(c, err) {
 		return
 	}
 	if err == nil {
-		c.JSON(http.StatusConflict, common.NewErrorResponse(common.ErrorCodeUsernameAlreadyInUse, "Username already exists"))
+		c.JSON(http.StatusConflict, common.NewErrorResponse(common.ErrorCodeConflict, "Account information already in use"))
 		return
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		slog.Error("Failed to query user by username", "err", err, "username", input.Username)
-		c.JSON(http.StatusInternalServerError, common.NewErrorResponse(common.ErrorCodeDatabaseFailure, "Database failure"))
-		return
-	}
-
-	err = db.Select("id").Where("email = ? AND email_verified = ?", input.Email, true).Take(&user).Error
-	if authCanceled(c, err) {
-		return
-	}
-	if err == nil {
-		c.JSON(http.StatusConflict, common.NewErrorResponse(common.ErrorCodeEmailVerifiedByAnother, "This email is already verified by another account. Please change your email."))
-		return
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		slog.Error("Failed to query verified user by email", "err", err, "email", input.Email)
+		slog.Error("Registration lookup failed", "err", err)
 		c.JSON(http.StatusInternalServerError, common.NewErrorResponse(common.ErrorCodeDatabaseFailure, "Database failure"))
 		return
 	}
@@ -81,13 +68,18 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		Email:    input.Email,
 		Password: hash,
 	}
-	err = db.Create(&user).Error
+	err = utils.PrivateSQL(db).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+		return registerEmailPreferences(tx, &user, input.EmailPreferences, "password_registration")
+	})
 	if authCanceled(c, err) {
 		return
 	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			c.JSON(http.StatusConflict, common.NewErrorResponse(common.ErrorCodeConflict, "Registration conflict, please try again"))
+			c.JSON(http.StatusConflict, common.NewErrorResponse(common.ErrorCodeConflict, "Account information already in use"))
 			return
 		}
 
@@ -213,7 +205,7 @@ func (h *AuthHandler) SendVerificationEmail(c *gin.Context) {
 func (h *AuthHandler) VerifyEmail(c *gin.Context) {
 	var input common.VerifyEmailInput
 	bindingErr := bindAuthJSON(c, &input)
-	if errors.Is(bindingErr, errAuthBodyTooLarge) {
+	if errors.Is(bindingErr, common.ErrBodyTooLarge) {
 		respondAuthBindingError(c, bindingErr)
 		return
 	}

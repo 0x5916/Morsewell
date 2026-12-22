@@ -31,7 +31,8 @@ async function responseBody(response: Response): Promise<unknown> {
   const retry = Number(response.headers.get('Retry-After')) * 1000;
   throw new EvidenceSyncError(
     code,
-    response.status === 404 || response.status === 501 || code.includes('UNSUPPORTED_SCHEMA'),
+    // A proxy may impose a smaller limit. Keep the batch queued without a retry loop.
+    [404, 413, 501].includes(response.status) || code.includes('UNSUPPORTED_SCHEMA'),
     Number.isFinite(retry) ? Math.max(0, retry) : 0
   );
 }

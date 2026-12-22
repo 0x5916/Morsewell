@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"morsewell/internal/ownermail"
 	"morsewell/internal/testdb"
 
 	"github.com/google/uuid"
@@ -146,7 +147,7 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	ctx := t.Context()
 	var output strings.Builder
 	applyEmbedded(t, dsn, ApplyOptions{Output: &output})
-	for _, want := range []string{"applied_version=1 name=baseline", "applied_version=2 name=normalize_legacy_indexes", "applied_version=3 name=learning_reset_metadata"} {
+	for _, want := range []string{"applied_version=1 name=baseline", "applied_version=2 name=normalize_legacy_indexes", "applied_version=3 name=learning_reset_metadata", "applied_version=4 name=email_preferences"} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("migrate output %q missing %q", output.String(), want)
 		}
@@ -156,7 +157,7 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if want := [3]string{"database_version=3", "required_version=3", "pending=none"}; status.Lines() != want {
+	if want := [3]string{"database_version=4", "required_version=4", "pending=none"}; status.Lines() != want {
 		t.Fatalf("status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err != nil {
@@ -170,8 +171,8 @@ func TestApplyMigrationsAppliesEmbeddedMigrations(t *testing.T) {
 	applicationTables := querySingle[int](t, db, `
 		SELECT count(*) FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_name <> 'schema_migrations'`)
-	if applicationTables != 20 {
-		t.Fatalf("application tables = %d, want 20", applicationTables)
+	if applicationTables != 21 {
+		t.Fatalf("application tables = %d, want 21", applicationTables)
 	}
 	historyTable := querySingle[bool](t, db, "SELECT to_regclass('public.schema_migrations') IS NOT NULL")
 	if !historyTable {
@@ -228,8 +229,8 @@ func TestApplyMigrationsIsIdempotentAndPreservesData(t *testing.T) {
 	if users := querySingle[int](t, db, "SELECT count(*) FROM users WHERE username = 'existing-user'"); users != 1 {
 		t.Fatalf("seeded user count = %d, want 1", users)
 	}
-	if history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); history != 3 {
-		t.Fatalf("history rows = %d, want 3", history)
+	if history := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); history != 4 {
+		t.Fatalf("history rows = %d, want 4", history)
 	}
 }
 
@@ -288,10 +289,10 @@ func TestNewerDatabaseSchemaIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "newer than this build supports (3)") {
+	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "newer than this build supports (4)") {
 		t.Fatalf("status problems = %v, want newer-than-build message", err)
 	}
-	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "newer than this build supports (3)") {
+	if err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err == nil || !strings.Contains(err.Error(), "newer than this build supports (4)") {
 		t.Fatalf("verify error = %v, want newer-than-build message", err)
 	}
 }
@@ -306,7 +307,7 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [3]string{"database_version=none", "required_version=3", "pending=1,2,3"}; status.Lines() != want {
+	if want := [3]string{"database_version=none", "required_version=4", "pending=1,2,3,4"}; status.Lines() != want {
 		t.Fatalf("pre-adopt status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err == nil || !strings.Contains(err.Error(), "schema_migrations table is missing") {
@@ -325,14 +326,14 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err := Adopt(ctx, dsn, AdoptOptions{Confirmed: true, Output: &output}); err != nil {
 		t.Fatalf("Adopt: %v", err)
 	}
-	if !strings.Contains(output.String(), "adopted_version=1 name=baseline") || !strings.Contains(output.String(), "applied_version=2 name=normalize_legacy_indexes") || !strings.Contains(output.String(), "applied_version=3 name=learning_reset_metadata") {
+	if !strings.Contains(output.String(), "adopted_version=1 name=baseline") || !strings.Contains(output.String(), "applied_version=2 name=normalize_legacy_indexes") || !strings.Contains(output.String(), "applied_version=3 name=learning_reset_metadata") || !strings.Contains(output.String(), "applied_version=4 name=email_preferences") {
 		t.Fatalf("adopt output = %q", output.String())
 	}
 	status, err = SchemaStatus(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [3]string{"database_version=3", "required_version=3", "pending=none"}; status.Lines() != want {
+	if want := [3]string{"database_version=4", "required_version=4", "pending=none"}; status.Lines() != want {
 		t.Fatalf("post-adopt status lines = %v, want %v", status.Lines(), want)
 	}
 	if err := status.Err(); err != nil {
@@ -341,8 +342,8 @@ func TestAdoptLegacyDatabaseStampsBaselineAndAppliesPending(t *testing.T) {
 	if err := VerifySchema(ctx, dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)}); err != nil {
 		t.Fatalf("post-adopt verify: %v", err)
 	}
-	if rows := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); rows != 3 {
-		t.Fatalf("history rows = %d, want 3", rows)
+	if rows := querySingle[int](t, db, "SELECT count(*) FROM schema_migrations"); rows != 4 {
+		t.Fatalf("history rows = %d, want 4", rows)
 	}
 	// The pending normalisation migration must have run after adoption.
 	if unique := querySingle[bool](t, db, `
@@ -450,6 +451,19 @@ func TestVerifyDetectsMissingSchemaObjects(t *testing.T) {
 		{"missing table", "DROP TABLE owner_recipients CASCADE", `missing table "owner_recipients"`},
 		{"missing column", "ALTER TABLE users DROP COLUMN call_sign", `call_sign`},
 		{"missing index", "DROP INDEX idx_users_verified_email", `missing index "idx_users_verified_email"`},
+		{"history", "DROP TABLE email_consent_history", `missing table "email_consent_history"`},
+		{"history column", "ALTER TABLE email_consent_history DROP COLUMN end_reason", `missing column "email_consent_history"."end_reason"`},
+		{"source", "ALTER TABLE email_consents DROP COLUMN source CASCADE", `missing column "email_consents"."source"`},
+		{"wording", "ALTER TABLE email_consents DROP COLUMN wording_version", `missing column "email_consents"."wording_version"`},
+		{"nullable source", "ALTER TABLE email_consents ALTER COLUMN source DROP NOT NULL", `column "email_consents"."source" must be NOT NULL`},
+		{"nullable reason", "ALTER TABLE email_consent_history ALTER COLUMN end_reason DROP NOT NULL", `column "email_consent_history"."end_reason" must be NOT NULL`},
+		{"history primary key", "ALTER TABLE email_consent_history DROP CONSTRAINT email_consent_history_pkey", `missing constraint "email_consent_history_pkey"`},
+		{"history foreign key", "ALTER TABLE email_consent_history DROP CONSTRAINT email_consent_history_user_id_fkey", `missing constraint "email_consent_history_user_id_fkey"`},
+		{"timestamp check", "ALTER TABLE email_consents DROP CONSTRAINT email_consent_timestamp", `missing constraint "email_consent_timestamp"`},
+		{"topic check", "ALTER TABLE email_consents DROP CONSTRAINT valid_email_topic", `missing constraint "valid_email_topic"`},
+		{"history index", "DROP INDEX idx_email_consent_history_user", `missing index "idx_email_consent_history_user"`},
+		{"legacy token", "DROP INDEX idx_email_legacy_token", `missing index "idx_email_legacy_token"`},
+		{"current token", "DROP INDEX idx_email_consents_token", `missing index "idx_email_consents_token"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dsn := newTestDatabase(t)
@@ -458,6 +472,10 @@ func TestVerifyDetectsMissingSchemaObjects(t *testing.T) {
 			err := VerifySchema(t.Context(), dsn, VerifyOptions{AllowAdminRuntime: boolPointer(true)})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("verify error = %v, want containing %q", err, tc.want)
+			}
+			status, err := SchemaStatus(t.Context(), dsn)
+			if err != nil || !strings.Contains(strings.Join(status.Problems, " "), tc.want) {
+				t.Fatalf("status problems = %v, error = %v, want %q", status.Problems, err, tc.want)
 			}
 		})
 	}
@@ -469,6 +487,14 @@ func TestVerifyRejectsUnsafeConstraintAndIndexDefinitions(t *testing.T) {
 		statements []string
 		want       string
 	}{
+		{
+			name: "legacy token index loses its predicate",
+			statements: []string{
+				`DROP INDEX idx_email_legacy_token`,
+				`CREATE UNIQUE INDEX idx_email_legacy_token ON email_consent_history (legacy_token_hash)`,
+			},
+			want: `index "idx_email_legacy_token" has predicate`,
+		},
 		{
 			name: "unique index replaced by a non-unique index",
 			statements: []string{
@@ -558,5 +584,52 @@ func TestResetMetadataUpgrade(t *testing.T) {
 		if count != 4 {
 			t.Errorf("%s: %d of 4 generations preserved with expected legacy metadata", table, count)
 		}
+	}
+}
+
+func TestEmailPreferencesUpgrade(t *testing.T) {
+	dsn := newTestDatabase(t)
+	applyEmbedded(t, dsn, ApplyOptions{Migrations: embeddedMigrations(t)[:3]})
+	db := openTestDB(t, dsn)
+	mustExec(t, db, `
+		INSERT INTO users(id,username,email,password)
+		SELECT gen_random_uuid(),name,name || '@example.invalid',''
+		FROM unnest(ARRAY['neither','support','product','both','stale','undated']) AS name;
+		INSERT INTO email_consents(id,user_id,topic,email,token,created_at)
+		SELECT gen_random_uuid(),id,topic,
+		       CASE WHEN username='stale' AND topic='product' THEN 'old@example.invalid' ELSE email END,
+		       gen_random_uuid(), CASE WHEN username='undated' THEN NULL
+		                              WHEN topic='support' THEN '2026-02-01T00:00:00Z'::timestamptz
+		                              ELSE '2026-03-01T00:00:00Z'::timestamptz END
+		FROM users CROSS JOIN unnest(ARRAY['support','product']) AS topic
+		WHERE username=topic OR username IN ('both','stale','undated');
+		CREATE TABLE old_grants AS SELECT * FROM email_consents;`)
+	applyEmbedded(t, dsn, ApplyOptions{})
+	applyEmbedded(t, dsn, ApplyOptions{})
+	if querySingle[int](t, db, "SELECT count(*) FROM email_consents") != 5 {
+		t.Fatal("expected one service grant per account with a matching historical grant")
+	}
+	for name, scope := range map[string]string{
+		"both": "service", "support": "support", "product": "product", "stale": "support", "undated": "service",
+	} {
+		got := querySingle[string](t, db, `
+			SELECT `+ownermail.ScopeSQL+`
+			FROM email_consents consent JOIN users u ON u.id=consent.user_id AND u.email=consent.email
+			WHERE u.username=$1 AND consent.topic='service'
+			  AND consent.source='migration' AND consent.wording_version='legacy'
+			  AND consent.created_at IS NOT DISTINCT FROM CASE
+			    WHEN u.username IN ('both','product') THEN '2026-03-01T00:00:00Z'::timestamptz
+			    WHEN u.username IN ('support','stale') THEN '2026-02-01T00:00:00Z'::timestamptz END
+			  AND NOT EXISTS (SELECT 1 FROM old_grants g WHERE g.id=consent.id OR g.token=consent.token)`, name)
+		if got != scope {
+			t.Errorf("%s: got scope %q, want %q", name, got, scope)
+		}
+	}
+	if querySingle[int](t, db, `
+		SELECT count(*) FROM email_consent_history h JOIN old_grants g USING (id,user_id,topic,email)
+		WHERE h.created_at IS NOT DISTINCT FROM g.created_at
+		  AND h.legacy_token_hash=sha256(uuid_send(g.token))
+		  AND source='legacy' AND wording_version='legacy' AND end_reason='migration'`) != 8 {
+		t.Fatal("upgrade lost historical consent or unsubscribe fingerprints")
 	}
 }

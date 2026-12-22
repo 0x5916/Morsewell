@@ -4,6 +4,7 @@
   import {
     login,
     register,
+    registrationChoices,
     resetPassword,
     user,
     AuthStorageError,
@@ -15,6 +16,7 @@
   import GoogleSignIn from '#lib/components/GoogleSignIn.svelte';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
   import PasswordInput from '#lib/components/PasswordInput.svelte';
+  import EmailChoices from '#lib/components/EmailChoices.svelte';
   import RegistrationUsername from '#lib/components/RegistrationUsername.svelte';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -25,6 +27,7 @@
   onDestroy(scope.dispose);
 
   let username = $state('');
+  let choices = $state(registrationChoices());
   let email = $state('');
   let password = $state('');
   let confirmPassword = $state('');
@@ -37,15 +40,16 @@
   let code = $state('');
   let newPassword = $state('');
   let complete = $state(false);
+  let googleSignup = $state(false);
   const title = $derived(
-    recovery ? m.reset_title() : registering ? m.register_title() : m.login_title()
+    recovery ? m.reset_title() : registering || googleSignup ? m.register_title() : m.login_title()
   );
   const subtitle = $derived(
     recovery === 'email'
       ? m.reset_intro()
       : recovery === 'code'
         ? m.reset_sent()
-        : registering
+        : registering || googleSignup
           ? m.register_subtitle()
           : m.login_subtitle()
   );
@@ -74,7 +78,7 @@
     loading = true;
     authRevision += 1;
     try {
-      if (registering) await register(username, email, password);
+      if (registering) await register(username, email, password, choices);
       else await login(username, password);
     } catch (error) {
       if (
@@ -190,13 +194,12 @@
     {/if}
 
     {#if registering}
-      <p id="register-email-notice" class="body-text">{m.signup_email_notice()}</p>
-      <button
-        type="submit"
-        class="btn-primary"
-        aria-describedby="register-email-notice"
-        disabled={loading}
-      >
+      <EmailChoices
+        {choices}
+        busy={loading}
+        onchange={(topic, enabled) => (choices[topic] = enabled)}
+      />
+      <button type="submit" class="btn-primary" disabled={loading}>
         {loading ? m.register_submitting() : m.register_submit()}
       </button>
     {:else}
@@ -287,12 +290,17 @@
       {#if recovery}
         {@render recoveryForm()}
       {:else if googleEnabled}
-        <GoogleSignIn disabled={loading} {authRevision} {passwordForm} />
+        <GoogleSignIn
+          disabled={loading}
+          {authRevision}
+          {passwordForm}
+          onSignupChange={(active) => (googleSignup = active)}
+        />
       {:else}
         {@render passwordForm()}
       {/if}
 
-      <p class="body-text auth-footer-text">
+      <p class="body-text auth-footer-text" hidden={googleSignup}>
         {#if recovery}
           <button
             class="link standalone-target"

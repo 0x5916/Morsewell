@@ -7,6 +7,7 @@ const { base, owner, learner, password, id }: Record<string, string> = JSON.pars
 );
 const browser = await chromium.launch();
 async function login(page: Page, username: string) {
+  await page.route('https://accounts.google.com/**', (route) => route.abort());
   await page.goto('/en/login');
   await page.getByLabel('Username or Email').fill(username);
   await page.locator('[autocomplete="current-password"]').fill(password);
@@ -43,12 +44,12 @@ try {
     await login(recipientPage, learner);
     await recipientPage.goto('/en/settings');
     const support = recipientPage.getByRole('checkbox', {
-      name: 'Support follow-ups',
+      name: 'Keep me informed about Morsewell',
       exact: true
     });
     await expect(support).not.toBeChecked();
     await expect(
-      recipientPage.getByRole('checkbox', { name: 'Product updates' })
+      recipientPage.getByRole('checkbox', { name: 'Keep me motivated and on track' })
     ).not.toBeChecked();
     await support.focus();
     await support.press('Space');
@@ -74,6 +75,19 @@ try {
       await expect(page.locator('main').getByRole('link', { name: 'Login' })).toBeVisible();
       await access(page, 401);
       await login(page, owner);
+      // First sign-in caches lesson one even for an account without training.
+      // Exercise both the first visit and a Home mount after reconciliation.
+      await page.waitForFunction(() =>
+        Object.keys(localStorage).some(
+          (key) => key.startsWith('learn.lesson.account:') && localStorage.getItem(key) === '1'
+        )
+      );
+      const dashboard = page.getByRole('heading', { name: 'Your training', exact: true });
+      await expect(dashboard).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
+      await page.reload();
+      await expect(dashboard).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem('morsewell.whats-new'))).toBeNull();
       await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
       if (viewport.width > 800) {
         await page.getByRole('button', { name: owner, exact: true }).press('Enter');
@@ -123,6 +137,10 @@ try {
       await page.getByRole('link', { name: 'Compose email', exact: true }).click();
       const subject = 'Browser fixture ' + viewport.width;
       await page.getByLabel('Subject', { exact: true }).fill(subject);
+      const topic = page.getByRole('combobox', { name: 'Email topic' });
+      await topic.selectOption('service_product');
+      await expect(topic).toHaveAccessibleDescription(/bug fixes.*new features.*promotions/i);
+      await topic.selectOption('service_support');
       await page.getByLabel('Message', { exact: true }).fill('Private support follow-up.');
       await page.getByRole('button', { name: 'Review email', exact: true }).press('Enter');
       await expect(page.getByRole('heading', { name: 'Review email', exact: true })).toBeFocused();

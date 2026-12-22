@@ -3,7 +3,7 @@
   import { CircleAlert, CircleCheck } from '@lucide/svelte';
   import { PUBLIC_GOOGLE_CLIENT_ID } from '#lib/public-config.ts';
   import { assertAuthSessionCurrent, getAuthSession, type AuthSession } from '#lib/auth.ts';
-  import { requestDeletionChallenge, type AccountDeletionProof } from '#lib/api.ts';
+  import { requestDeletionChallenge, type AccountProof } from '#lib/api.ts';
   import { renderGoogleButton } from '#lib/google-sign-in.ts';
   import { getTrainingOwner } from '#lib/training-owner.ts';
   import { extractErrorCode } from '#lib/errorCode.ts';
@@ -22,11 +22,7 @@
     passwordEnabled: boolean;
     onexport: (signal: AbortSignal) => Promise<void>;
     onreset: (signal: AbortSignal) => Promise<void>;
-    ondelete: (
-      session: AuthSession,
-      signal: AbortSignal,
-      proof: AccountDeletionProof
-    ) => Promise<void>;
+    ondelete: (session: AuthSession, signal: AbortSignal, proof: AccountProof) => Promise<void>;
   } = $props();
 
   const session = getAuthSession();

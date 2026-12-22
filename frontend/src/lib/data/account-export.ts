@@ -161,7 +161,8 @@ export async function downloadAccountData(cancel: AbortSignal): Promise<void> {
   current();
   if (
     !profile.username ||
-    typeof email.support !== 'boolean' ||
+    typeof email.service !== 'boolean' ||
+    typeof email.learning !== 'boolean' ||
     !Array.isArray(snapshot.character_masteries)
   )
     throw Error('Invalid account export');
@@ -187,7 +188,7 @@ export async function downloadAccountData(cancel: AbortSignal): Promise<void> {
         'char_wpm eff_wpm freq start_delay target_daily_minutes updated_at'
       ),
       page: select(settings.page_settings, 'language cur_lesson updated_at'),
-      email: select(email, 'support product'),
+      email: select(email, 'service service_scope learning'),
       device: {
         theme: readStoredTheme(),
         palette: readStoredTemperature(),

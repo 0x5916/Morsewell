@@ -7,13 +7,13 @@
     type EmailPreferences,
     type EmailTopic
   } from '#lib/api.ts';
-  import { topicLabels, mailError } from '#lib/admin-mail.svelte.ts';
+  import EmailChoices from '#lib/components/EmailChoices.svelte';
+  import { mailError } from '#lib/admin-mail.svelte.ts';
   import { createSessionScope } from '#lib/session-scope.ts';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
   import * as m from '#lib/paraglide/messages.js';
 
   const scope = createSessionScope();
-  const topics: EmailTopic[] = ['support', 'product'];
   let prefs = $state.raw<EmailPreferences | null>(null);
   let busy = $state(false);
   let error = $state('');
@@ -33,11 +33,8 @@
       if (current()) busy = false;
     }
   }
-  async function change(topic: EmailTopic, event: Event) {
+  async function change(topic: EmailTopic, enabled: boolean) {
     if (!prefs || busy) return;
-    const input = event.currentTarget as HTMLInputElement;
-    const enabled = input.checked;
-    input.checked = prefs[topic];
     const current = scope.begin();
     busy = true;
     error = '';
@@ -70,20 +67,13 @@
     <p class="body-text">
       {prefs.verified ? m.mail_pref_address({ email: prefs.email }) : m.mail_verify_first()}
     </p>
-    {#each topics as topic (topic)}
-      <label class="flex items-center gap-2 min-h-[44px] cursor-pointer"
-        ><input
-          type="checkbox"
-          checked={prefs[topic]}
-          disabled={!prefs.verified}
-          aria-disabled={busy || !prefs.verified}
-          onclick={(e) => {
-            if (busy) e.preventDefault();
-          }}
-          onchange={(e) => void change(topic, e)}
-        />{topicLabels[topic]()}</label
-      >
-    {/each}
+    <EmailChoices
+      choices={prefs}
+      serviceScope={prefs.service_scope}
+      verified={prefs.verified}
+      {busy}
+      onchange={change}
+    />
   {/if}
   {#if error}<div tabindex="-1" bind:this={errorBox}><ErrorAlert message={error} /></div>
     <button type="button" class="btn-ghost" onclick={load}>{m.common_retry()}</button>
@@ -97,6 +87,9 @@
 </section>
 
 <style>
+  .body-text {
+    margin-bottom: var(--space-3);
+  }
   [role='status'] {
     display: flex;
     gap: var(--space-1);

@@ -3,6 +3,16 @@ import { writable } from 'svelte/store';
 import { extractErrorCodeFromBody } from '#lib/errorCode.ts';
 import { AUTH_STORAGE_KEYS } from '#lib/storageKeys.ts';
 import { fetchApiResponse, RequestTimeoutError } from '#lib/request-timeout.ts';
+import type { EmailChoices } from './api';
+
+export function registrationChoices(): EmailChoices {
+  return { service: true, learning: false };
+}
+
+export interface GoogleRegistration {
+  username: string;
+  email_preferences: EmailChoices;
+}
 
 export interface AuthUser {
   username: string;
@@ -133,10 +143,15 @@ function initAuthUnsafe() {
   authResolved = true;
 }
 
-export async function register(username: string, email: string, password: string): Promise<void> {
+export async function register(
+  username: string,
+  email: string,
+  password: string,
+  email_preferences: EmailChoices
+): Promise<void> {
   await postCredentials(
     '/auth/register',
-    { username, email, password },
+    { username, email, password, email_preferences },
     'REGISTER_FAILED',
     username
   );
@@ -198,11 +213,11 @@ export function googleSignIn(
   credential: string,
   nonce: string,
   attempt: CredentialAttempt,
-  username?: string
+  registration?: GoogleRegistration
 ): Promise<void> {
   return postCredentials(
-    username === undefined ? '/auth/google' : '/auth/google/register',
-    username === undefined ? { credential, nonce } : { credential, nonce, username },
+    registration ? '/auth/google/register' : '/auth/google',
+    { credential, nonce, ...registration },
     'GOOGLE_SIGN_IN_UNAVAILABLE',
     '',
     attempt,
@@ -216,7 +231,7 @@ export function googleSignIn(
  */
 async function postCredentials(
   path: string,
-  payload: Record<string, string>,
+  payload: Record<string, unknown>,
   fallbackCode: string,
   fallbackUsername: string,
   attempt: CredentialAttempt = beginCredentialAttempt(),
@@ -301,21 +316,30 @@ async function runTokenRefresh(session: AuthSession, rejectedToken?: string): Pr
       return false;
     }
 
+    const data = response.ok ? await response.json() : null;
     assertAuthSessionCurrent(session);
+    // A competing rotation wins regardless of which response arrived last.
+    // Never replay with a partial, expired or already rejected pair.
+    const rotated = readAuth(AUTH_STORAGE_KEYS.refreshToken);
+    if (rotated !== refreshToken) {
+      const access = readAuth(AUTH_STORAGE_KEYS.accessToken);
+      if (!rotated || !access || access === rejectedToken || isTokenExpired(access))
+        throw new SessionChangedError();
+      return true;
+    }
     if (!response.ok) {
-      if (
-        (response.status === 400 || response.status === 401 || response.status === 403) &&
-        readAuth(AUTH_STORAGE_KEYS.refreshToken) === refreshToken
-      ) {
+      if (response.status === 400 || response.status === 401 || response.status === 403)
         await logout();
-      }
       return false;
     }
 
-    const data = await response.json();
-    assertAuthSessionCurrent(session);
-    // A rotation that raced this response must not overwrite the newer pair.
-    if (readAuth(AUTH_STORAGE_KEYS.refreshToken) !== refreshToken) return true;
+    // Storage writes span multiple keys. A mixed pair must never move pending
+    // requests to the refresh token's account.
+    const owner = tokenAccountId(currentAccess);
+    if (!owner || tokenAccountId(data?.access_token) !== owner || !data.refresh_token) {
+      clearAuthSession(session);
+      return false;
+    }
     persistTokens(data.access_token, data.refresh_token, session.username ?? '');
     return true;
   };
@@ -406,7 +430,10 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
 /** Local partition identity comes from the immutable JWT subject, never username. */
 export function getAuthAccountId(): string | null {
   getAuthSession();
-  const token = readAuth(AUTH_STORAGE_KEYS.accessToken);
+  return tokenAccountId(readAuth(AUTH_STORAGE_KEYS.accessToken));
+}
+
+function tokenAccountId(token: string | null): string | null {
   const subject = token ? decodeJwtPayload(token)?.sub : null;
   return typeof subject === 'string' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subject) &&
