@@ -228,9 +228,7 @@ test('mobile password signup submits all four choices independently', async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('direct Google sign-in collects choices only at new account confirmation', async ({
-  page
-}) => {
+async function configureGoogle(page: Page) {
   await page.route('**/runtime-config.js', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
@@ -240,6 +238,36 @@ test('direct Google sign-in collects choices only at new account confirmation', 
   await page.route('https://accounts.google.com/**', (route) =>
     route.fulfill({ contentType: 'application/javascript', body: googleFixture })
   );
+}
+
+test('focused registration submit clears the mobile navigation with Google enabled', async ({
+  page
+}) => {
+  await configureGoogle(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/en/register');
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expectSignupChoices(page);
+  const submit = page.locator('form button[type=submit]');
+  await expect
+    .poll(() =>
+      submit.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        const nav = document.querySelector('.bottom-nav')!.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2
+        );
+        return rect.top >= 0 && rect.bottom <= nav.top && button.contains(hit);
+      })
+    )
+    .toBe(true);
+});
+
+test('direct Google sign-in collects choices only at new account confirmation', async ({
+  page
+}) => {
+  await configureGoogle(page);
   await page.route('**/v1/auth/google', (route) => {
     expect(route.request().postDataJSON()).not.toHaveProperty('email_preferences');
     return route.fulfill({ status: 409, json: { code: 'GOOGLE_SIGNUP_REQUIRED' } });
