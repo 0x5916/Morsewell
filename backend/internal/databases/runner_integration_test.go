@@ -568,19 +568,33 @@ func TestEmailPreferencesUpgrade(t *testing.T) {
 	mustExec(t, db, `
 		INSERT INTO users(id,username,email,password)
 		SELECT gen_random_uuid(),name,name || '@example.invalid',''
-		FROM unnest(ARRAY['neither','support','product','both']) AS name;
+		FROM unnest(ARRAY['neither','support','product','both','stale','undated']) AS name;
 		INSERT INTO email_consents(id,user_id,topic,email,token,created_at)
-		SELECT gen_random_uuid(),id,topic,email,gen_random_uuid(),'2026-02-01T00:00:00Z'
+		SELECT gen_random_uuid(),id,topic,
+		       CASE WHEN username='stale' AND topic='product' THEN 'old@example.invalid' ELSE email END,
+		       gen_random_uuid(), CASE WHEN username='undated' THEN NULL
+		                              WHEN topic='support' THEN '2026-02-01T00:00:00Z'::timestamptz
+		                              ELSE '2026-03-01T00:00:00Z'::timestamptz END
 		FROM users CROSS JOIN unnest(ARRAY['support','product']) AS topic
-		WHERE username=topic OR username='both';
-		CREATE TABLE old_grants AS SELECT id,user_id,topic,email,created_at FROM email_consents;`)
+		WHERE username=topic OR username IN ('both','stale','undated');
+		CREATE TABLE old_grants AS SELECT * FROM email_consents;`)
 	applyEmbedded(t, dsn, ApplyOptions{})
 	applyEmbedded(t, dsn, ApplyOptions{})
-	if querySingle[int](t, db, "SELECT count(*) FROM email_consents") != 0 {
-		t.Fatal("upgrade granted new permissions")
+	if querySingle[int](t, db, "SELECT count(*) FROM email_consents") != 2 {
+		t.Fatal("expected only the two matching pairs of grants to carry forward")
 	}
-	if querySingle[int](t, db, `SELECT count(*) FROM email_consent_history JOIN old_grants USING (id,user_id,topic,email,created_at)
-		WHERE source='legacy' AND wording_version='legacy' AND end_reason='migration'`) != 4 {
+	if querySingle[int](t, db, `
+		SELECT count(*) FROM email_consents c JOIN users u ON u.id=c.user_id AND u.email=c.email
+		WHERE u.username IN ('both','undated') AND c.topic='service'
+		  AND c.source='migration' AND c.wording_version='legacy'
+		  AND c.created_at IS NOT DISTINCT FROM CASE WHEN u.username='both' THEN '2026-03-01T00:00:00Z'::timestamptz END
+		  AND NOT EXISTS (SELECT 1 FROM old_grants g WHERE g.id=c.id OR g.token=c.token)`) != 2 {
+		t.Fatal("unexpected service subscription or fabricated consent evidence")
+	}
+	if querySingle[int](t, db, `
+		SELECT count(*) FROM email_consent_history h JOIN old_grants g USING (id,user_id,topic,email)
+		WHERE h.created_at IS NOT DISTINCT FROM g.created_at
+		  AND source='legacy' AND wording_version='legacy' AND end_reason='migration'`) != 8 {
 		t.Fatal("upgrade lost historical consent")
 	}
 }
