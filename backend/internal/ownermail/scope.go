@@ -4,8 +4,9 @@ import "morsewell/internal/models"
 
 // ScopeSQL evaluates an active grant aliased as consent. Only migrated
 // grants depend on history. Missing evidence authorizes no delivery.
-const ScopeSQL = `CASE WHEN consent.source <> 'migration' THEN consent.topic
-WHEN consent.topic = 'service' THEN (
+const ScopeSQL = `CASE
+WHEN consent.source IN ('password_registration','google_registration','settings') THEN consent.topic
+WHEN consent.source = 'migration' AND consent.topic = 'service' THEN (
 	SELECT CASE WHEN count(DISTINCT h.topic) = 2 THEN 'service'
 	            ELSE coalesce(min(h.topic), 'none') END
 	FROM email_consent_history h

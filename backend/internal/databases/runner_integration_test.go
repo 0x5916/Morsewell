@@ -603,7 +603,8 @@ func TestEmailPreferencesUpgrade(t *testing.T) {
 	if querySingle[int](t, db, `
 		SELECT count(*) FROM email_consent_history h JOIN old_grants g USING (id,user_id,topic,email)
 		WHERE h.created_at IS NOT DISTINCT FROM g.created_at
+		  AND h.legacy_token_hash=sha256(uuid_send(g.token))
 		  AND source='legacy' AND wording_version='legacy' AND end_reason='migration'`) != 8 {
-		t.Fatal("upgrade lost historical consent")
+		t.Fatal("upgrade lost historical consent or unsubscribe fingerprints")
 	}
 }

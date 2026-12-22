@@ -49,7 +49,14 @@ func (h EmailPreferencesHandler) Unsubscribe(c *gin.Context) {
 			c.Status(400)
 			return
 		}
-		if err := withdrawEmail(db, "unsubscribe", "token=?", token); err != nil {
+		// Either original link can end the carried service grant. A renewal
+		// has source 'settings' and can only be ended by its own token.
+		if err := withdrawEmail(db, "unsubscribe", `token=? OR (
+			source='migration' AND topic='service' AND (user_id,email) = (
+				SELECT user_id,email FROM email_consent_history
+				WHERE legacy_token_hash=sha256(uuid_send(?::uuid))
+				  AND source='legacy' AND end_reason='migration' AND topic IN ('support','product')
+			))`, token, token); err != nil {
 			adminDBFailure(c)
 			return
 		}

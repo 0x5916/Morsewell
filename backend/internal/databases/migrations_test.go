@@ -22,7 +22,7 @@ func TestLoadMigrations(t *testing.T) {
 		{1, "baseline", "863ca552e836d1da0d6c730663f7e1b8d115e651958aa5839096fab1bbac060e"},
 		{2, "normalize_legacy_indexes", "770f3b34d79d9163d10969e12fe56d28a682cfef5a62377f607bdd0b61b7ce48"},
 		{3, "learning_reset_metadata", "0f42a0e125171eae9c14c9c8c6ed87cffdcd444f3c94eb74149496bba9c9448c"},
-		{4, "email_preferences", "f21c1800da3842927b168b9d53253cda286820157dc34a537b6bbb7b58db8611"},
+		{4, "email_preferences", "f6626ceae42e11cf3c4f7c8ad41a4cdbe5c0c2552a72d6314654c7115e72ca2c"},
 	}
 	for index, want := range expected {
 		got := migrations[index]

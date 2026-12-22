@@ -449,7 +449,7 @@ func TestLearningDeliveryRequiresCurrentGrantAndKnownTopic(t *testing.T) {
 		}
 		return &resend.SendEmailResponse{Id: "fixture"}, nil
 	})}
-	for _, scenario := range []string{"renewed", "unclassified", "current"} {
+	for _, scenario := range []string{"renewed", "unclassified", "current", "unknown source"} {
 		h.call(h.owner, "POST", "admin/emails/preview", request, 200, &preview)
 		id := h.submit(preview.Review, 202)
 		want := "skipped"
@@ -463,6 +463,13 @@ func TestLearningDeliveryRequiresCurrentGrantAndKnownTopic(t *testing.T) {
 			}
 		case "current":
 			want = "accepted"
+		case "unknown source":
+			if err := h.db.Exec("UPDATE email_consents SET source='unknown' WHERE user_id=? AND topic='learning'", user.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if h.previewTopic("learning", user).Review != "" {
+				t.Fatal("unknown source authorized learning")
+			}
 		}
 		if worked, err := worker.ProcessOne(t.Context()); err != nil || !worked || h.status(id)[user.ID] != want {
 			t.Fatal(scenario, worked, err)
@@ -526,6 +533,7 @@ func TestMigratedServiceScope(t *testing.T) {
 				}
 			}
 			check(true, scope)
+			h.opt(u, "service", true)
 			h.opt(u, "learning", true)
 			h.opt(u, "learning", false)
 			check(true, scope)
@@ -567,6 +575,95 @@ func TestMigratedServiceScope(t *testing.T) {
 				if h.previewTopic(topic, u).Review == "" {
 					t.Fatal("explicit opt-in did not grant full service", topic)
 				}
+			}
+		})
+	}
+}
+
+func TestLegacyUnsubscribe(t *testing.T) {
+	h := newMailHarness(t)
+	for _, tc := range []struct{ first, second string }{
+		{"support", ""}, {"product", ""}, {"support", "product"}, {"product", "support"},
+	} {
+		t.Run(tc.first+"_"+tc.second, func(t *testing.T) {
+			u := h.user(true)
+			h.opt(u, "learning", true)
+			if err := h.db.Exec(`
+				INSERT INTO email_consents(id,user_id,email,topic,source,wording_version,token)
+				VALUES(gen_random_uuid(),?,?,'service','migration','legacy',gen_random_uuid())`, u.ID, u.Email).Error; err != nil {
+				t.Fatal(err)
+			}
+			addLink := func(email, topic string) uuid.UUID {
+				token := uuid.New()
+				if err := h.db.Exec(`
+					INSERT INTO email_consent_history(id,user_id,email,topic,source,wording_version,end_reason,legacy_token_hash)
+					VALUES(gen_random_uuid(),?,?,?,'legacy','legacy','migration',sha256(uuid_send(?::uuid)))`, u.ID, email, topic, token).Error; err != nil {
+					t.Fatal(err)
+				}
+				return token
+			}
+			unsubscribe := func(token uuid.UUID) {
+				req := httptest.NewRequest("POST", "/v1/email/unsubscribe?token="+token.String(), strings.NewReader("List-Unsubscribe=One-Click"))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				res := httptest.NewRecorder()
+				h.api.ServeHTTP(res, req)
+				if res.Code != 200 {
+					t.Fatal(res.Code)
+				}
+			}
+			links := []uuid.UUID{addLink(u.Email, tc.first)}
+			if tc.second != "" {
+				links = append(links, addLink(u.Email, tc.second))
+			}
+			unsubscribe(addLink("old@example.invalid", tc.first))
+			if h.previewTopic("service_"+tc.first, u).Review == "" {
+				t.Fatal("stale link revoked current service")
+			}
+			unsubscribe(links[0])
+			unsubscribe(links[0])
+			if h.previewTopic("service_"+tc.first, u).Review != "" || h.previewTopic("learning", u).Review == "" {
+				t.Fatal("legacy unsubscribe did not revoke service alone")
+			}
+			h.opt(u, "service", true)
+			for _, link := range links {
+				unsubscribe(link)
+			}
+			if h.preview(u).Review == "" {
+				t.Fatal("legacy link revoked renewed service")
+			}
+		})
+	}
+}
+
+func TestUnusableServiceConsent(t *testing.T) {
+	h := newMailHarness(t)
+	for _, source := range []string{"migration", "unknown"} {
+		t.Run(source, func(t *testing.T) {
+			u := h.user(true)
+			old := uuid.New()
+			if err := h.db.Exec(`
+				INSERT INTO email_consents(id,user_id,email,topic,source,wording_version,token,created_at)
+				VALUES(?,?,?,'service',?,'legacy',gen_random_uuid(),clock_timestamp())`, old, u.ID, u.Email, source).Error; err != nil {
+				t.Fatal(err)
+			}
+			if h.preview(u).Review != "" || h.previewTopic("service_support", u).Review != "" {
+				t.Fatal("unusable grant permitted delivery")
+			}
+			var prefs struct{ Service bool }
+			h.call(u, "GET", "settings/email-preferences", nil, 200, &prefs)
+			if prefs.Service {
+				t.Fatal("unusable grant shown as enabled")
+			}
+			h.opt(u, "service", true)
+			if h.preview(u).Review == "" {
+				t.Fatal("explicit opt-in failed")
+			}
+			var count int64
+			if err := h.db.Raw(`
+				SELECT count(*) FROM email_consents c JOIN email_consent_history h USING(user_id,email,topic)
+				WHERE h.id=? AND h.source=? AND h.wording_version='legacy' AND h.end_reason='settings'
+				  AND c.id<>h.id AND c.source='settings' AND c.wording_version='email-v1'`, old, source).Scan(&count).Error; err != nil || count != 1 {
+				t.Fatal("missing replacement history", count, err)
 			}
 		})
 	}

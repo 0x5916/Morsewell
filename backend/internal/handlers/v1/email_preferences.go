@@ -49,7 +49,7 @@ func grantEmail(tx *gorm.DB, u *models.User, topic, source string) error {
 // matches no row, even if the same user has since renewed the same topic.
 func withdrawEmail(db *gorm.DB, reason, predicate string, args ...any) error {
 	return db.Exec(`
-		WITH ended AS (DELETE FROM email_consents WHERE ? RETURNING *)
+		WITH ended AS (DELETE FROM email_consents AS consent WHERE ? RETURNING *)
 		INSERT INTO email_consent_history (id,user_id,email,topic,source,wording_version,created_at,end_reason)
 		SELECT id,user_id,email,topic,source,wording_version,created_at,? FROM ended`, gorm.Expr(predicate, args...), reason).Error
 }
@@ -100,6 +100,13 @@ func (h EmailPreferencesHandler) Update(c *gin.Context) {
 		if *input.Enabled {
 			if !u.EmailVerified {
 				return errUnverified
+			}
+			// Only an explicit opt-in can replace an unusable grant. A valid
+			// restricted grant keeps its scope, generation and unsubscribe links.
+			if err := withdrawEmail(tx, "settings",
+				"user_id=? AND topic=? AND (email<>? OR "+ownermail.ScopeSQL+"='none')",
+				u.ID, input.Topic, u.Email); err != nil {
+				return err
 			}
 			if err := grantEmail(tx, u, input.Topic, "settings"); err != nil {
 				return err

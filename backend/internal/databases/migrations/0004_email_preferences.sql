@@ -7,17 +7,20 @@ CREATE TABLE email_consent_history (
     topic text NOT NULL,
     source text NOT NULL,
     wording_version text NOT NULL,
+    legacy_token_hash bytea,
     created_at timestamp with time zone,
     ended_at timestamp with time zone NOT NULL DEFAULT clock_timestamp(),
     end_reason text NOT NULL
 );
 CREATE INDEX idx_email_consent_history_user ON email_consent_history (user_id);
+CREATE UNIQUE INDEX idx_email_legacy_token ON email_consent_history (legacy_token_hash)
+    WHERE legacy_token_hash IS NOT NULL;
 
 -- Preserve both original grants before consolidating their permissions.
 -- Retirement is not a user withdrawal. Missing grants remain absent.
 WITH retired AS (DELETE FROM email_consents RETURNING *)
-INSERT INTO email_consent_history (id, user_id, email, topic, source, wording_version, created_at, end_reason)
-SELECT id, user_id, email, topic, 'legacy', 'legacy', created_at, 'migration' FROM retired;
+INSERT INTO email_consent_history (id, user_id, email, topic, source, wording_version, created_at, end_reason, legacy_token_hash)
+SELECT id, user_id, email, topic, 'legacy', 'legacy', created_at, 'migration', sha256(uuid_send(token)) FROM retired;
 
 ALTER TABLE email_consents
     ADD COLUMN source text NOT NULL,
