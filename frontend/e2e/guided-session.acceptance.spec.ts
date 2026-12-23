@@ -515,6 +515,28 @@ test('mixed-check playback keeps sync recovery accessible without live announcem
 
   const status = page.locator('.session-status');
   const link = status.getByRole('link');
+  // Playback writes evidence. Keep the simulated account status in place when
+  // the guest ledger publishes its asynchronous IndexedDB refresh.
+  const sync = await page.evaluateHandle(async () => {
+    const modulePath = '/src/lib/learning-sync.svelte.ts';
+    const { learningSyncState, subscribeLearningSync } = await import(modulePath);
+    const fixture = {
+      owner: 'account:acceptance',
+      pending: 0,
+      syncing: false,
+      error: null,
+      rejected: 0
+    };
+    const apply = () => Object.assign(learningSyncState, fixture);
+    const unsubscribe = subscribeLearningSync(apply);
+    return {
+      update(patch: object) {
+        Object.assign(fixture, patch);
+        apply();
+      },
+      unsubscribe
+    };
+  });
   for (const [change, name] of [
     [{ pending: 1 }, '1 change waiting to sync'],
     [{ pending: 2 }, '2 changes waiting to sync'],
@@ -522,12 +544,7 @@ test('mixed-check playback keeps sync recovery accessible without live announcem
     [{ syncing: false, error: 'TRAINING_SYNC_FAILED' }, 'Sync needs attention'],
     [{ error: null, pending: 0, rejected: 1 }, 'Sync needs attention']
   ] as const) {
-    // Update the mounted route's reactive store without a network round trip.
-    await page.evaluate(async (patch) => {
-      const modulePath = '/src/lib/learning-sync.svelte.ts';
-      const { learningSyncState } = await import(modulePath);
-      Object.assign(learningSyncState, { owner: 'account:acceptance' }, patch);
-    }, change);
+    await sync.evaluate((fixture, patch) => fixture.update(patch), change);
     if (name) {
       await expect(link).toHaveAccessibleName(name);
       await expect(link).toBeVisible();
@@ -541,6 +558,7 @@ test('mixed-check playback keeps sync recovery accessible without live announcem
     ).toHaveCount(0);
     await expect(playback).toBeVisible();
   }
+  await sync.evaluate((fixture) => fixture.unsubscribe());
   await finishAudio(page);
 });
 
