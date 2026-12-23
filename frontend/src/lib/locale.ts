@@ -2,29 +2,9 @@ import { baseLocale, isLocale, locales, localizeHref } from '#lib/paraglide/runt
 
 export type Locale = (typeof locales)[number];
 export type LocalePreference = Locale | 'auto';
-
 export const LOCALE_PREFERENCE_STORAGE_KEY = 'PARAGLIDE_LOCALE_PREF';
 
-/**
- * Guests keep the legacy device key. Signed-in account generations get their
- * own language preference so one account (or a guest) never changes another's.
- */
-export function localePreferenceStorageKey(owner: string): string {
-  return owner === 'unclaimed'
-    ? LOCALE_PREFERENCE_STORAGE_KEY
-    : `${LOCALE_PREFERENCE_STORAGE_KEY}.${owner}`;
-}
-
-/** Keep localized Home links aligned with SvelteKit's trailingSlash: 'never'. */
-export function localizeAppHref(path: string, locale: Locale): string {
-  const href = localizeHref(path, { locale });
-  const home = `/${locale}/`;
-  return href === home || href.startsWith(`${home}?`) || href.startsWith(`${home}#`)
-    ? `/${locale}${href.slice(home.length)}`
-    : href;
-}
-
-const LOCALE_DISPLAY: Record<Locale, string> = {
+const DISPLAY: Record<Locale, string> = {
   en: 'English',
   de: 'Deutsch',
   ja: '日本語',
@@ -32,53 +12,49 @@ const LOCALE_DISPLAY: Record<Locale, string> = {
   'zh-Hant': '繁體中文'
 };
 
-export function normalizeLocalePreference(value: string | null | undefined): LocalePreference {
-  if (!value || value === 'auto') return 'auto';
-  if (isLocale(value)) return value as Locale;
+export const localePreferenceStorageKey = (owner: string) =>
+  owner === 'unclaimed'
+    ? LOCALE_PREFERENCE_STORAGE_KEY
+    : `${LOCALE_PREFERENCE_STORAGE_KEY}.${owner}`;
 
-  const matched = matchLocaleCandidate(value);
-  return matched ?? 'auto';
+export function localizeAppHref(path: string, locale: Locale): string {
+  const href = localizeHref(path, { locale }),
+    home = `/${locale}/`;
+  return href === home || href.startsWith(`${home}?`) || href.startsWith(`${home}#`)
+    ? `/${locale}${href.slice(home.length)}`
+    : href;
 }
 
+export const normalizeLocalePreference = (v: string | null | undefined): LocalePreference =>
+  !v || v === 'auto' ? 'auto' : (matchLocaleCandidate(v) ?? 'auto');
+
 export function matchLocaleCandidate(input: string | null | undefined): Locale | null {
-  if (!input) return null;
-
-  const cleaned = input.trim();
+  const cleaned = input?.trim();
   if (!cleaned) return null;
-
-  if (isLocale(cleaned)) {
-    return cleaned as Locale;
-  }
-
+  if (isLocale(cleaned)) return cleaned as Locale;
   const lower = cleaned.toLowerCase();
-  const exact = locales.find((locale) => locale.toLowerCase() === lower);
-  if (exact) return exact as Locale;
-
+  const find = (fn: (l: string) => boolean) =>
+    locales.find((l) => fn(l.toLowerCase())) as Locale | undefined;
+  const exact = find((l) => l === lower);
+  if (exact) return exact;
   const base = lower.split('-')[0];
   if (base === 'zh') {
     try {
-      const script = new Intl.Locale(cleaned).maximize().script;
-      const chinese = locales.find(
-        (locale) => locale.toLowerCase() === `zh-${script?.toLowerCase()}`
-      );
-      if (chinese) return chinese as Locale;
+      const script = new Intl.Locale(cleaned).maximize().script?.toLowerCase();
+      const zh = find((l) => l === `zh-${script}`);
+      if (zh) return zh;
     } catch {
       return null;
     }
   }
-  const primaryMatch = locales.find((locale) => locale.toLowerCase().split('-')[0] === base);
-  return primaryMatch ? (primaryMatch as Locale) : null;
+  return find((l) => l.split('-')[0] === base) ?? null;
 }
 
 export function detectLocaleFromAcceptedLanguages(candidates: readonly string[]): Locale {
-  for (const candidate of candidates) {
-    const matched = matchLocaleCandidate(candidate);
+  for (const c of candidates) {
+    const matched = matchLocaleCandidate(c);
     if (matched) return matched;
   }
-
   return baseLocale as Locale;
 }
-
-export function getLocaleLongLabel(locale: Locale): string {
-  return LOCALE_DISPLAY[locale] ?? locale;
-}
+export const getLocaleLongLabel = (locale: Locale) => DISPLAY[locale] ?? locale;
