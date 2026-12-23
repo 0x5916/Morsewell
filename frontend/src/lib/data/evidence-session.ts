@@ -6,7 +6,7 @@ import { type LearningEvidenceRepository, type EvidenceRecord } from './learning
 import type { GoalProfile } from '../training/learning-policy/types';
 import type { AttemptEvent, Prompt, TrainingSessionRecord } from '../training/v2/types';
 import { evaluateCheck } from '../training/learning-policy/assessment';
-import { checkPlanFromWire, observationsForCheck } from './learning-snapshot';
+import { checkPlanFromWire, observationsForCheck } from './learning-snapshot-codec';
 
 export interface LearningSessionPlan {
   purpose: 'coaching' | 'screening' | 'mixed-check';
