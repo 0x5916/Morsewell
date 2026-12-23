@@ -7,6 +7,7 @@ export GITHUB_API_URL=https://example.invalid GITHUB_SERVER_URL=https://example.
 head_sha=$(git rev-parse HEAD)
 export GITHUB_ACTOR=fixture
 gh() {
+  [[ $scenario != dev_stable ]] || exit 42
   if [[ $1 == api ]]; then
     if [[ $scenario == git_tag && $3 == */tags* ]]; then echo "$tag"; fi
     if [[ $scenario == api_error ]]; then return 1; fi
@@ -19,7 +20,11 @@ gh() {
     grep -Fxq "$service=ghcr.io/example/morsewell-$service@sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" "$RUNNER_TEMP/$tag/images.lock" || exit 42
   done
   [[ $* == *"--target $GITHUB_SHA"* ]] || exit 42
-  if [[ $tag == *-* ]]; then [[ $* == *--prerelease* ]] || exit 42; fi
+  if [[ $tag == *-* ]]; then
+    [[ " $* " == *" --prerelease "* ]] || exit 42
+  else
+    [[ " $* " != *" --prerelease "* ]] || exit 42
+  fi
   if [[ $scenario == first || $scenario == mixed ]]; then
     [[ $* == *--draft* ]] || exit 42
   else
@@ -53,7 +58,7 @@ curl() {
   echo 200
 }
 docker() {
-  case "$scenario" in event|branch|short|wrong|no_hash|duplicate|git_tag|api_error) exit 42 ;; esac
+  case "$scenario" in event|branch|short|wrong|no_hash|duplicate|git_tag|api_error|dev_stable) exit 42 ;; esac
   case "$1 $2" in
     'login ghcr.io') cat >/dev/null ;;
     'buildx create') ;;
@@ -107,11 +112,20 @@ docker() {
 }
 export -f curl docker gh
 run_case() (
-  local scenario=$1 search_path=$PATH tag
-  tag="v$(cat VERSION)"
+  local scenario=$1 search_path=$PATH tag branch=${2:-main}
   RUNNER_TEMP=$(mktemp -d)
   export RUNNER_TEMP GITHUB_STEP_SUMMARY="$RUNNER_TEMP/summary"
   trap 'rm -rf -- "$RUNNER_TEMP"' EXIT
+  if [[ -n ${3:-} ]]; then
+    # Exercise the real validator and packager without changing the checkout's VERSION.
+    mkdir "$RUNNER_TEMP/source"
+    ln -s "$PWD"/{scripts,docs,db,frontend,backend,pgadmin,docker-compose.yaml,LICENSE.md,NOTICE,example.env,DEPLOYMENT.md} "$RUNNER_TEMP/source/"
+    GIT_DIR=$(git rev-parse --absolute-git-dir)
+    export GIT_DIR
+    cd "$RUNNER_TEMP/source"
+    printf '%s\n' "$3" > VERSION
+  fi
+  tag="v$(cat VERSION)"
   case "$scenario" in
     no_hash|sha256sum|shasum)
       search_path=$RUNNER_TEMP
@@ -122,7 +136,7 @@ run_case() (
         ln -s "$(command -v "$scenario")" "$search_path/$scenario"
       fi ;;
   esac
-  export scenario GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main GITHUB_SHA="$head_sha"
+  export scenario GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF="refs/heads/$branch" GITHUB_SHA="$head_sha"
   case "$scenario" in
     event) GITHUB_EVENT_NAME=push ;;
     branch) GITHUB_REF=refs/heads/other ;;
@@ -132,7 +146,11 @@ run_case() (
   result=0
   # Keep simulated workflow commands out of the real Actions annotations.
   PATH="$search_path" "$BASH" -c 'declare -F curl docker gh >/dev/null || exit 42; source scripts/publish-images.sh' \
-    > "$RUNNER_TEMP/annotations" || result=$?
+    > "$RUNNER_TEMP/annotations" 2> "$RUNNER_TEMP/stderr" || result=$?
+  cat "$RUNNER_TEMP/stderr" >&2
+  if [[ $scenario == dev_stable ]]; then
+    grep -Fxq 'Publishing from dev requires a prerelease version' "$RUNNER_TEMP/stderr"
+  fi
   if [[ $scenario == first || $scenario == first_public ]]; then
     [[ $(cat "$RUNNER_TEMP/missing") == $'pgadmin\nbackend\nfrontend' ]] || exit 1
   fi
@@ -162,8 +180,12 @@ run_case() (
   else
     [[ $result == 1 && ! -e $GITHUB_STEP_SUMMARY && ! -e $RUNNER_TEMP/released ]]
   fi
-  echo "Passed $scenario"
+  echo "Passed $scenario ($GITHUB_REF $tag)"
 )
+run_case success main 0.1.4
+run_case success main 0.1.4-beta.1
+run_case success dev 0.1.4-rc.1
+run_case dev_stable dev 0.1.4
 for scenario in event branch short wrong no_hash duplicate git_tag api_error base_mismatch tagged version_mismatch exists denied private internal transport outage changed malformed mismatch unreadable still_missing first_exists first_denied first_mismatch first first_public mixed partial anonymous_pull_failure anonymous_mismatch success; do
   run_case "$scenario"
 done

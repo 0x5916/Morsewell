@@ -737,10 +737,11 @@ backend_migrate() { echo migrate >&2; }
 
 def check_release_bundle(tmp):
     tool = [sys.executable, os.path.join(ROOT, "scripts/release-bundle.py")]
-    for value in ("1.2.3", "0.1.0-alpha.1", "01.0.1", "1.0.0-01", "1.2.3+meta", "1.2.3\nfoo"):
+    valid = ("1.2.3", "0.1.0-alpha.1", "0.1.4-beta.1", "0.1.4-rc.1")
+    for value in (*valid, "01.0.1", "1.0.0-01", "1.2.3+meta", "1.2.3\nfoo"):
         Path(tmp, "VERSION").write_text(value + "\n")
         result = run(tool + ["--version"], cwd=tmp)
-        truth((result.returncode == 0) == (value in ("1.2.3", "0.1.0-alpha.1")), value)
+        truth((result.returncode == 0) == (value in valid), value)
 
     releases = Path(tmp, "releases")
     releases.mkdir()
@@ -764,6 +765,22 @@ def check_release_bundle(tmp):
     truth(run(command).returncode == 0, "unmodified bundle")
     (root / "images.lock").write_text("backend=bad\n")
     truth(run(command).returncode != 0, "altered bundle accepted")
+
+    # Package a fixed RC independently of the version currently in the checkout.
+    for item in ("scripts", "docs", "db", "frontend", "docker-compose.yaml", "LICENSE.md",
+                 "NOTICE", "example.env", "DEPLOYMENT.md"):
+        Path(tmp, item).symlink_to(Path(ROOT, item))
+    Path(tmp, "VERSION").write_text("0.1.4-rc.1\n")
+    rc = Path(tmp, "rc", "releases")
+    rc.mkdir(parents=True)
+    packaged = run(tool + [str(rc), "f" * 40] + refs, cwd=tmp)
+    truth(packaged.returncode == 0, packaged.stderr)
+    bundle = rc / "v0.1.4-rc.1"
+    truth(run([str(bundle / "scripts/bundle.sh"), "status", "--help"]).returncode == 0,
+          "prerelease bundle rejected")
+    renamed = bundle.rename(rc / "v0.1.4")
+    truth(run([str(renamed / "scripts/bundle.sh"), "status", "--help"]).returncode != 0,
+          "prerelease accepted under a stable directory name")
 
 
 CHECKS = [
