@@ -502,6 +502,48 @@ for (const locale of ['en', 'de', 'ja', 'zh-Hans', 'zh-Hant']) {
   });
 }
 
+test('mixed-check playback keeps sync recovery accessible without live announcements', async ({
+  page
+}) => {
+  await resetToHome(page, 'Returning learner / populated history');
+  await installDeterministicAudioClock(page);
+  await page.goto('/en/morse/learn/session?check=KM');
+  await holdAudio(page);
+  await page.getByRole('button', { name: 'Start first-listen check' }).click();
+  const playback = page.locator('.recognition .playback-state');
+  await expect(playback).toBeVisible();
+
+  const status = page.locator('.session-status');
+  const link = status.getByRole('link');
+  for (const [change, name] of [
+    [{ pending: 1 }, '1 change waiting to sync'],
+    [{ pending: 2 }, '2 changes waiting to sync'],
+    [{ syncing: true }, null],
+    [{ syncing: false, error: 'TRAINING_SYNC_FAILED' }, 'Sync needs attention'],
+    [{ error: null, pending: 0, rejected: 1 }, 'Sync needs attention']
+  ] as const) {
+    // Update the mounted route's reactive store without a network round trip.
+    await page.evaluate(async (patch) => {
+      const modulePath = '/src/lib/learning-sync.svelte.ts';
+      const { learningSyncState } = await import(modulePath);
+      Object.assign(learningSyncState, { owner: 'account:acceptance' }, patch);
+    }, change);
+    if (name) {
+      await expect(link).toHaveAccessibleName(name);
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', '/en/settings#sync-storage');
+      await expect(link).toHaveJSProperty('tabIndex', 0);
+    } else {
+      await expect(status.locator('aside')).toHaveCount(0);
+    }
+    await expect(
+      status.locator('[aria-live], [role="status"], [role="alert"], [role="log"]')
+    ).toHaveCount(0);
+    await expect(playback).toBeVisible();
+  }
+  await finishAudio(page);
+});
+
 test('a completed mixed check counts replayed and skipped targets in its first-listen total', async ({
   page
 }) => {

@@ -190,16 +190,26 @@ async function renderAndMeasure() {
     };
   }
 
-  function render(plan, expectedTail = MIN_OUTPUT_TAIL) {
-    const duration = START_LEAD_IN + plan.startDelay + plan.totalDuration + expectedTail + 0.1;
+  function render(plan, baseLatency = 0, outputLatency = 0) {
+    const planEnd = START_LEAD_IN + plan.startDelay + plan.totalDuration;
+    const requiredTail = Math.max(0.15, baseLatency + outputLatency + 0.05);
+    const duration = planEnd + requiredTail + 0.1;
     const offline = new OfflineAudioContext(1, Math.ceil(duration * SAMPLE_RATE), SAMPLE_RATE);
+    // The silent tail is invisible in the waveform. Check the scheduled stop directly.
+    const oscillator = offline.createOscillator();
+    const stop = oscillator.stop.bind(oscillator);
+    let stoppedAt;
+    oscillator.stop = (time) => {
+      stoppedAt = time;
+      stop(time);
+    };
     const context = {
       currentTime: 0,
       destination: offline.destination,
       state: 'running',
-      baseLatency: 0,
-      outputLatency: 0,
-      createOscillator: () => offline.createOscillator(),
+      baseLatency,
+      outputLatency,
+      createOscillator: () => oscillator,
       createGain: () => offline.createGain(),
       async close() {},
       async resume() {},
@@ -207,6 +217,11 @@ async function renderAndMeasure() {
     };
     const engine = createWebAudioEngine({ createContext: () => context });
     engine.play(plan);
+    if (!(stoppedAt >= planEnd + requiredTail)) {
+      throw new Error(
+        `Expected oscillator stop at or after ${planEnd + requiredTail}s, got ${stoppedAt}s`
+      );
+    }
     return offline.startRendering().then((buffer) => {
       void engine.dispose();
       return buffer;
@@ -261,7 +276,7 @@ async function renderAndMeasure() {
     startDelay: 0.25
   });
   for (let index = 0; index < 3; index += 1) {
-    repeated.push(analyze(await render(repeatPlan), repeatPlan));
+    repeated.push(analyze(await render(repeatPlan, 0.01, 0.3), repeatPlan));
   }
 
   return {
@@ -275,6 +290,9 @@ async function renderAndMeasure() {
 
 function verify(result) {
   const failures = [];
+  if (!(result.startLeadIn >= 0.2))
+    failures.push(`${result.browser}: startup lead-in below 200 ms`);
+  if (!(result.minOutputTail >= 0.15)) failures.push(`${result.browser}: output tail below 150 ms`);
   const tolerance = 0.002;
   const close = (actual, expected, limit, label) => {
     if (actual === null || !Number.isFinite(actual) || Math.abs(actual - expected) > limit) {

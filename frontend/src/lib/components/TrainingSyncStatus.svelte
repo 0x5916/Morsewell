@@ -13,6 +13,7 @@
     syncing,
     synced = false,
     expanded = false,
+    assessment = false,
     onSync,
     onDiscard
   }: {
@@ -26,6 +27,7 @@
     syncing: boolean;
     synced?: boolean;
     expanded?: boolean;
+    assessment?: boolean;
     onSync?: () => void;
     onDiscard?: () => void;
   } = $props();
@@ -94,7 +96,7 @@
     {/if}
   </aside>
 {:else if needsAttention}
-  <aside class="w-full text-secondary type-sm" aria-live="polite">
+  <aside class="w-full text-secondary type-sm" aria-live={assessment ? undefined : 'polite'}>
     <a
       class="sync-details flex items-center gap-2 min-h-(--answer-target-min) text-secondary no-underline"
       href={`${localizedHref('/settings')}#sync-storage`}

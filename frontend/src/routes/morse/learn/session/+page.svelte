@@ -1023,6 +1023,7 @@
         </p>
       {/if}
       {#if reviewPlan || mixedPlan}<TrainingSyncStatus
+          assessment={Boolean(mixedPlan)}
           expanded={!mixedPlan || ['paused', 'complete'].includes(controller.phase)}
           {...learningSyncState}
         />{:else}<TrainingSyncStatus

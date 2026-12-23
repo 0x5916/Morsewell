@@ -218,6 +218,7 @@ describe('WebAudioEngine', () => {
   });
 
   it('keeps the context alive after the last tone so a final dot is not clipped', () => {
+    expect(MIN_OUTPUT_TAIL).toBeGreaterThanOrEqual(0.15);
     const { contexts, engine } = setup();
     const dots = buildAudioPlan('S', { charWpm: 20, effWpm: 20, startDelay: 0 });
     engine.play(dots);
@@ -231,21 +232,28 @@ describe('WebAudioEngine', () => {
     expect(context.oscillators[0].stoppedAt).toBeCloseTo(lastTone.time + MIN_OUTPUT_TAIL, 12);
   });
 
-  it('extends the tail by the output latency the device reports', () => {
-    const context = new FakeAudioContext();
-    context.baseLatency = 0.01;
-    context.outputLatency = 0.3;
-    const engine = createWebAudioEngine({
-      createContext: () => context as unknown as AudioContext
-    });
+  it.each([
+    [undefined, 0.3, 0.35],
+    [0.2, undefined, 0.25],
+    [NaN, 0.3, 0.35],
+    [0.01, 0.3, 0.36],
+    [0, 0, 0.15]
+  ] as const)(
+    'preserves usable latency with base %s and output %s (tail %s s)',
+    (baseLatency, outputLatency, tail) => {
+      const context = new FakeAudioContext();
+      context.baseLatency = baseLatency;
+      context.outputLatency = outputLatency;
+      const engine = createWebAudioEngine({
+        createContext: () => context as unknown as AudioContext
+      });
 
-    engine.play(plan);
+      engine.play(plan);
 
-    expect(context.oscillators[0].stoppedAt).toBeCloseTo(
-      10 + START_LEAD_IN + 1 + plan.totalDuration + 0.36,
-      12
-    );
-  });
+      const end = context.currentTime + START_LEAD_IN + plan.startDelay + plan.totalDuration;
+      expect(context.oscillators[0].stoppedAt).toBeCloseTo(end + tail, 12);
+    }
+  );
 
   it('falls back to the minimum tail when latency is missing or unusable', () => {
     for (const latency of [undefined, Number.NaN, -1, Number.POSITIVE_INFINITY]) {
@@ -266,6 +274,7 @@ describe('WebAudioEngine', () => {
   });
 
   it('leaves a silent lead-in so a cold context does not swallow the first tone', () => {
+    expect(START_LEAD_IN).toBeGreaterThanOrEqual(0.2);
     const { contexts, engine } = setup();
     engine.play({ ...plan, startDelay: 0 });
 
