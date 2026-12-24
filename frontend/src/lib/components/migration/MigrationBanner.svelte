@@ -294,20 +294,28 @@
 
       <p id="migration-banner-body" class="migration-body">
         {bodyFor(bannerState.kind)}
-        {#if showRegister}
-          <a class="link standalone-target" href={localizedHref('/register')}
-            >{m.migration_register_cta()}</a
-          >
-        {:else if compact}
-          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-            >{m.migration_sync_details_cta()}</a
-          >
-        {/if}
-        {#if compact}{@render recoveryLink()}{/if}
       </p>
 
-      {#if !compact}
+      {#if compact}
         <div class="migration-actions">
+          {#if showRegister}
+            <a class="link standalone-target" href={localizedHref('/register')}
+              >{m.migration_register_cta()}</a
+            >
+          {:else}
+            <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
+              >{m.migration_sync_details_cta()}</a
+            >
+          {/if}
+          {@render recoveryLink()}
+        </div>
+      {:else}
+        <div class="migration-actions">
+          {#if showRegister}
+            <a class="link standalone-target" href={localizedHref('/register')}
+              >{m.migration_register_cta()}</a
+            >
+          {/if}
           {#if showRetry}
             <button
               type="button"
@@ -420,17 +428,6 @@
   .compact .migration-body {
     grid-column: 1;
     max-width: none;
-  }
-
-  .compact .recovery-link {
-    margin-inline-start: var(--space-2);
-  }
-  @media (max-width: 480px) {
-    .compact .recovery-link {
-      display: flex;
-      width: fit-content;
-      margin-inline-start: 0;
-    }
   }
 
   .migration-sync {

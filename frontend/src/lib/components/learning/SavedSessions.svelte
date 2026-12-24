@@ -124,4 +124,12 @@
   button {
     min-height: var(--answer-target-min);
   }
+  @media (max-width: 599px) {
+    article > div {
+      flex-direction: column;
+    }
+    article > div > :is(a, button) {
+      width: 100%;
+    }
+  }
 </style>

@@ -109,6 +109,28 @@
     background-color: var(--status-extra);
   }
 
+  @media (width < 960px) {
+    .test-environment-indicator {
+      left: 0;
+      right: 0;
+      bottom: var(--bottom-nav-height, 0px);
+      max-width: none;
+      min-height: var(--test-bar-height, 1.5rem);
+      justify-content: center;
+      padding: var(--space-1) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-1)
+        max(var(--space-3), env(safe-area-inset-left, 0px));
+      border-inline: 0;
+      border-bottom: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    :global(.page-wrapper:has(> .page-content--home .welcome)) .test-environment-indicator,
+    :global(.page-wrapper:has(> .page-content--session)) .test-environment-indicator {
+      padding-bottom: calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
   /* A pinned training keyboard hides the corner label so it cannot cover controls. */
   :global(body:has(.training-dock.docked)) .test-environment-indicator {
     display: none;

@@ -1300,17 +1300,12 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-6);
+    justify-content: center;
+    gap: var(--space-4);
     width: 100%;
     max-width: 30rem;
-    min-height: min(36rem, calc(100dvh - 8rem));
-    padding-block: var(--space-8);
-  }
-  .paused-banner.check-paused {
     min-height: auto;
-  }
-  .paused-banner.check-paused button {
-    margin-top: var(--space-4);
+    padding-block: var(--space-8);
   }
   .paused-banner h1 {
     margin: 0;
@@ -1325,8 +1320,13 @@
     color: var(--text-secondary);
   }
   .paused-banner button {
-    margin-top: auto;
+    margin-top: var(--space-4);
     min-height: 3.5rem;
-    width: 100%;
+    width: min(100%, 20rem);
+  }
+  @media (max-width: 599px) {
+    .paused-banner button {
+      width: 100%;
+    }
   }
 </style>

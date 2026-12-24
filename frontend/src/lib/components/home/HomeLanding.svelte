@@ -417,12 +417,12 @@
       gap: var(--space-4);
     }
     .welcome-hero {
-      padding-block: 0 var(--space-10);
+      padding-block: var(--space-2) var(--space-10);
     }
     .welcome-art {
       grid-row: 1;
       max-width: 17rem;
-      margin-block: calc(-1 * var(--space-3));
+      margin-block: 0 calc(-1 * var(--space-2));
     }
     h1 {
       font-size: clamp(1.875rem, 9.5vw, 2.625rem);

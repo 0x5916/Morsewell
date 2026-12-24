@@ -355,10 +355,20 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
     display: flex;
   }
 
+  .page-wrapper:has([data-test-environment='indicator']) {
+    --test-bar-height: 1.5rem;
+  }
+
   /* Internal views start below the device inset and scroll clear of the tabs. */
   .page-content {
     padding-top: calc(env(safe-area-inset-top) + var(--page-top-phone));
     padding-bottom: calc(var(--bottom-nav-height, 0px) + var(--space-2));
+  }
+
+  .page-content:has([data-test-environment='indicator']) {
+    padding-bottom: calc(
+      var(--bottom-nav-height, 0px) + var(--test-bar-height, 1.5rem) + var(--space-3)
+    );
   }
 
   /* Keep focus above the fixed tabs even when tabbing through fields quickly. */
@@ -367,7 +377,9 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
   }
 
   .auth-form :is(input, button) {
-    scroll-margin-block-end: calc(var(--bottom-nav-height, 0px) + var(--space-2));
+    scroll-margin-block-end: calc(
+      var(--bottom-nav-height, 0px) + var(--test-bar-height, 0px) + var(--space-2)
+    );
   }
 
   /* Hide the bar while the soft keyboard or the training keyboard tray is open */
@@ -624,7 +636,9 @@ html[data-home-hint='history'] .page-content:has(.welcome) {
   html[data-auth-hint='present'] .page-content:has(.welcome),
   html[data-home-hint='history'] .page-content:has(.welcome) {
     padding-top: calc(env(safe-area-inset-top) + var(--page-top-phone));
-    padding-bottom: calc(var(--bottom-nav-height, 0px) + var(--space-2));
+    padding-bottom: calc(
+      var(--bottom-nav-height, 0px) + var(--test-bar-height, 0px) + var(--space-2)
+    );
   }
 }
 

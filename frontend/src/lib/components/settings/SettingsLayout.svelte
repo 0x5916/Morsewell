@@ -359,6 +359,11 @@
     }
     .directory-status {
       grid-column: 2;
+      max-width: var(--max-width-form);
+    }
+    .settings-content,
+    .settings-release {
+      max-width: var(--max-width-form);
     }
     .section-links a {
       display: flex;

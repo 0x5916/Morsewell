@@ -22,9 +22,7 @@
         <div class="grid gap-3 min-w-0 type-sm text-secondary">
           {#each masteryRequirements(mastery) as requirement (requirement.id)}
             <div class="mastery-check">
-              <div
-                class="check-values flex justify-between flex-wrap gap-y-1 gap-x-3 wrap-anywhere"
-              >
+              <div class="check-values">
                 <span>{requirement.label}</span><strong>{requirement.value}</strong>
               </div>
               {#if requirement.current !== undefined && requirement.target !== undefined}
@@ -74,9 +72,35 @@
     gap: var(--space-3);
   }
 
+  .mastery-check {
+    container-type: inline-size;
+  }
+
+  .check-values {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-4);
+    overflow-wrap: anywhere;
+  }
+
   .check-values strong {
     color: var(--text-primary);
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  @container (width < 26rem) {
+    .check-values {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .check-values strong {
+      text-align: start;
+      white-space: normal;
+    }
   }
 
   .mastery-check progress {
