@@ -275,8 +275,50 @@
       aria-labelledby="migration-banner-title"
       aria-describedby="migration-banner-body"
     >
-      <h2 id="migration-banner-title">
-        {#if !compact}
+      {#if compact}
+        <div class="compact-content">
+          <div class="compact-copy">
+            <h2 id="migration-banner-title">{titleFor(bannerState.kind)}</h2>
+            <p id="migration-banner-body" class="migration-body">
+              {bodyFor(bannerState.kind)}
+            </p>
+          </div>
+          <div class="migration-actions">
+            {#if showRegister}
+              <a class="link standalone-target" href={localizedHref('/register')}
+                >{m.migration_register_cta()}</a
+              >
+            {:else}
+              <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
+                >{m.migration_sync_details_cta()}</a
+              >
+            {/if}
+            {@render recoveryLink()}
+          </div>
+          {#if bannerState.kind === 'guest-history'}
+            <details class="migration-sync">
+              <summary class="training-disclosure">{m.migration_guest_sync_heading()}</summary>
+              <p class="migration-body">{m.migration_guest_sync_steps()}</p>
+              {#if showFinishSaved && context.checkpointHref}
+                <p class="migration-body">{m.migration_checkpoint_body()}</p>
+              {/if}
+              <div class="migration-actions">
+                {#if showFinishSaved && context.checkpointHref}
+                  <a class="link standalone-target" href={localizedHref(context.checkpointHref)}
+                    >{m.migration_finish_saved_cta()}</a
+                  >
+                {/if}
+                <a
+                  class="link standalone-target"
+                  href={`${localizedHref('/settings')}#sync-storage`}
+                  >{m.migration_sync_details_cta()}</a
+                >
+              </div>
+            </details>
+          {/if}
+        </div>
+      {:else}
+        <h2 id="migration-banner-title">
           <span class="migration-icon" aria-hidden="true">
             {#if bannerState.kind === 'sync-pending'}
               <CloudUpload size={20} />
@@ -288,28 +330,13 @@
               <Megaphone size={20} />
             {/if}
           </span>
-        {/if}
-        {titleFor(bannerState.kind)}
-      </h2>
+          {titleFor(bannerState.kind)}
+        </h2>
 
-      <p id="migration-banner-body" class="migration-body">
-        {bodyFor(bannerState.kind)}
-      </p>
+        <p id="migration-banner-body" class="migration-body">
+          {bodyFor(bannerState.kind)}
+        </p>
 
-      {#if compact}
-        <div class="migration-actions">
-          {#if showRegister}
-            <a class="link standalone-target" href={localizedHref('/register')}
-              >{m.migration_register_cta()}</a
-            >
-          {:else}
-            <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-              >{m.migration_sync_details_cta()}</a
-            >
-          {/if}
-          {@render recoveryLink()}
-        </div>
-      {:else}
         <div class="migration-actions">
           {#if showRegister}
             <a class="link standalone-target" href={localizedHref('/register')}
@@ -333,34 +360,15 @@
           {@render recoveryLink()}
         </div>
       {/if}
-      {#if compact && bannerState.kind === 'guest-history'}
-        <details class="migration-sync">
-          <summary class="training-disclosure">{m.migration_guest_sync_heading()}</summary>
-          <p class="migration-body">{m.migration_guest_sync_steps()}</p>
-          {#if showFinishSaved && context.checkpointHref}
-            <p class="migration-body">{m.migration_checkpoint_body()}</p>
-          {/if}
-          <div class="migration-actions">
-            {#if showFinishSaved && context.checkpointHref}
-              <a class="link standalone-target" href={localizedHref(context.checkpointHref)}
-                >{m.migration_finish_saved_cta()}</a
-              >
-            {/if}
-            <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-              >{m.migration_sync_details_cta()}</a
-            >
-          </div>
-        </details>
-      {/if}
 
       <button
         type="button"
-        class="btn-icon migration-dismiss"
+        class={compact ? 'migration-dismiss-quiet migration-dismiss' : 'btn-icon migration-dismiss'}
         aria-label={m.migration_dismiss()}
         title={m.migration_dismiss()}
         onclick={dismiss}
       >
-        <X size={18} aria-hidden="true" />
+        <X size={compact ? 16 : 18} aria-hidden="true" />
       </button>
     </aside>
   {/if}
@@ -381,15 +389,6 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-primary);
-  }
-
-  .compact {
-    margin: var(--space-6) 0 0;
-    padding: var(--space-3) 0 0;
-    border: 0;
-    border-top: 1px solid var(--border);
-    border-radius: 0;
-    background: transparent;
   }
 
   .warning {
@@ -429,15 +428,11 @@
     line-height: var(--leading-normal);
   }
 
-  .compact .migration-body {
-    grid-column: 1;
-    max-width: none;
-  }
-
   .migration-sync {
     grid-column: 1 / -1;
     font-size: var(--text-sm);
   }
+
   .migration-sync summary {
     width: fit-content;
     min-height: var(--nav-control-height);
@@ -467,7 +462,95 @@
     height: var(--nav-control-height);
   }
 
-  .compact .migration-dismiss {
-    grid-row: 1 / 3;
+  .compact {
+    margin: var(--space-10) 0 0;
+    padding: var(--space-3) 0 0;
+    border: 0;
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-radius: 0;
+    background: transparent;
+    align-items: start;
+  }
+
+  .compact-content {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-4);
+    min-width: 0;
+  }
+
+  .compact-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+    padding-block: var(--space-2);
+    min-width: 0;
+  }
+
+  .compact h2 {
+    grid-area: auto;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .compact .migration-body {
+    grid-column: auto;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    max-width: none;
+  }
+
+  .compact .migration-actions {
+    grid-column: auto;
+    gap: 0 var(--space-4);
+    font-size: var(--text-xs);
+  }
+
+  .compact .migration-actions .link {
+    color: var(--text-secondary);
+    text-decoration-color: var(--border-control);
+    text-underline-offset: 0.18em;
+  }
+
+  .compact .migration-actions .link:hover,
+  .compact .migration-actions .link:focus-visible {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
+
+  .compact .migration-sync {
+    grid-column: auto;
+    flex-basis: 100%;
+    font-size: var(--text-xs);
+  }
+
+  .compact .migration-sync summary {
+    padding-block: var(--space-1);
+    color: var(--text-muted);
+  }
+
+  .migration-dismiss-quiet {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      color var(--transition-fast),
+      background-color var(--transition-fast);
+  }
+
+  .migration-dismiss-quiet:hover,
+  .migration-dismiss-quiet:focus-visible {
+    color: var(--text-primary);
+    background-color: var(--bg-inset);
   }
 </style>

@@ -64,7 +64,7 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
 /* In-page links for multi-view pages such as Progress and Admin. */
 .section-nav {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-5);
   border-bottom: 1px solid var(--border);
 }
 .section-nav a {
@@ -72,9 +72,11 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-2);
   margin-bottom: -1px;
   color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
   text-decoration: none;
   text-align: center;
   min-width: 0;
@@ -82,16 +84,13 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
   hyphens: auto;
   border-bottom: 2px solid transparent;
   transition:
-    background-color var(--transition-fast) var(--ease-smooth),
-    color var(--transition-fast) var(--ease-smooth);
+    color var(--transition-fast) var(--ease-smooth),
+    border-color var(--transition-fast) var(--ease-smooth);
 }
 .section-nav a:hover {
-  background: var(--bg-inset);
   color: var(--text-primary);
 }
 .section-nav a[aria-current] {
-  background: var(--selection-bg);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   color: var(--text-primary);
   border-color: var(--accent);
   font-weight: 600;
@@ -109,12 +108,12 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
 
 /* Navigation */
 .navbar {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
   position: sticky;
   top: 0;
   z-index: 50;
   padding-top: env(safe-area-inset-top);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-base);
   overflow: visible;
 }
 
@@ -486,7 +485,7 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
 .theme-icon-btn:hover,
 .navbar-user-btn:hover,
 .navbar-user-btn[aria-expanded='true'] {
-  background: var(--bg-base);
+  background: var(--bg-inset);
 }
 .navbar-link:focus-visible,
 .theme-icon-btn:focus-visible,

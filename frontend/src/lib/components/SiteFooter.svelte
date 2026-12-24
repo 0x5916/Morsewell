@@ -85,8 +85,8 @@
 <style>
   .site-footer {
     flex-shrink: 0;
-    background: var(--bg-surface);
-    border-top: 1px solid var(--border);
+    background: var(--bg-base);
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }

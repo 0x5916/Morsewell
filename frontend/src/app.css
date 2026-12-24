@@ -201,14 +201,14 @@
      same content lands at a different height on every route. `--section-gap`
      separates a page's major sections, `--block-gap` separates sibling blocks
      inside one. */
-  /* Below the navbar. Keep it under the navbar's own height (~3.25rem), or the
-     empty space above the first line reads as heavier than the chrome itself. */
-  --page-top: 2.5rem;
+  /* Below the navbar. Keep it under the navbar's own height (~4rem) while giving
+     the first heading calm breathing room that echoes the active session. */
+  --page-top: 3rem;
   /* Compact content spacing below the phone account header. */
   --page-top-phone: 1.25rem;
-  --page-bottom: 3.5rem;
-  --section-gap: 2.5rem;
-  --block-gap: 1.5rem;
+  --page-bottom: 4rem;
+  --section-gap: 3rem;
+  --block-gap: 1.75rem;
 
   /* Type scale: size + unitless leading pairs. Unitless so the ratio survives
      the responsive size changes (rem leading broke when a heading resized).
@@ -425,11 +425,11 @@ b {
   margin-bottom: 0.75rem;
 }
 
-/* Inline notice (guest prompts, hints): an inset block, never a card. */
+/* Inline notice (guest prompts, hints): a quiet hairline-ruled cue, never a card. */
 .notice {
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-card);
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
   background-color: var(--bg-inset);
 }
 
