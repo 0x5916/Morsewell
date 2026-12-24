@@ -238,7 +238,7 @@
       {#if !composerOpen}
         <button
           type="button"
-          class="btn-primary"
+          class={loadFailed && threads.length === 0 ? 'btn-ghost' : 'btn-primary'}
           bind:this={newThreadButton}
           onclick={openComposer}
         >
@@ -367,7 +367,11 @@
   {:else if loadFailed}
     <div class="state-error">
       <ErrorAlert message={loadFailed} />
-      <button type="button" class="btn-ghost" onclick={() => loadFirstPage(filter)}>
+      <button
+        type="button"
+        class={threads.length === 0 ? 'btn-primary' : 'btn-ghost'}
+        onclick={() => loadFirstPage(filter)}
+      >
         {m.forum_retry()}
       </button>
     </div>
@@ -430,7 +434,7 @@
     min-width: 0;
   }
 
-  .masthead-row :global(.btn-primary) {
+  .masthead-row :global(:is(.btn-primary, .btn-ghost)) {
     flex: none;
   }
 
@@ -521,7 +525,7 @@
       gap: var(--space-4);
     }
 
-    .masthead-row :global(.btn-primary) {
+    .masthead-row :global(:is(.btn-primary, .btn-ghost)) {
       width: 100%;
       justify-content: center;
     }

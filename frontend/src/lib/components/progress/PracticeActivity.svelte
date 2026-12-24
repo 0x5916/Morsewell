@@ -104,7 +104,8 @@
     max-width: none;
     padding: min(var(--space-6), 24px);
     background: var(--bg-surface);
-    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
   }
   .progress-page .ledger-head {
     flex-direction: column;

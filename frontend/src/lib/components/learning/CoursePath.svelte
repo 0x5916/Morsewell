@@ -77,8 +77,8 @@
   .path-panel {
     padding: var(--space-6);
     background: var(--bg-surface);
-    box-shadow: inset 0 0 0 1px var(--border-card);
-    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
     min-width: 0;
   }
   summary {
