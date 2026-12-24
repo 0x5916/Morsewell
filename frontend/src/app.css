@@ -397,8 +397,7 @@ b {
   margin-top: var(--section-gap);
 }
 
-/* Heading for a card/panel's own content. `.card-title` heads the text;
-   `.card-label` is the quiet caps label above it. */
+/* Heading for a card/panel's own content. */
 .card-title {
   color: var(--text-primary);
   font-size: var(--text-base);
@@ -407,10 +406,7 @@ b {
   margin: 0 0 var(--space-2);
 }
 
-/* One caps-label recipe for every surface — a card, a trainer panel, a metric
-   readout. Only the margin differs: the surface that owns its own rhythm adds
-   none, so `.panel-label` and `.metric-label` stay margin-free. */
-.card-label,
+/* One caps-label recipe for trainer panels and metric readouts. */
 .panel-label,
 .metric-label {
   color: var(--text-muted);
@@ -418,11 +414,6 @@ b {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-
-.card-label {
-  line-height: var(--leading-snug);
-  margin-bottom: 0.75rem;
 }
 
 /* Inline notice (guest prompts, hints): a quiet hairline-ruled cue, never a card. */
@@ -456,46 +447,6 @@ b {
   flex-direction: column;
   gap: var(--space-3);
   align-items: flex-start;
-}
-
-/* Numbered step list — home "how it works", about "how the method works". */
-.step-list {
-  list-style: none;
-  padding: 0;
-  margin: 0.75rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.step {
-  display: flex;
-  gap: 1rem;
-  align-items: flex-start;
-}
-
-.step-number {
-  flex-shrink: 0;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--radius-xs);
-  background-color: var(--bg-inset);
-  border: 1px solid var(--border);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: var(--text-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 0.1rem;
-}
-
-.step-title {
-  display: block;
-  color: var(--text-primary);
-  font-weight: 600;
-  margin-bottom: 0.25rem;
 }
 
 /* Headings carry no margin: the page or the container owns the rhythm, so a
@@ -574,16 +525,6 @@ b {
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0 0 var(--space-4);
-}
-
-/* Level three headings step down by size and weight alone. */
-.sub-title {
-  color: var(--text-primary);
-  font-size: var(--text-lg);
-  font-weight: 600;
-  /* The rule used to close off the block above. The section is a flex column
-     with no gap, so the heading needs its own top margin now. */
-  margin: var(--space-6) 0 var(--space-2);
 }
 
 .body-text {
