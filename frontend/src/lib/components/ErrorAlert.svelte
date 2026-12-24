@@ -19,13 +19,14 @@
     display: flex;
     align-items: flex-start;
     gap: 0.6rem;
+    width: 100%;
+    max-width: var(--max-width-narrow);
     padding: 0.7rem 0.9rem;
-    border: 1px solid;
-    border-left-width: 3px;
+    border: 1px solid color-mix(in srgb, var(--status-bad) 30%, transparent);
+    border-left: 3px solid var(--status-bad);
     border-radius: var(--radius-sm);
     --alert-color: var(--status-bad);
     background: var(--status-bad-tint);
-    border-color: color-mix(in srgb, var(--status-bad) 30%, transparent);
   }
 
   .error-alert :global(.alert-mark) {

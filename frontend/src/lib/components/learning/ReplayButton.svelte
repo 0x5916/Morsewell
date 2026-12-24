@@ -31,8 +31,8 @@
     position: relative;
     display: inline-grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: var(--answer-target-min);
+    height: var(--answer-target-min);
     padding: 0;
     border: 0;
     border-radius: var(--radius-sm);
@@ -63,7 +63,7 @@
   .replay-button::after {
     content: attr(data-tooltip);
     position: absolute;
-    right: 0;
+    left: 50%;
     top: calc(100% + 6px);
     z-index: 70;
     padding: var(--space-1) var(--space-2);
@@ -74,7 +74,7 @@
     font: 500 var(--text-xs) / 1.3 var(--font-ui);
     white-space: nowrap;
     opacity: 0;
-    transform: translateY(-2px);
+    transform: translate(-50%, -2px);
     transition:
       opacity var(--transition-fast),
       transform var(--transition-fast);
@@ -83,11 +83,11 @@
   .replay-button:hover::after,
   .replay-button:focus-visible::after {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
   @media (prefers-reduced-motion: reduce) {
     .replay-button::after {
-      transform: none;
+      transform: translateX(-50%);
       transition: none;
     }
   }

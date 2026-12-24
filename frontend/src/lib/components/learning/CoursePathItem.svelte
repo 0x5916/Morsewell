@@ -82,7 +82,7 @@
     text-align: left;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-2) 0;
+    padding: var(--space-2);
     background-color: transparent;
     border: 0;
     border-radius: var(--radius-sm);
@@ -98,10 +98,6 @@
 
   .is-current {
     color: var(--text-primary);
-  }
-
-  .is-locked {
-    background-color: var(--bg-base);
   }
 
   .node-icon {

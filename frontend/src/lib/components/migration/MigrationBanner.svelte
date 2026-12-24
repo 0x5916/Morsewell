@@ -339,13 +339,17 @@
           <p class="migration-body">{m.migration_guest_sync_steps()}</p>
           {#if showFinishSaved && context.checkpointHref}
             <p class="migration-body">{m.migration_checkpoint_body()}</p>
-            <a class="link standalone-target" href={localizedHref(context.checkpointHref)}
-              >{m.migration_finish_saved_cta()}</a
-            >
           {/if}
-          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-            >{m.migration_sync_details_cta()}</a
-          >
+          <div class="migration-actions">
+            {#if showFinishSaved && context.checkpointHref}
+              <a class="link standalone-target" href={localizedHref(context.checkpointHref)}
+                >{m.migration_finish_saved_cta()}</a
+              >
+            {/if}
+            <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
+              >{m.migration_sync_details_cta()}</a
+            >
+          </div>
         </details>
       {/if}
 

@@ -50,6 +50,11 @@
   --accent-cta-h: var(--jade-800);
   --accent-pressed: var(--jade-900);
   --on-accent: #ffffff;
+  --banner-cta-bg: var(--jade-700);
+  --banner-cta-hover: var(--jade-800);
+  --banner-cta-active: var(--jade-900);
+  --banner-cta-border: var(--jade-700);
+  --banner-cta-fg: #ffffff;
   --focus-color: var(--jade-600);
   --temperature-thumb: #ffffff;
   --temperature-thumb-border: var(--text-secondary);
@@ -244,6 +249,11 @@
     --accent-cta-h: var(--jade-300);
     --accent-pressed: var(--jade-450);
     --on-accent: var(--jade-950);
+    --banner-cta-bg: var(--jade-800);
+    --banner-cta-hover: var(--jade-700);
+    --banner-cta-active: var(--jade-900);
+    --banner-cta-border: var(--jade-500);
+    --banner-cta-fg: var(--jade-50);
     --focus-color: var(--jade-400);
     --temperature-thumb: #d4d4d4;
     --temperature-thumb-border: var(--bg-base);
@@ -289,7 +299,7 @@
   --target-bg-base: #f7f6f3;
   --target-bg-surface: #ffffff;
   --target-input-bg: #fbfaf8;
-  --target-border: #e7e4dd;
+  --target-border: #dfd9ce;
   --target-selection-bg: #eae7e1;
   --target-text-primary: #1c1a18;
   --target-text-secondary: #6d6860;
@@ -628,6 +638,7 @@ p .link {
    colour step only — no lift, no glow. The base below carries the control
    frame; each variant only sets its size, colour and hover step. */
 .btn-primary,
+.btn-danger,
 .btn-ghost,
 .btn-cta,
 .btn-icon {
@@ -641,6 +652,7 @@ p .link {
 /* The two text-sized buttons share a footprint, so an action row that mixes
    them lines up on one height. */
 .btn-primary,
+.btn-danger,
 .btn-ghost {
   gap: 0.4rem;
   min-height: 2.75rem;
@@ -654,6 +666,22 @@ p .link {
   background-color: var(--accent-cta);
   color: var(--on-accent);
   transition: background-color var(--transition-fast);
+}
+
+.btn-danger {
+  font-weight: 600;
+  border: 1px solid transparent;
+  background-color: var(--danger);
+  color: var(--on-danger);
+  transition: background-color var(--transition-fast) var(--ease-smooth);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: color-mix(in oklab, var(--danger), var(--text-primary) 15%);
+}
+
+.btn-danger:active:not(:disabled) {
+  background-color: color-mix(in oklab, var(--danger), var(--text-primary) 26%);
 }
 
 /* Compact variant used by the settings save/verification buttons (auto width
@@ -873,6 +901,7 @@ button.training-start {
 }
 
 .btn-primary:disabled,
+.btn-danger:disabled,
 .btn-cta:disabled,
 .btn-ghost:disabled,
 .btn-icon:disabled,
@@ -1015,7 +1044,7 @@ select.select::picker-icon {
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
-[tabindex]:focus-visible {
+[tabindex]:not([tabindex='-1']):focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: 2px;
 }
@@ -1025,6 +1054,7 @@ summary:focus-visible,
   .site-footer,
   button,
   .btn-primary,
+  .btn-danger,
   .btn-ghost,
   .btn-cta {
     display: none !important;
@@ -1071,6 +1101,7 @@ summary:focus-visible,
   }
 
   .btn-primary,
+  .btn-danger,
   .btn-cta {
     border: 2px solid currentColor;
   }
@@ -1304,6 +1335,7 @@ summary:focus-visible,
 /* Touch devices get 44px controls regardless of the visual size tier. */
 @media (pointer: coarse) {
   .btn-primary,
+  .btn-danger,
   .btn-ghost,
   .btn-cta,
   .action-quiet,

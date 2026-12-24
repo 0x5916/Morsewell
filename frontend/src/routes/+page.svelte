@@ -351,19 +351,21 @@
     font-size: var(--text-sm);
   }
   .training-link.training-link--recommended {
-    background: var(--accent-cta);
-    border-color: var(--accent-cta);
-    color: var(--on-accent);
+    background: var(--banner-cta-bg);
+    border-color: var(--banner-cta-border);
+    color: var(--banner-cta-fg);
   }
   .training-link.training-link--recommended:hover {
-    background: var(--accent-cta-h);
+    background: var(--banner-cta-hover);
   }
   .training-link.training-link--recommended:active {
-    background: var(--accent-pressed);
+    background: var(--banner-cta-active);
   }
-  .training-link.training-link--recommended :global(svg),
+  .training-link.training-link--recommended :global(svg) {
+    color: var(--banner-cta-fg);
+  }
   .training-link.training-link--recommended .lesson-hint {
-    color: var(--on-accent);
+    color: color-mix(in oklab, var(--banner-cta-fg) 84%, transparent);
   }
   .training-link {
     display: grid;

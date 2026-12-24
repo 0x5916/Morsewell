@@ -147,7 +147,7 @@
         <div class="flex flex-wrap gap-3">
           <button
             type="button"
-            class="btn-primary"
+            class="btn-danger"
             disabled={clearing}
             onclick={handleClearLocalData}
           >
