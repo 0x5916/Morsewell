@@ -124,6 +124,7 @@
 
   {#if persistenceStatus === 'saved' && summary.remainingMasteries?.length}
     <LessonRequirements
+      defaultOpen
       unlockTitle={m.lesson_result_requirements()}
       remainingMasteries={summary.remainingMasteries}
     />

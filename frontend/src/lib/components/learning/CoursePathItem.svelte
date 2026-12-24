@@ -104,10 +104,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: var(--radius-xs);
-    background-color: var(--bg-inset);
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius-sm);
+    background-color: transparent;
     flex-shrink: 0;
   }
 

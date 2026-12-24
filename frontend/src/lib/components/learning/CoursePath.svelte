@@ -61,9 +61,11 @@
     {#if requirements}{@render requirements()}{/if}
   </div>
   {#if ready}
-    <section class="min-w-0" aria-labelledby="course-heading">
-      <h2 class="mb-6 type-xl" id="course-heading">{m.lessons_course_heading()}</h2>
-      {#if unlockedStep > 1}<p>{m.learn_unlocked_revisit()}</p>{/if}
+    <section class="course-rail min-w-0" aria-labelledby="course-heading">
+      <h2 class="course-heading type-lg" id="course-heading">{m.lessons_course_heading()}</h2>
+      {#if unlockedStep > 1}<p class="course-revisit type-xs text-muted">
+          {m.learn_unlocked_revisit()}
+        </p>{/if}
       {#if !expanded}{@render lessons(nearbyStart, nearbyStart + 2)}{/if}
       <details class="course-browse" bind:open={expanded}>
         <summary class="training-disclosure"
@@ -77,18 +79,28 @@
 
 <style>
   .path-panel {
-    padding: var(--space-6);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
+    padding: 0;
+    background: transparent;
+    border: 0;
     min-width: 0;
+  }
+  .course-rail {
+    padding-top: var(--space-6);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+  .course-heading {
+    margin: 0 0 var(--space-2);
+  }
+  .course-revisit {
+    margin: 0 0 var(--space-4);
   }
   summary {
     --disclosure-chevron: var(--accent);
     min-height: var(--answer-target-min);
     padding-block: var(--space-3);
-    margin-top: var(--space-4);
+    margin-top: var(--space-3);
     color: var(--accent);
+    font-size: var(--text-sm);
     font-weight: 600;
     cursor: pointer;
   }
@@ -102,7 +114,13 @@
   @media (min-width: 960px) {
     .course-path {
       grid-template-columns: minmax(0, 650fr) minmax(0, 422fr);
-      gap: 3rem;
+      gap: 3.5rem;
+    }
+    .course-rail {
+      padding-top: 0;
+      padding-inline-start: var(--space-8);
+      border-top: 0;
+      border-inline-start: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     }
   }
 </style>

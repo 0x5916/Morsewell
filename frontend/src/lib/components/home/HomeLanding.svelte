@@ -274,19 +274,18 @@
     font-weight: 600;
   }
   .welcome-actions .link,
-  .reassurance,
   li span {
     font-size: var(--text-sm);
   }
   .reassurance {
+    font-size: var(--text-xs);
     color: var(--text-muted);
     max-width: none;
     margin-bottom: 0;
   }
   .lesson-preview {
-    background: var(--bg-surface);
-    box-shadow: 0 0 0 100vmax var(--bg-surface);
-    clip-path: inset(0 -100vmax);
+    background: var(--bg-base);
+    border-block: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     grid-template-columns: 45% 51%;
     gap: 4%;
   }

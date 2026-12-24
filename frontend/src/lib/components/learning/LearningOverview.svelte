@@ -421,8 +421,28 @@
     background: var(--bg-surface);
     border-radius: var(--radius-lg);
   }
-  .secondary .recommendation h2 {
-    font-size: var(--text-lg);
+  .secondary:not(.progress-evidence) {
+    margin-top: var(--space-4);
+    padding-top: var(--space-6);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    gap: var(--space-3);
+  }
+  .secondary:not(.progress-evidence) .recommendation h2 {
+    font-size: var(--text-base);
+    color: var(--text-primary);
+  }
+  .secondary:not(.progress-evidence) .recommendation p {
+    font-size: var(--text-sm);
+  }
+  .secondary:not(.progress-evidence) .ui-disclosure > summary {
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text-secondary);
+    --disclosure-chevron: var(--text-secondary);
+  }
+  .supporting {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
   .progress-evidence header p {
     font-size: var(--text-sm);

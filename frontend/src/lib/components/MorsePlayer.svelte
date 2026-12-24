@@ -540,7 +540,7 @@
             </p>
           {/if}
           {#if !$user && practiceStart}
-            <GuestNotice class="type-sm text-secondary mt-2" />
+            <GuestNotice class="mt-2" />
           {/if}
         </div>
       {/if}
@@ -782,9 +782,10 @@
     min-width: 0;
   }
   .audio-summary {
-    margin: var(--space-2) 0 0;
-    color: var(--text-secondary);
-    line-height: 1.6;
+    margin: var(--space-1) 0 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: var(--leading-normal);
   }
   /* While the controls are open they show every value themselves; the compact
      summary underneath would only repeat them. */
@@ -805,9 +806,9 @@
     hyphens: auto;
     min-height: var(--answer-target-min);
     padding-block: var(--space-2);
-    color: var(--text-primary);
-    font-size: var(--text-xl);
-    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: 500;
     line-height: var(--leading-snug);
   }
   .practice-layout .player-settings-popover {

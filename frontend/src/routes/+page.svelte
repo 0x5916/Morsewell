@@ -352,8 +352,10 @@
   }
   .training-link.training-link--recommended {
     background: var(--banner-cta-bg);
-    border-color: var(--banner-cta-border);
+    border: 1px solid var(--banner-cta-border);
+    border-radius: var(--radius-md);
     color: var(--banner-cta-fg);
+    padding: var(--space-6) var(--space-5);
   }
   .training-link.training-link--recommended:hover {
     background: var(--banner-cta-hover);
@@ -376,50 +378,53 @@
     color: var(--text-primary);
     text-decoration: none;
     overflow-wrap: anywhere;
-    padding: var(--space-4);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
+    padding: var(--space-3) var(--space-2);
+    border: 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    border-radius: 0;
+    background: transparent;
     height: 100%;
     transition:
       background-color var(--transition-fast) var(--ease-smooth),
       border-color var(--transition-fast) var(--ease-smooth);
   }
-  .training-link:hover {
+  .training-link:not(.training-link--recommended):hover {
     background: var(--bg-inset);
+    border-radius: var(--radius-sm);
   }
-  .training-link:active {
+  .training-link:not(.training-link--recommended):active {
     background: var(--selection-bg);
   }
   .training-link :global(svg) {
-    color: var(--accent);
+    color: var(--text-secondary);
   }
-  .training-link--recommended {
-    padding: var(--space-6) var(--space-4);
+  .training-link:not(.training-link--recommended):hover :global(svg) {
+    color: var(--accent);
   }
   .training-link--recommended .training-title {
     font-size: var(--text-xl);
   }
   .training-title {
-    font-size: var(--text-lg);
+    font-size: var(--text-base);
     font-weight: 600;
   }
   .home-progress {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-    padding: var(--space-4);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
+    gap: var(--space-4);
+    margin-top: var(--space-8);
+    padding: var(--space-6) 0 0;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    border-radius: 0;
   }
   .progress-heading {
-    border-bottom: 1px solid var(--border);
-    padding-bottom: var(--space-2);
+    padding-bottom: 0;
   }
   .progress-heading h2 {
     margin: 0;
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
     font-weight: 600;
   }
   .progress-skeleton {
@@ -463,14 +468,12 @@
     .training-links,
     .home-boot-links {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--space-6);
     }
     .training-links li:first-child,
     .training-links li:nth-child(2):last-child,
     .home-boot-card:first-child {
       grid-column: 1/-1;
-    }
-    .home-progress {
-      padding: var(--space-5);
     }
   }
 </style>

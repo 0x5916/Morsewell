@@ -408,7 +408,7 @@
 </div>
 
 <style>
-  .learn-home-container :global(.learning-overview h2) {
+  .learn-home-container :global(.learning-overview:not(.secondary) h2) {
     font-size: var(--text-xl);
   }
 </style>

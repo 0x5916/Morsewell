@@ -6,15 +6,31 @@
 
   let {
     unlockTitle,
-    remainingMasteries
+    remainingMasteries,
+    defaultOpen = false
   }: {
     unlockTitle: string;
     remainingMasteries: CharacterMastery[];
+    defaultOpen?: boolean;
   } = $props();
+
+  const summaryProgress = $derived(
+    remainingMasteries
+      .map(
+        (item) =>
+          `${item.character} ${Math.min(item.totalAttempts, policy.minAttemptsForStability)}/${policy.minAttemptsForStability}`
+      )
+      .join(' · ')
+  );
 </script>
 
-<details open class="unlock-checks text-start">
-  <summary class="training-disclosure">{unlockTitle}</summary>
+<details open={defaultOpen} class="unlock-checks text-start">
+  <summary class="training-disclosure">
+    <span class="unlock-summary-title">{unlockTitle}</span>
+    {#if summaryProgress}
+      <span class="unlock-summary-meta" aria-hidden="true">{summaryProgress}</span>
+    {/if}
+  </summary>
   <ul class="grid gap-6 list-none m-0 p-0" role="list">
     {#each remainingMasteries as mastery (mastery.character)}
       <li class="mastery-character">
@@ -50,6 +66,11 @@
 </details>
 
 <style>
+  .unlock-checks {
+    margin-top: var(--space-6);
+    padding-top: var(--space-3);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
   .check-character {
     font-family: var(--font-mono);
     font-weight: 700;
@@ -60,6 +81,17 @@
     color: var(--text-secondary);
     font-size: var(--text-sm);
     font-weight: 500;
+  }
+  .unlock-summary-meta {
+    margin-inline-start: var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+  .unlock-checks[open] > summary {
+    margin-bottom: var(--space-3);
+    color: var(--text-primary);
   }
 
   .calculation {

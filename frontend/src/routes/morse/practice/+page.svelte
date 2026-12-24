@@ -367,8 +367,9 @@
     gap: 2px;
   }
   .practice-page :global(.saved-sessions) {
-    padding: var(--space-6);
-    background: var(--bg-surface);
-    border-radius: var(--radius-lg);
+    padding: var(--space-4) 0;
+    background: transparent;
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-radius: 0;
   }
 </style>

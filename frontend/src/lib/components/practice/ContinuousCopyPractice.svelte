@@ -570,24 +570,15 @@
 
 <style>
   .continuous-copy-practice {
-    --practice-card-padding: var(--space-6);
+    --practice-card-padding: 0px;
     grid-template-columns: minmax(0, 1fr);
     isolation: isolate;
     container: copy-practice / inline-size;
   }
-  .continuous-copy-practice::before {
-    content: '';
-    grid-column: 1;
-    grid-row: 1 / 7;
-    background: var(--bg-surface);
-    box-shadow: inset 0 0 0 1px var(--border-card);
-    border-radius: var(--radius-lg);
-    z-index: -1;
-  }
   .passage-setup {
     grid-column: 1;
     grid-row: 1;
-    margin: var(--practice-card-padding) var(--practice-card-padding) 0;
+    margin: 0;
     min-width: 0;
   }
   .compact-setup {
@@ -732,17 +723,19 @@
     display: none;
   }
   .ready .passage-setup {
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
   }
   .ready :global(.player-media-controls) {
-    margin-bottom: var(--practice-card-padding);
+    margin-bottom: var(--space-2);
   }
   .ready :global(.player-settings-region) {
-    margin-top: var(--space-4);
+    margin-top: var(--space-6);
+    padding-top: var(--space-4);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
   @media (max-width: 959px) {
     .continuous-copy-practice {
-      --practice-card-padding: min(var(--space-4), 5vw);
+      --practice-card-padding: 0px;
     }
   }
   .answer-section.hidden {
