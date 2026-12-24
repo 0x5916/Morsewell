@@ -1151,7 +1151,7 @@
         {/if}
       </div>
     {:else}
-      <GuestNotice class="body-text" />
+      <GuestNotice />
     {/if}
   </section>
 

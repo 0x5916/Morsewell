@@ -102,18 +102,20 @@
 <style>
   .activity-ledger-card.progress-page {
     max-width: none;
-    padding: min(var(--space-6), 24px);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
+    padding: 0 0 var(--space-6);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-radius: 0;
   }
   .progress-page .ledger-head {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
     gap: var(--space-2);
   }
   .progress-page .ledger-title {
-    font-size: var(--text-lg);
+    font-size: var(--text-base);
   }
   .progress-page .metric-block {
     justify-items: start;

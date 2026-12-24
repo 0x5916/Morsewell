@@ -291,6 +291,10 @@
   .settings-content > :global(*) {
     margin-block: 0;
   }
+  .settings-content > :global(* + *) {
+    padding-top: var(--space-8);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
   .settings-content :global(section[id]),
   .settings-content :global(details[id]) {
     scroll-margin-block-start: var(--settings-offset);
@@ -381,8 +385,8 @@
       color: var(--text-primary);
     }
     .section-links a[aria-current] {
-      background: var(--selection-bg);
-      box-shadow: inset 3px 0 var(--accent);
+      background: transparent;
+      box-shadow: inset 2px 0 var(--accent);
       color: var(--text-primary);
       font-weight: 600;
     }

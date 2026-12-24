@@ -169,7 +169,7 @@
       <div class="profile-identity">
         <div class="profile-identity-main grid items-center gap-4">
           <div class="profile-avatar" aria-hidden="true">
-            <UserRound size={32} />
+            <UserRound size={24} />
           </div>
           <div class="grid gap-2 min-w-0">
             <p class="profile-name">{username}</p>
@@ -237,7 +237,10 @@
       </p>
     {/if}
     <ProfileHeatmap {records} {memberCreatedAtMs} {earliestHistoryMs} />
-    <section class="panel" aria-labelledby="profile-habits-title">
+    <section
+      class="panel panel--ledger profile-habits-section"
+      aria-labelledby="profile-habits-title"
+    >
       <div class="profile-habits-header flex items-center justify-between gap-3">
         <h2 id="profile-habits-title" class="card-title">
           {m.profile_habits_title({ year: String(habitYear) })}
@@ -294,6 +297,11 @@
     outline-offset: 2px;
   }
 
+  .profile-habits-section {
+    padding-top: var(--space-6);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+
   .profile-habits-header .card-title {
     margin: 0;
   }
@@ -336,24 +344,25 @@
     display: grid;
     gap: var(--space-4);
     min-width: 0;
-    padding: var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-surface);
+    padding: 0 0 var(--space-6);
+    border: 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-radius: 0;
+    background: transparent;
     overflow-wrap: anywhere;
   }
 
   .profile-identity-main {
-    grid-template-columns: 4rem minmax(0, 1fr);
+    grid-template-columns: 3rem minmax(0, 1fr);
   }
 
   .profile-avatar {
     display: grid;
     place-items: center;
-    width: 4rem;
-    height: 4rem;
+    width: 3rem;
+    height: 3rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-md);
     background: var(--bg-inset);
     color: var(--text-secondary);
     overflow: hidden;

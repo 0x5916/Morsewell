@@ -409,17 +409,18 @@
     display: contents;
   }
   .progress-evidence {
-    gap: var(--space-6);
+    gap: var(--space-5);
   }
   .progress-evidence .recommendation {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-6);
-    padding: min(var(--space-6), 24px);
+    padding: var(--space-5) 0 0;
     width: 100%;
-    background: var(--bg-surface);
-    border-radius: var(--radius-lg);
+    background: transparent;
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-radius: 0;
   }
   .secondary:not(.progress-evidence) {
     margin-top: var(--space-4);
@@ -458,8 +459,8 @@
     display: flex;
     align-items: center;
     gap: min(var(--space-4), 16px);
-    min-height: 4.5rem;
-    padding: min(var(--space-4), 16px);
+    min-height: 4rem;
+    padding: var(--space-3) 0;
     cursor: pointer;
     list-style: none;
   }
@@ -487,7 +488,7 @@
   .evidence-details {
     display: grid;
     gap: var(--space-3);
-    padding: 0 min(var(--space-4), 16px) min(var(--space-4), 16px);
+    padding: 0 0 var(--space-4);
   }
   @media (max-width: 639px) {
     .progress-evidence .recommendation {
@@ -521,7 +522,7 @@
     margin: 0;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-    gap: var(--space-2);
+    gap: 0;
     width: 100%;
   }
   li {
@@ -529,8 +530,9 @@
     flex-direction: column;
     gap: var(--space-3);
     padding: 0;
-    background: var(--bg-surface);
-    border-radius: var(--radius-md);
+    background: transparent;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-radius: 0;
   }
   dl div {
     display: flex;

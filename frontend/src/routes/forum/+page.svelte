@@ -445,8 +445,8 @@
     flex-wrap: wrap;
     gap: 0.65rem var(--space-3);
     padding-bottom: 0;
-    margin-bottom: var(--space-4);
-    border-bottom: 1px solid var(--border);
+    margin-bottom: var(--space-2);
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
   }
 
   .filter-link {
@@ -505,10 +505,14 @@
     margin-bottom: var(--block-gap);
   }
 
+  .thread-list li + li {
+    border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  }
+
   .thread-row {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
   }
 
   .load-more-row {

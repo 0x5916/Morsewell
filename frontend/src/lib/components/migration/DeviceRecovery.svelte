@@ -48,9 +48,17 @@
 
 <style>
   #device-recovery {
-    margin-block-start: var(--block-gap);
+    margin-block-start: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
     display: grid;
     justify-items: start;
     gap: var(--space-2);
+  }
+  #device-recovery h3 {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text-primary);
   }
 </style>

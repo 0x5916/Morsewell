@@ -255,7 +255,7 @@
       <h1 class="page-title training-title">{m.nav_progress()}</h1>
     </header>
     {#if browser && trainingSyncState.owner === 'unclaimed'}
-      <p class="progress-subtitle">
+      <p class="progress-guest-cue">
         {m.guest_progress()}
         <a class="link standalone-target" href={localizedHref('/settings#sync-storage')}
           >{m.guest_clear()}</a
@@ -605,6 +605,10 @@
     justify-items: start;
     gap: var(--space-3);
   }
+  .check-summary {
+    padding-top: var(--space-5);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
   .check-summary > a {
     justify-self: start;
   }
@@ -695,10 +699,10 @@
   }
 
   .progress-empty {
-    padding: min(var(--space-6), 24px);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
+    padding: var(--space-6) 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
     align-items: flex-start;
     gap: var(--space-4);
   }
@@ -716,11 +720,32 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: var(--space-8);
+    gap: var(--space-6);
     width: 100%;
     margin: 0 auto;
     overflow-wrap: anywhere;
     hyphens: auto;
+  }
+
+  .progress-guest-cue {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-3);
+    margin: calc(-1 * var(--space-4)) 0 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .progress-guest-cue .link {
+    color: var(--text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    text-decoration-color: var(--border-control);
+  }
+  .progress-guest-cue .link:hover,
+  .progress-guest-cue .link:focus-visible {
+    color: var(--accent);
+    text-decoration-color: currentColor;
   }
 
   .progress-subtitle {

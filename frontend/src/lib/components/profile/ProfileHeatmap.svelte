@@ -247,7 +247,7 @@
   }}
 />
 
-<section class="panel">
+<section class="panel panel--ledger profile-heatmap-section">
   <div class="flex items-center justify-between flex-wrap gap-3 mb-2">
     <h2 class="card-title">
       {dailyCounts.length === 0
@@ -498,7 +498,7 @@
     width: var(--heatmap-cell-size);
     height: var(--heatmap-cell-size);
     border-radius: var(--radius-xs);
-    border: 1px solid color-mix(in srgb, var(--border), transparent 45%);
+    border: 1px solid color-mix(in oklab, var(--border-card) 75%, transparent);
     background: var(--heat-0);
     display: inline-block;
   }
