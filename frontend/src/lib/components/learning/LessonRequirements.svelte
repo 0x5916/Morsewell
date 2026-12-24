@@ -28,7 +28,7 @@
   <summary class="training-disclosure">
     <span class="unlock-summary-title">{unlockTitle}</span>
     {#if summaryProgress}
-      <span class="unlock-summary-meta" aria-hidden="true">{summaryProgress}</span>
+      <span class="unlock-summary-meta" aria-hidden="true">· {summaryProgress}</span>
     {/if}
   </summary>
   <ul class="grid gap-6 list-none m-0 p-0" role="list">
@@ -67,7 +67,7 @@
 
 <style>
   .unlock-checks {
-    margin-top: var(--space-6);
+    margin-top: var(--space-4);
     padding-top: var(--space-3);
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
@@ -83,7 +83,7 @@
     font-weight: 500;
   }
   .unlock-summary-meta {
-    margin-inline-start: var(--space-3);
+    margin-inline-start: var(--space-2);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;

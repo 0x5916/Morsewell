@@ -606,8 +606,7 @@
     gap: var(--space-3);
   }
   .check-summary {
-    padding-top: var(--space-5);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    padding-top: var(--space-2);
   }
   .check-summary > a {
     justify-self: start;

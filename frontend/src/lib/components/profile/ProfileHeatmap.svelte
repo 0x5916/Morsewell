@@ -498,8 +498,8 @@
     width: var(--heatmap-cell-size);
     height: var(--heatmap-cell-size);
     border-radius: var(--radius-xs);
-    border: 1px solid color-mix(in oklab, var(--border-card) 75%, transparent);
-    background: var(--heat-0);
+    border: 1px solid color-mix(in oklab, var(--border-card) 90%, transparent);
+    background: var(--bg-surface);
     display: inline-block;
   }
   .profile-heatmap-cell.level-1,

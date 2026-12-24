@@ -380,8 +380,7 @@
     overflow-wrap: anywhere;
     padding: var(--space-3) var(--space-2);
     border: 0;
-    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
-    border-radius: 0;
+    border-radius: var(--radius-sm);
     background: transparent;
     height: 100%;
     transition:
@@ -390,10 +389,17 @@
   }
   .training-link:not(.training-link--recommended):hover {
     background: var(--bg-inset);
-    border-radius: var(--radius-sm);
   }
   .training-link:not(.training-link--recommended):active {
     background: var(--selection-bg);
+  }
+  .training-links li:not(:first-child) + li {
+    border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  }
+  @media (min-width: 36rem) {
+    .training-links li:not(:first-child) + li {
+      border-top: 0;
+    }
   }
   .training-link :global(svg) {
     color: var(--text-secondary);

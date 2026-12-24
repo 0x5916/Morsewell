@@ -409,7 +409,7 @@
     display: contents;
   }
   .progress-evidence {
-    gap: var(--space-5);
+    gap: var(--space-3);
   }
   .progress-evidence .recommendation {
     display: flex;
@@ -421,6 +421,15 @@
     background: transparent;
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 0;
+  }
+  .progress-evidence.secondary .recommendation h2 {
+    font-size: var(--text-base);
+  }
+  .progress-evidence .ui-disclosure > summary {
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text-secondary);
+    --disclosure-chevron: var(--text-secondary);
   }
   .secondary:not(.progress-evidence) {
     margin-top: var(--space-4);

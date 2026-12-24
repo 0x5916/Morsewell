@@ -102,10 +102,9 @@
 <style>
   .activity-ledger-card.progress-page {
     max-width: none;
-    padding: 0 0 var(--space-6);
+    padding: 0;
     background: transparent;
     border: 0;
-    border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 0;
   }
   .progress-page .ledger-head {

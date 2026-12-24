@@ -799,9 +799,7 @@
   }
   .audio-settings-summary {
     width: fit-content;
-    max-width: calc(100% - 1em);
-    margin-inline-start: 1em;
-    list-style-position: outside;
+    max-width: 100%;
     overflow-wrap: anywhere;
     hyphens: auto;
     min-height: var(--answer-target-min);
