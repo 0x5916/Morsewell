@@ -443,9 +443,10 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.65rem var(--space-4);
-    padding-bottom: var(--space-3);
+    gap: 0.65rem var(--space-3);
+    padding-bottom: 0;
     margin-bottom: var(--space-4);
+    border-bottom: 1px solid var(--border);
   }
 
   .filter-link {
@@ -454,12 +455,13 @@
     justify-content: center;
     min-width: 2.75rem;
     min-height: 2.75rem;
-    padding: 0.15rem 0 0.45rem;
+    padding: 0.25rem var(--space-2) 0.5rem;
     color: var(--text-secondary);
     font-size: var(--text-sm);
     font-weight: 500;
     line-height: var(--leading-snug);
     text-decoration: none;
+    transition: color var(--transition-fast) var(--ease-smooth);
   }
 
   .filter-link:hover {
@@ -552,7 +554,7 @@
     }
 
     .filter-link {
-      padding: 0.25rem 0.3rem;
+      padding: 0.25rem 0.35rem 0.45rem;
     }
   }
 </style>

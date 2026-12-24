@@ -894,6 +894,7 @@
           max="1"
           step="0.05"
           value={volume}
+          style:--range-fill={`${Math.round(volume * 100)}%`}
           oninput={(event) => {
             volume = event.currentTarget.valueAsNumber;
             saveDeviceVolume(volume);
@@ -1213,7 +1214,7 @@
       {@render lessonPreferenceForm()}
     </section>
   {:else}
-    <details class="settings-advanced" id="advanced-preferences">
+    <details class="settings-advanced ui-disclosure" id="advanced-preferences">
       <summary>{m.settings_advanced()}</summary>
       {@render lessonPreferenceForm()}
     </details>
@@ -1252,9 +1253,87 @@
   }
 
   #sound-defaults input[type='range'] {
-    min-height: var(--answer-target-min);
-    accent-color: var(--accent);
+    --thumb-size: 18px;
+    appearance: none;
+    width: 100%;
+    height: var(--answer-target-min);
+    margin: 0;
+    background: transparent;
     cursor: pointer;
+  }
+
+  #sound-defaults input[type='range']::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 3px;
+    background: linear-gradient(
+      to right,
+      var(--accent) 0%,
+      var(--accent) var(--range-fill, 100%),
+      var(--border) var(--range-fill, 100%),
+      var(--border) 100%
+    );
+  }
+
+  #sound-defaults input[type='range']::-moz-range-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--border);
+  }
+
+  #sound-defaults input[type='range']::-moz-range-progress {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+
+  #sound-defaults input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    box-sizing: border-box;
+    width: var(--thumb-size);
+    height: var(--thumb-size);
+    margin-top: -6px;
+    border-radius: 50%;
+    background-color: var(--thumb-fill, var(--temperature-thumb));
+    border: 1px solid var(--thumb-border, var(--temperature-thumb-border));
+    box-shadow: 0 0 0 1px var(--bg-base);
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+
+  #sound-defaults input[type='range']::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb-size);
+    height: var(--thumb-size);
+    border-radius: 50%;
+    background-color: var(--thumb-fill, var(--temperature-thumb));
+    border: 1px solid var(--thumb-border, var(--temperature-thumb-border));
+    box-shadow: 0 0 0 1px var(--bg-base);
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+
+  @media (hover: hover) {
+    #sound-defaults input[type='range']:hover {
+      --thumb-border: var(--accent);
+    }
+  }
+
+  #sound-defaults input[type='range']:is(:focus-visible, :active) {
+    --thumb-fill: var(--accent);
+    --thumb-border: var(--accent);
+  }
+
+  #sound-defaults input[type='range']:focus-visible {
+    outline: 2px solid var(--focus-color);
+    border-radius: var(--radius-sm);
+  }
+
+  @media (forced-colors: active) {
+    #sound-defaults input[type='range'] {
+      appearance: auto;
+    }
   }
 
   #sound-defaults .settings-action-row {

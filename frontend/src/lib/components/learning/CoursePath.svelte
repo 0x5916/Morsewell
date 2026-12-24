@@ -65,8 +65,10 @@
       <h2 class="mb-6 type-xl" id="course-heading">{m.lessons_course_heading()}</h2>
       {#if unlockedStep > 1}<p>{m.learn_unlocked_revisit()}</p>{/if}
       {#if !expanded}{@render lessons(nearbyStart, nearbyStart + 2)}{/if}
-      <details bind:open={expanded}>
-        <summary>{m.lessons_browse_all({ count: LESSONS.length })}</summary>
+      <details class="course-browse" bind:open={expanded}>
+        <summary class="training-disclosure"
+          >{m.lessons_browse_all({ count: LESSONS.length })}</summary
+        >
         {@render lessons(1, LESSONS.length)}
       </details>
     </section>
@@ -82,6 +84,7 @@
     min-width: 0;
   }
   summary {
+    --disclosure-chevron: var(--accent);
     min-height: var(--answer-target-min);
     padding-block: var(--space-3);
     margin-top: var(--space-4);

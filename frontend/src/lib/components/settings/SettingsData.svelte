@@ -103,7 +103,9 @@
   </p>
   <DeviceRecovery />
   <details class="cache-options mt-2" open={guest}>
-    <summary>{guest ? m.guest_progress() : m.settings_data_title()}</summary>
+    <summary class="training-disclosure"
+      >{guest ? m.guest_progress() : m.settings_data_title()}</summary
+    >
     {#if !guest}<p class="field-hint">{m.settings_data_description()}</p>{/if}
 
     <div class="flex flex-wrap items-center gap-4 mt-2">

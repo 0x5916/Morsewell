@@ -335,7 +335,7 @@
       {/if}
       {#if compact && bannerState.kind === 'guest-history'}
         <details class="migration-sync">
-          <summary>{m.migration_guest_sync_heading()}</summary>
+          <summary class="training-disclosure">{m.migration_guest_sync_heading()}</summary>
           <p class="migration-body">{m.migration_guest_sync_steps()}</p>
           {#if showFinishSaved && context.checkpointHref}
             <p class="migration-body">{m.migration_checkpoint_body()}</p>

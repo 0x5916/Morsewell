@@ -35,8 +35,8 @@
       </li>
     {/each}
   </ul>
-  <details class="calculation ui-disclosure">
-    <summary>{m.learn_unlock_calculation()}</summary>
+  <details class="calculation">
+    <summary class="training-disclosure">{m.learn_unlock_calculation()}</summary>
     <p class="mb-4 type-sm text-secondary">
       {m.learn_unlock_checks_hint({
         count: policy.minAttemptsForStability,

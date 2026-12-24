@@ -175,7 +175,9 @@
                 <tr
                   ><td colspan="2">
                     <details>
-                      <summary>{m.practice_diff_omitted_run({ count: row.count })}</summary>
+                      <summary class="training-disclosure"
+                        >{m.practice_diff_omitted_run({ count: row.count })}</summary
+                      >
                       <div class="omitted-groups flex flex-wrap gap-2 py-2">
                         {#each row.groups as group, groupIndex (groupIndex)}
                           <span
@@ -225,11 +227,11 @@
       {/if}
     </section>
     <details class="overlay-source">
-      <summary>{m.trainer_source_label()}</summary>
+      <summary class="training-disclosure">{m.trainer_source_label()}</summary>
       <p class="quote-text">{symbolLabel(sourceText)}</p>
     </details>
     <details class="overlay-source">
-      <summary>{m.practice_score_method()}</summary>
+      <summary class="training-disclosure">{m.practice_score_method()}</summary>
       <p class="overlay-rule m-0 type-xs text-secondary">
         {comparison.usesUnicodeUnits
           ? m.practice_score_unicode_explanation()

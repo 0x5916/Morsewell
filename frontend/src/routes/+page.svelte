@@ -379,9 +379,15 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     height: 100%;
+    transition:
+      background-color var(--transition-fast) var(--ease-smooth),
+      border-color var(--transition-fast) var(--ease-smooth);
   }
   .training-link:hover {
     background: var(--bg-inset);
+  }
+  .training-link:active {
+    background: var(--selection-bg);
   }
   .training-link :global(svg) {
     color: var(--accent);
