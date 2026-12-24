@@ -121,6 +121,9 @@
   }
   .progress-page .metric-label {
     justify-content: flex-start;
+    gap: 0;
+    --tip-trigger-justify: flex-start;
+    --tip-trigger-padding-start: 6px;
   }
   .progress-page .session-label {
     display: flex;
@@ -184,9 +187,17 @@
     grid-column: 3;
   }
 
+  .metric-val {
+    line-height: var(--leading-snug);
+  }
+
   .metric-val.is-unmeasured {
+    display: inline-flex;
+    align-items: center;
+    min-height: calc(var(--text-xl) * var(--leading-snug));
     font-family: var(--font-ui);
-    font-size: var(--text-sm);
+    font-size: var(--text-base);
+    line-height: var(--leading-snug);
     font-weight: 500;
     color: var(--text-muted);
   }
@@ -251,8 +262,16 @@
     .metric-val:not(.is-unmeasured) {
       white-space: nowrap;
     }
+    .metric-val.is-unmeasured {
+      min-height: 0;
+      font-size: var(--text-sm);
+      white-space: nowrap;
+    }
     .metric-label {
       justify-content: flex-start;
+      gap: 0;
+      --tip-trigger-justify: flex-start;
+      --tip-trigger-padding-start: 6px;
     }
     .session-label {
       display: flex;

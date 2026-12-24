@@ -183,11 +183,12 @@
     display: inline-flex;
     flex-direction: var(--tip-trigger-direction, row);
     align-items: center;
-    justify-content: center;
+    justify-content: var(--tip-trigger-justify, center);
     gap: var(--tip-trigger-gap, 0);
     width: var(--tip-trigger-size, 44px);
     height: var(--tip-trigger-size, 44px);
     padding: 0;
+    padding-inline-start: var(--tip-trigger-padding-start, 0);
     border: var(--tip-trigger-border, 0);
     border-radius: var(--radius-sm);
     color: var(--text-muted);
