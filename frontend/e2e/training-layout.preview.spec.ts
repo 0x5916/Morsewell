@@ -80,13 +80,12 @@ test.describe('training disclosures', () => {
       await page.emulateMedia({ colorScheme });
       await page.goto('/en/morse/learn');
       const requirements = page.locator('.unlock-checks');
-      await expect(requirements).toHaveJSProperty('open', true);
-      await requirements.locator(':scope > summary').tap();
+      await expect(requirements).toHaveJSProperty('open', false);
       await toggleSummary(requirements.locator(':scope > summary'), tab);
       await page.goto('/en/morse/practice');
       await toggleSummary(page.locator('.character-details > summary'), tab);
       const audio = page.locator('summary', { hasText: 'Audio settings' });
-      await expect(audio).toHaveCSS('font-size', '22px');
+      await expect(audio).toHaveCSS('font-size', '14px');
       await toggleSummary(audio, tab);
 
       await page.goto('/en/settings');

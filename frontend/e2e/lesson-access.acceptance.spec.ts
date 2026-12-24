@@ -53,6 +53,8 @@ test('guided access requirements remain available alongside an optional recall c
   ).toBeVisible();
   await expect(page.getByText(en.check_first_credit, { exact: true })).toBeVisible();
   const requirements = page.locator('details.unlock-checks');
+  await expect(requirements).toHaveJSProperty('open', false);
+  await requirements.locator(':scope > summary').click();
   await expect(requirements).toHaveJSProperty('open', true);
   await expect(requirements.locator('.check-character')).toHaveText(['R']);
   await expect(requirements.getByText('0 of 12 required')).toBeVisible();
@@ -87,6 +89,8 @@ test('a first guided introduction keeps the unlock breakdown and directs a one-s
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
   await page.goto('/en/morse/learn');
   const requirements = page.locator('details.unlock-checks');
+  await expect(requirements).toHaveJSProperty('open', false);
+  await requirements.locator(':scope > summary').click();
   await expect(requirements).toHaveJSProperty('open', true);
   await expect(requirements.locator('.check-character')).toHaveText(['K', 'M']);
   await page.goto('/en/morse/progress?view=characters');

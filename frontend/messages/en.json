@@ -849,7 +849,7 @@
   "mail_no_sent": "No sent messages yet.",
   "mail_queue_unconfirmed": "Submission could not be confirmed. Check Sent messages or retry this review.",
   "domain_recovery_title": "Recover history from the previous site",
-  "domain_recovery_hint": "Use your previous training browser, close other tabs, and copy your local history and settings.",
+  "domain_recovery_hint": "Use the same browser where you trained, close other tabs, and copy your local history and settings.",
   "domain_recovery_action": "Copy device history",
   "domain_recovery_done": "History copied. Reload this page to see the recovered data.",
   "domain_recovery_empty": "No new device data to copy.",
