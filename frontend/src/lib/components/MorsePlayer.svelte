@@ -452,9 +452,11 @@
               {#if practiceLayout}
                 <span>{m.practice_audio_heading()}</span>
                 <span class="audio-summary-inline" aria-hidden="true">
-                  · {settings.charWpm}/{settings.effWpm} WPM · {freq} Hz · {Math.round(
-                    volume * 100
-                  )}%
+                  · {settings.charWpm}/{settings.effWpm} WPM · {freq} Hz<span
+                    class="summary-volume"
+                  >
+                    · {Math.round(volume * 100)}%</span
+                  >
                 </span>
               {:else}
                 <SlidersHorizontal size={14} aria-hidden="true" />
@@ -779,6 +781,11 @@
     grid-column: 1;
     grid-row: 7;
     min-width: 0;
+  }
+  @media (max-width: 599px) {
+    .summary-volume {
+      display: none;
+    }
   }
   .audio-summary-inline {
     margin-inline-start: 0.35rem;

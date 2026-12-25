@@ -850,7 +850,6 @@
   .scope-chars-readout {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-4);
   }
@@ -921,8 +920,13 @@
     margin-inline-start: var(--space-2);
   }
   @media (max-width: 599px) {
+    .mode-pills {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
     .mode-pill {
-      flex: 1 1 calc(50% - 0.3rem);
+      overflow-wrap: anywhere;
       padding: 0 0.65rem;
       font-size: 0.8125rem;
     }
