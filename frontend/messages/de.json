@@ -739,7 +739,7 @@
   "migration_recover_cta": "Verlauf wiederherstellen",
   "migration_register_cta": "Konto erstellen",
   "migration_guest_history_title": "Hast du OpenCW schon genutzt?",
-  "migration_guest_history_body": "Dein Verlauf bleibt in diesem Browser und wird nicht automatisch übertragen.",
+  "migration_guest_history_body": "Dein Verlauf wird nicht automatisch übertragen.",
   "migration_guest_sync_heading": "So synchronisierst du deinen Verlauf",
   "migration_guest_sync_steps": "Erstelle ein Konto, importiere deine Gerätehistorie und prüfe, ob die Synchronisierung abgeschlossen ist.",
   "migration_checkpoint_body": "Auf diesem Gerät ist eine Lektion oder Übung noch offen. Schließe eine Gastsitzung ab, bevor du ihren Verlauf in dein Konto importierst.",

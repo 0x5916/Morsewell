@@ -739,7 +739,7 @@
   "migration_recover_cta": "復原歷史記錄",
   "migration_register_cta": "建立帳戶",
   "migration_guest_history_title": "以前用過 OpenCW？",
-  "migration_guest_history_body": "歷史記錄儲存在此瀏覽器中，不會自動遷移。",
+  "migration_guest_history_body": "歷史記錄不會自動遷移。",
   "migration_guest_sync_heading": "如何同步學習歷史",
   "migration_guest_sync_steps": "請建立帳戶、匯入裝置歷史，並確認同步完成。",
   "migration_checkpoint_body": "此裝置上有未完成的課程或練習。在將訪客歷史匯入帳戶之前，請先完成訪客工作階段。",

@@ -739,7 +739,7 @@
   "migration_recover_cta": "Recover history",
   "migration_register_cta": "Create account",
   "migration_guest_history_title": "Used OpenCW before?",
-  "migration_guest_history_body": "History stays in this browser and will not transfer automatically.",
+  "migration_guest_history_body": "History will not transfer automatically.",
   "migration_guest_sync_heading": "How to sync your history",
   "migration_guest_sync_steps": "Create an account, import your device history, and confirm synchronization.",
   "migration_checkpoint_body": "You have an unfinished lesson or practice session on this device. Complete a guest session before importing its history into your account.",

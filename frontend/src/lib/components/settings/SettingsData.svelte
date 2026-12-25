@@ -119,6 +119,7 @@
       <summary class="training-disclosure">{m.migration_guest_sync_heading()}</summary>
       <p class="field-hint">{m.migration_guest_history_body()}</p>
       <p class="field-hint">{m.migration_guest_sync_steps()}</p>
+      <p class="field-hint">{m.review_local_only()}</p>
       {#if guestCheckpointHref}
         <p class="field-hint mt-2">{m.migration_checkpoint_body()}</p>
         <a class="link standalone-target mt-1" href={localizedHref(guestCheckpointHref)}
