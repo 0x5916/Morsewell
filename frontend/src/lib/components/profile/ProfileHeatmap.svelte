@@ -27,7 +27,7 @@
   let heatmapScrollEl = $state<HTMLDivElement | null>(null);
   let viewportWidth = $state(0);
   let calendarWidth = $state(0);
-  const showScrollHint = $derived(viewportWidth > 0 && calendarWidth > viewportWidth);
+  const showScrollHint = $derived(viewportWidth > 0 && calendarWidth > viewportWidth + 1);
   let activeDateMs = $state<number | null>(null);
   let tooltipCell = $state<HeatmapCell | null>(null);
   let tooltipPanel = $state<HTMLSpanElement>();
@@ -568,6 +568,13 @@
   }
   .segmented-item {
     min-height: var(--answer-target-min);
+  }
+  @media (min-width: 1024px) {
+    .profile-heatmap-section {
+      --heatmap-cell-size: 0.8125rem;
+      --heatmap-gap: 0.1875rem;
+      --heatmap-month-height: 1.25rem;
+    }
   }
   @media (max-width: 599px) {
     .profile-heatmap-section {
