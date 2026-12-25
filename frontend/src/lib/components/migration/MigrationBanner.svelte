@@ -112,7 +112,6 @@
       bannerState.kind !== 'sync-failed'
     )
   );
-  const showFinishSaved = $derived(Boolean(bannerState?.showCheckpoint && context?.checkpointHref));
   const showRetry = $derived(
     Boolean(
       bannerState &&
@@ -299,27 +298,6 @@
             {/if}
             {@render recoveryLink()}
           </div>
-          {#if bannerState.kind === 'guest-history'}
-            <details class="migration-sync">
-              <summary class="training-disclosure">{m.migration_guest_sync_heading()}</summary>
-              <p class="migration-body">{m.migration_guest_sync_steps()}</p>
-              {#if showFinishSaved && context.checkpointHref}
-                <p class="migration-body">{m.migration_checkpoint_body()}</p>
-              {/if}
-              <div class="migration-actions">
-                {#if showFinishSaved && context.checkpointHref}
-                  <a class="link standalone-target" href={localizedHref(context.checkpointHref)}
-                    >{m.migration_finish_saved_cta()}</a
-                  >
-                {/if}
-                <a
-                  class="link standalone-target"
-                  href={`${localizedHref('/settings')}#sync-storage`}
-                  >{m.migration_sync_details_cta()}</a
-                >
-              </div>
-            </details>
-          {/if}
         </div>
       {:else}
         <h2 id="migration-banner-title">
@@ -432,19 +410,6 @@
     line-height: var(--leading-normal);
   }
 
-  .migration-sync {
-    grid-column: 1 / -1;
-    font-size: var(--text-sm);
-  }
-
-  .migration-sync summary {
-    width: fit-content;
-    min-height: var(--nav-control-height);
-    padding-block: var(--space-2);
-    cursor: pointer;
-    color: var(--text-secondary);
-  }
-
   .migration-actions {
     grid-column: 1 / -1;
     display: flex;
@@ -467,19 +432,19 @@
   }
 
   .compact {
-    margin: var(--space-8) auto 0;
+    margin: var(--space-6) auto var(--space-2);
     padding: var(--space-3) 0 0;
     max-width: var(--max-width-container);
     border: 0;
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 0;
     background: transparent;
-    align-items: start;
+    align-items: center;
   }
 
   :global(.page-content--home:has(.home-dashboard)) .compact {
     max-width: var(--max-width-narrow);
-    margin-top: var(--space-6);
+    margin-top: var(--space-5);
     padding-top: 0;
     border-top: 0;
   }
@@ -497,7 +462,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1) var(--space-2);
+    gap: 0 var(--space-2);
     padding-block: var(--space-1);
     min-width: 0;
   }
@@ -534,15 +499,15 @@
     text-decoration-color: currentColor;
   }
 
-  .compact .migration-sync {
-    grid-column: auto;
-    flex-basis: 100%;
-    font-size: var(--text-xs);
-  }
+  @media (max-width: 639px) {
+    .compact {
+      align-items: start;
+      margin-bottom: var(--space-4);
+    }
 
-  .compact .migration-sync summary {
-    padding-block: var(--space-1);
-    color: var(--text-muted);
+    :global(.page-content--home:has(.home-dashboard)) .compact {
+      margin-top: var(--space-4);
+    }
   }
 
   .migration-dismiss-quiet {

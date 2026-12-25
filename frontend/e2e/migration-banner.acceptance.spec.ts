@@ -51,12 +51,14 @@ test.describe('Morsewell migration data guidance', () => {
     });
   });
 
-  test('keeps guest recovery below the learning content and remembers dismissal across tabs', async ({
+  test('keeps guest recovery compact below learning content, clear of mobile tabs, and remembers dismissal across tabs', async ({
     page
   }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
     await resetAcceptance(page, 'Returning learner / populated history', /\/en$/);
     const banner = page.locator('.migration-banner[role="status"]');
     await expect(banner).toBeVisible();
+    await expect(banner.locator('details')).toHaveCount(0);
     const followsContent = await banner.evaluate((notice) =>
       Boolean(
         document.querySelector('.home-dashboard')!.compareDocumentPosition(notice) &
@@ -64,8 +66,13 @@ test.describe('Morsewell migration data guidance', () => {
       )
     );
     expect(followsContent).toBe(true);
-    await banner.getByText('How to sync your history', { exact: true }).press('Enter');
-    await expect(banner.getByText(/import your device history/)).toBeVisible();
+    const bannerBox = (await banner.boundingBox())!;
+    const tabsBox = (await page.locator('nav.bottom-nav').boundingBox())!;
+    expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(tabsBox.y);
+    for (const link of await banner.getByRole('link').all()) {
+      const box = (await link.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(43.99);
+    }
     await banner.getByRole('button', { name: 'Dismiss announcement' }).click();
     const secondTab = await page.context().newPage();
     await secondTab.goto('/en');
@@ -73,15 +80,19 @@ test.describe('Morsewell migration data guidance', () => {
     await expect(secondTab.locator('.migration-banner')).toHaveCount(0);
   });
 
-  test('recommends the saved passage while keeping guest import help within a disclosure', async ({
+  test('recommends the saved passage while keeping guest import help in Settings Sync & storage', async ({
     page
   }) => {
     await resetAcceptance(page, 'Guest with saved unfinished practice', /\/en$/);
     const banner = page.locator('.migration-banner[role="status"]');
     await expect(banner).toBeVisible();
-    await expect(banner.getByText(/before importing its history/)).toBeHidden();
-    await banner.getByText('How to sync your history', { exact: true }).click();
-    await expect(banner.getByText(/before importing its history/)).toBeVisible();
+    await expect(banner.locator('details')).toHaveCount(0);
+    await page.goto('/en/settings#sync-storage');
+    const syncSection = page.locator('#sync-storage');
+    await expect(syncSection.getByText(/before importing its history/)).toBeHidden();
+    await syncSection.getByText('How to sync your history', { exact: true }).click();
+    await expect(syncSection.getByText(/before importing its history/)).toBeVisible();
+    await page.goto('/en');
     await page.getByRole('link', { name: 'Continue saved passage', exact: true }).click();
     await expect(page).toHaveURL(/practice\?resume=copy/);
     await expect(page.getByRole('button', { name: 'Continue saved passage' })).toHaveCount(0);

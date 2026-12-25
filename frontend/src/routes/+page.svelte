@@ -635,6 +635,9 @@
     border-radius: var(--radius-md);
   }
   @media (max-width: 639px) {
+    .home-header {
+      margin-bottom: var(--space-4);
+    }
     .home-hero-card {
       grid-template-columns: auto minmax(0, 1fr);
       padding: var(--space-5);
@@ -660,9 +663,12 @@
       grid-template-columns: 1fr;
       gap: var(--space-3);
     }
+    .action-tile {
+      padding: var(--space-4);
+    }
     .home-pulse {
-      margin-top: var(--space-8);
-      padding-top: var(--space-5);
+      margin-top: var(--space-6);
+      padding-top: var(--space-4);
       flex-direction: column;
       align-items: flex-start;
       gap: var(--space-2);
