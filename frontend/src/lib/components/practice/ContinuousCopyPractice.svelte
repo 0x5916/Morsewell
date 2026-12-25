@@ -366,8 +366,8 @@
         {/each}
       </div>
 
-      <div class="scope-panel">
-        {#if context === 'groups'}
+      {#if context === 'groups'}
+        <div class="scope-panel">
           <div class="scope-head">
             <span class="scope-title">
               {isAllLessons
@@ -405,36 +405,34 @@
           </div>
           <div class="scope-chars-readout">
             <span class={['scope-chars-letters', currentLessonChars.length > 10 && 'is-dense']}>
-              {visibleScopeChars.join(' ')}{#if hiddenScopeCount > 0}<span class="scope-chars-more">
-                  · {m.practice_chars_more({ count: hiddenScopeCount })}</span
+              {visibleScopeChars.join(' ')}{#if hiddenScopeCount > 0}<span class="scope-chars-more"
+                  >{` · ${m.practice_chars_more({ count: hiddenScopeCount })}`}</span
                 >{/if}
             </span>
             <span class="scope-chars-count">
               {m.practice_character_count({ count: currentLessonChars.length })}
             </span>
           </div>
-        {:else}
-          <div class="scope-head">
-            <span class="scope-title">
-              {context === 'words'
-                ? m.practice_word_count()
-                : context === 'callsigns'
-                  ? m.practice_callsign_count()
-                  : m.context_contact()}
-            </span>
-          </div>
-          <div class="scope-passage-desc">
-            <span>
-              {context === 'words'
-                ? m.practice_words_summary()
-                : context === 'callsigns'
-                  ? m.practice_callsigns_summary()
-                  : m.practice_contact_summary()}
-            </span>
-            <span class="scope-passage-sample">{MODE_SAMPLES[context]}</span>
-          </div>
-        {/if}
-      </div>
+        </div>
+      {:else}
+        <div class="scope-passage">
+          <span class="scope-title">
+            {context === 'words'
+              ? m.practice_word_count()
+              : context === 'callsigns'
+                ? m.practice_callsign_count()
+                : m.context_contact()}
+          </span>
+          <p class="scope-passage-desc">
+            {context === 'words'
+              ? m.practice_words_summary()
+              : context === 'callsigns'
+                ? m.practice_callsigns_summary()
+                : m.practice_contact_summary()}
+          </p>
+          <p class="scope-passage-sample">{MODE_SAMPLES[context]}</p>
+        </div>
+      {/if}
     </div>
   {/snippet}
   <div class="passage-setup">
@@ -695,14 +693,16 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.45rem;
+    width: 100%;
   }
   .mode-pill {
     appearance: none;
+    flex: 1 1 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 2.75rem;
-    padding: 0 0.95rem;
+    padding: 0.35rem 0.95rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-card);
     background: var(--bg-surface);
@@ -710,6 +710,7 @@
     font-family: inherit;
     font-size: var(--text-sm);
     font-weight: 500;
+    text-align: center;
     cursor: pointer;
     transition:
       border-color var(--transition-fast),
@@ -879,16 +880,21 @@
     color: var(--text-muted);
     white-space: nowrap;
   }
-  .scope-passage-desc {
+  .scope-passage {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-2);
+    flex-direction: column;
+    gap: 0.35rem;
+    padding-block: var(--space-1);
+  }
+  .scope-passage-desc {
+    margin: 0;
     font-size: var(--text-sm);
     color: var(--text-secondary);
+    line-height: var(--leading-normal);
   }
   .scope-passage-sample {
+    margin: 0;
+    padding-top: var(--space-1);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     color: var(--text-muted);
@@ -927,7 +933,7 @@
     }
     .mode-pill {
       overflow-wrap: anywhere;
-      padding: 0 0.65rem;
+      padding: 0.35rem 0.65rem;
       font-size: 0.8125rem;
     }
     .scope-panel {

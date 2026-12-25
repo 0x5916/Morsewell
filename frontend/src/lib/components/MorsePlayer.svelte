@@ -452,10 +452,8 @@
               {#if practiceLayout}
                 <span>{m.practice_audio_heading()}</span>
                 <span class="audio-summary-inline" aria-hidden="true">
-                  · {settings.charWpm}/{settings.effWpm} WPM · {freq} Hz<span
-                    class="summary-volume"
-                  >
-                    · {Math.round(volume * 100)}%</span
+                  · {settings.charWpm}/{settings.effWpm} WPM · {freq} Hz<span class="summary-volume"
+                    >{` · ${Math.round(volume * 100)}%`}</span
                   >
                 </span>
               {:else}
