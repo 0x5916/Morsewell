@@ -505,7 +505,7 @@
   .compact h2 {
     grid-area: auto;
     font-size: var(--text-xs);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-secondary);
   }
 
