@@ -99,7 +99,7 @@
     flex-wrap: wrap;
     gap: 0.15rem 0.75rem;
     width: calc(100% - 1.35rem);
-    vertical-align: middle;
+    vertical-align: top;
   }
   .unlock-summary-title {
     color: var(--text-primary);

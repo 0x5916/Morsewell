@@ -171,10 +171,10 @@
 
   .metric-label {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: flex-start;
     min-height: 2.75rem;
-    gap: var(--space-1);
+    gap: 0.15rem;
     font-size: var(--text-xs);
     color: var(--text-muted);
     font-weight: 500;
@@ -182,6 +182,8 @@
     text-transform: none;
     line-height: 1.3;
     align-self: end;
+    overflow-wrap: normal;
+    hyphens: none;
     --tip-trigger-size: 44px;
     --tip-trigger-justify: flex-start;
     --tip-trigger-padding-start: 4px;
@@ -189,7 +191,7 @@
 
   .session-label {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     width: 100%;
   }
 
@@ -253,6 +255,13 @@
   @container activity (width < 36rem) {
     .ledger-metrics {
       gap: 0.25rem var(--space-3);
+    }
+    .metric-label {
+      flex-wrap: wrap;
+      align-items: center;
+      row-gap: 0;
+      --tip-trigger-size: 32px;
+      --tip-trigger-padding-start: 2px;
     }
     .metric-val {
       font-size: 1.5rem;

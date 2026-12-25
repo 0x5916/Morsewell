@@ -150,6 +150,9 @@
               {m.check_extra_prompts({ count: LEARNING_POLICY.anchorCount })}
             </p>{/if}
           <p>{m.mixed_support_hint()}</p>
+          {#if snapshot.coverage === 'local-only'}
+            <p class="supporting">{m.learning_coverage_local()}</p>
+          {/if}
           {#if recommendationLocked}
             <p role="status">{m.learning_next_locked({ step: primary.lesson ?? 1 })}</p>
             <div>
@@ -226,7 +229,7 @@
   {#if !compact && !progressView && snapshot.historyStatus === 'incomplete'}<p role="status">
       {m.learning_coverage_partial()}
     </p>
-  {:else if !compact && !progressView && snapshot.coverage === 'local-only'}<p
+  {:else if !compact && !progressView && !(secondary && checkTargets) && snapshot.coverage === 'local-only'}<p
       class="supporting type-sm"
     >
       {m.learning_coverage_local()}
@@ -505,7 +508,7 @@
     flex-wrap: wrap;
     gap: 0.15rem 0.75rem;
     width: calc(100% - 1.35rem);
-    vertical-align: middle;
+    vertical-align: top;
   }
   .disclosure-title {
     color: var(--text-primary);

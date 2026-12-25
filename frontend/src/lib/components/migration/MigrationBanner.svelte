@@ -479,6 +479,7 @@
 
   :global(.page-content--home:has(.home-dashboard)) .compact {
     max-width: var(--max-width-narrow);
+    margin-top: var(--space-6);
     padding-top: 0;
     border-top: 0;
   }
@@ -497,7 +498,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-1) var(--space-2);
-    padding-block: var(--space-2);
+    padding-block: var(--space-1);
     min-width: 0;
   }
 
