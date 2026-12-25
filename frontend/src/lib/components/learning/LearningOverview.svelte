@@ -193,15 +193,16 @@
     {:else if secondary && checkTargets && !compact && !details}
       <details class="optional-check-disclosure">
         <summary class="training-disclosure">
-          <span class="disclosure-row">
-            <span class="disclosure-title"
-              >{m.optional_check_targets({
-                characters: checkTargets.split('').join(', ')
-              })}</span
-            >
-            <span class="disclosure-meta" aria-hidden="true"
-              >{m.check_entry_facts({ count: promptCount, speed: snapshot.profile.charWpm })}</span
-            >
+          <span class="disclosure-title"
+            >{m.optional_check_targets({
+              characters: checkTargets.split('').join(', ')
+            })}</span
+          >
+          <span class="disclosure-meta" aria-hidden="true">
+            · {m.check_entry_facts({
+              count: promptCount,
+              speed: snapshot.profile.charWpm
+            })}
           </span>
         </summary>
         <div class="optional-check-body">
@@ -653,63 +654,56 @@
     gap: var(--space-2);
   }
   .optional-check-disclosure {
-    container-type: inline-size;
     width: 100%;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-    overflow: hidden;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
   }
   .optional-check-disclosure > summary {
-    position: relative;
-    min-height: 3rem;
-    padding: 0.7rem 0.95rem 0.7rem 2.05rem;
+    width: fit-content;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+    min-height: var(--answer-target-min);
+    padding: var(--space-2) var(--space-2);
+    margin-inline: calc(-1 * var(--space-2));
+    border-radius: var(--radius-sm);
     color: var(--text-primary);
     font-size: var(--text-sm);
     font-weight: 500;
+    line-height: var(--leading-snug);
     transition: background-color var(--transition-fast);
-  }
-  .optional-check-disclosure > summary::before {
-    position: absolute;
-    inset-inline-start: 0.95rem;
-    top: 1.15rem;
-    margin: 0;
   }
   .optional-check-disclosure > summary:hover {
     background: var(--bg-inset);
-  }
-  .disclosure-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.2rem 0.75rem;
-    width: 100%;
   }
   .disclosure-title {
     color: var(--text-primary);
     font-weight: 500;
   }
   .disclosure-meta {
-    flex-shrink: 0;
+    display: inline-block;
+    max-width: 100%;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
+    font-weight: 400;
     color: var(--text-muted);
-    white-space: nowrap;
   }
-  @container (width < 16rem) {
-    .disclosure-meta {
-      white-space: normal;
-    }
+  .optional-check-disclosure[open] .disclosure-meta {
+    opacity: 0.55;
   }
   .optional-check-body {
-    padding: 0.25rem 0.95rem 1rem 2.05rem;
+    max-width: 36rem;
+    padding: var(--space-2) 0 var(--space-3) 1.35rem;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     font-size: var(--text-sm);
     color: var(--text-secondary);
+  }
+  .optional-check-body p {
+    margin: 0;
   }
   .secondary:not(.progress-evidence) .recommendation h2 {
     font-size: var(--text-base);

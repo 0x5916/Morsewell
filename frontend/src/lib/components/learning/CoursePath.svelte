@@ -43,7 +43,7 @@
 </script>
 
 {#snippet lessons(start: number, end: number)}
-  <ol class="course-list grid gap-2 list-none m-0 p-0" {start} role="list">
+  <ol class="course-list grid gap-1 list-none m-0 p-0" {start} role="list">
     {#each LESSONS.slice(start - 1, end) as chars, idx (start + idx)}
       {@const stepNum = start + idx}
       <li>
@@ -126,7 +126,7 @@
   .path-panel {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-1);
     padding: 0;
     background: transparent;
     border: 0;
@@ -138,11 +138,22 @@
     gap: var(--space-6);
     min-width: 0;
   }
+  .current-content :global(.learning-overview.secondary:has(> .optional-check-disclosure)) {
+    margin-top: var(--space-2);
+    padding-top: var(--space-4);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
   .requirements-wrap {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
     min-width: 0;
+  }
+  .current-content:not(:has(:global(.optional-check-disclosure)))
+    + .requirements-wrap:has(> :global(*)) {
+    margin-top: 1.75rem;
+    padding-top: var(--space-4);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
   .course-rail {
     display: flex;
@@ -167,8 +178,11 @@
   }
   summary {
     --disclosure-chevron: var(--text-secondary);
+    width: fit-content;
+    max-width: 100%;
     min-height: var(--nav-control-height);
-    padding: var(--space-2) 0.35rem;
+    padding: var(--space-2) var(--space-2);
+    margin-inline: calc(-1 * var(--space-2));
     color: var(--text-secondary);
     font-size: var(--text-sm);
     font-weight: 500;

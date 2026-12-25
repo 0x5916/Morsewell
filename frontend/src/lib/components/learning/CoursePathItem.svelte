@@ -32,7 +32,9 @@
 {#snippet details()}
   <div class="node-details flex flex-col min-w-0">
     <div class="flex items-baseline flex-wrap gap-2">
-      <span class="type-xs text-muted">{m.learn_path_lesson({ step })}</span>
+      <span class={['step-label type-xs', isCurrent ? 'is-current-label' : 'text-muted']}
+        >{m.learn_path_lesson({ step })}</span
+      >
       <span class="char-label">{characterLabel}</span>
     </div>
     <span class={isInteractive ? `status-text status-text-${status}` : 'sr-only'}
@@ -78,34 +80,30 @@
   .path-item {
     display: grid;
     grid-template-columns: 1.5rem minmax(0, 1fr);
-    width: 100%;
+    width: calc(100% + 2 * var(--space-2));
+    margin-inline: calc(-1 * var(--space-2));
     min-height: var(--answer-target-min);
     text-align: left;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.7rem 0.85rem;
+    padding: 0.55rem var(--space-2);
     background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    transition:
-      background-color var(--transition-fast),
-      border-color var(--transition-fast);
+    border: 0;
+    border-radius: var(--radius-sm);
+    transition: background-color var(--transition-fast);
   }
 
   .is-interactive:hover {
-    background-color: var(--bg-surface);
-    border-color: var(--border-card);
+    background-color: var(--bg-inset);
   }
 
-  /* Matte tonal highlight for Current lesson — zero accent stripe */
   .is-current {
-    background-color: var(--bg-surface);
-    border-color: var(--border-card);
     color: var(--text-primary);
   }
 
-  .is-current:hover {
-    border-color: var(--border-control);
+  .is-current-label {
+    color: var(--text-secondary);
+    font-weight: 600;
   }
 
   .node-icon {
@@ -120,7 +118,7 @@
   }
 
   .status-current {
-    color: var(--text-primary);
+    color: var(--accent);
   }
 
   .status-review {
@@ -145,7 +143,7 @@
 
   .is-locked .char-label {
     color: var(--text-secondary);
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .status-text {
@@ -158,7 +156,7 @@
   }
 
   .status-text-current {
-    color: var(--text-primary);
+    color: var(--accent);
     font-weight: 500;
   }
 

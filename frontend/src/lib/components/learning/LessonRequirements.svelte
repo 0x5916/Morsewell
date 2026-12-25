@@ -26,12 +26,10 @@
 
 <details open={defaultOpen} class="unlock-checks text-start">
   <summary class="training-disclosure">
-    <span class="unlock-summary-row">
-      <span class="unlock-summary-title">{unlockTitle}</span>
-      {#if summaryProgress}
-        <span class="unlock-summary-meta" aria-hidden="true">{summaryProgress}</span>
-      {/if}
-    </span>
+    <span class="unlock-summary-title">{unlockTitle}</span>
+    {#if summaryProgress}
+      <span class="unlock-summary-meta" aria-hidden="true">· {summaryProgress}</span>
+    {/if}
   </summary>
   <div class="unlock-checks-body">
     <ul class="grid gap-5 list-none m-0 p-0" role="list">
@@ -71,62 +69,52 @@
 
 <style>
   .unlock-checks {
-    container-type: inline-size;
     width: 100%;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-    overflow: hidden;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
   }
   .check-character {
     font-family: var(--font-mono);
     font-weight: 700;
   }
   .unlock-checks > summary {
-    position: relative;
-    min-height: 3rem;
-    padding: 0.7rem 0.95rem 0.7rem 2.05rem;
+    width: fit-content;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+    min-height: var(--answer-target-min);
+    padding: var(--space-2) var(--space-2);
+    margin-inline: calc(-1 * var(--space-2));
+    border-radius: var(--radius-sm);
     color: var(--text-primary);
     font-size: var(--text-sm);
     font-weight: 500;
+    line-height: var(--leading-snug);
     transition: background-color var(--transition-fast);
-  }
-  .unlock-checks > summary::before {
-    position: absolute;
-    inset-inline-start: 0.95rem;
-    top: 1.15rem;
-    margin: 0;
   }
   .unlock-checks > summary:hover {
     background: var(--bg-inset);
-  }
-  .unlock-summary-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.2rem 0.75rem;
-    width: 100%;
   }
   .unlock-summary-title {
     color: var(--text-primary);
     font-weight: 500;
   }
   .unlock-summary-meta {
-    flex-shrink: 0;
+    display: inline-block;
+    max-width: 100%;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
+    font-weight: 400;
     color: var(--text-muted);
-    white-space: nowrap;
   }
-  @container (width < 16rem) {
-    .unlock-summary-meta {
-      white-space: normal;
-    }
+  .unlock-checks[open] .unlock-summary-meta {
+    opacity: 0.55;
   }
   .unlock-checks-body {
-    padding: 0.35rem 0.95rem 1rem 2.05rem;
+    max-width: 34rem;
+    padding: var(--space-3) 0 var(--space-3) 1.35rem;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
