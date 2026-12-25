@@ -403,9 +403,9 @@
           aria-label={started && !paused ? m.player_pause() : effectivePlayLabel}
         >
           {#if started && !paused}
-            <Pause size={16} />
+            <Pause size={16} aria-hidden="true" />
           {:else}
-            <Play size={16} fill="currentColor" />
+            <Play size={practiceStart ? 18 : 16} aria-hidden="true" />
           {/if}
           <span class="player-play-label grid min-w-0 text-center">
             {#each reservedPlayLabels as reservedLabel (reservedLabel)}
@@ -638,6 +638,7 @@
   .player-play-btn {
     flex: 0 0 auto;
     max-width: 100%;
+    gap: var(--space-2);
   }
 
   .player-play-label > span {

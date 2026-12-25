@@ -299,6 +299,13 @@
   .settings-content :global(details[id]) {
     scroll-margin-block-start: var(--settings-offset);
   }
+  .settings-content :global(:is(h1, h2, h3)[tabindex='-1']:focus:not(:focus-visible)) {
+    outline: none;
+  }
+  .settings-content :global(:is(h1, h2, h3)[tabindex='-1']:focus-visible) {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 2px;
+  }
   @media (width < 960px) {
     .settings-layout:not(.detail) .settings-content {
       display: none;

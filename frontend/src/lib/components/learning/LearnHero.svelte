@@ -118,7 +118,7 @@
   </div>
   <div class="hero-actions">
     <button type="button" class={actionClass} onclick={() => onStart(lessonStep)}>
-      <Play size={16} fill="currentColor" aria-hidden="true" />
+      <Play size={18} aria-hidden="true" />
       <span>{m.learn_start_action({ step: lessonStep })}</span>
     </button>
   </div>
@@ -161,7 +161,7 @@
         disabled={sessionActionPending}
         onclick={() => onResume(resumableSessionId)}
       >
-        <Play size={16} fill="currentColor" aria-hidden="true" />
+        <Play size={18} aria-hidden="true" />
         <span>{m.learn_restart_action()}</span>
       </button>
       <button
@@ -202,7 +202,7 @@
     </div>
     <div class="hero-actions">
       <button type="button" class={actionClass} onclick={() => onStart(LESSONS.length)}>
-        <Play size={16} fill="currentColor" aria-hidden="true" />
+        <Play size={18} aria-hidden="true" />
         <span>{m.learn_complete_action()}</span>
       </button>
     </div>

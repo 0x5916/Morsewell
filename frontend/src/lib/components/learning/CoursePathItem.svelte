@@ -56,8 +56,7 @@
   >
     <div class="node-icon status-{status}" aria-hidden="true">
       {#if status === 'stable'}<Check size={16} />{:else if isCurrent}<Play
-          size={14}
-          fill="currentColor"
+          size={16}
         />{:else if status === 'review'}<RotateCcw size={15} />{:else}<ChevronRight
           size={16}
         />{/if}
@@ -101,12 +100,12 @@
   /* Matte tonal highlight for Current lesson — zero accent stripe */
   .is-current {
     background-color: var(--bg-surface);
-    border-color: var(--border-control);
+    border-color: var(--border-card);
     color: var(--text-primary);
   }
 
   .is-current:hover {
-    border-color: var(--border-control-hover);
+    border-color: var(--border-control);
   }
 
   .node-icon {

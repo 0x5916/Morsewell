@@ -103,7 +103,7 @@
   --bg-inset: color-mix(in oklab, var(--bg-surface), var(--border) 70%);
   --border-subtle: var(--border);
   --border-card: color-mix(in oklab, var(--border), var(--text-secondary) 14%);
-  --border-control: color-mix(in oklab, var(--text-secondary), var(--border-card) 35%);
+  --border-control: color-mix(in oklab, var(--text-secondary), var(--bg-base) 12%);
   --border-control-hover: var(--text-label);
   --text-muted: var(--text-secondary);
   --text-label: color-mix(in oklab, var(--text-secondary), var(--text-primary) 28%);
@@ -298,7 +298,7 @@
   --target-bg-base: #f7f6f3;
   --target-bg-surface: #ffffff;
   --target-input-bg: #fbfaf8;
-  --target-border: #dfd9ce;
+  --target-border: #e7e4dd;
   --target-selection-bg: #eae7e1;
   --target-text-primary: #1c1a18;
   --target-text-secondary: #6d6860;

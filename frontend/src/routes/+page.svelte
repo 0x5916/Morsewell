@@ -87,6 +87,17 @@
       historyFailed: learningData.phase === 'failed'
     })
   );
+  const heroSubtitleParts = $derived.by(() => {
+    const sub = hero.subtitle;
+    if (!sub) return null;
+    const match = /\d+(?:\/\d+)?\s+WPM/.exec(sub);
+    if (!match) return { before: sub, speed: '', after: '' };
+    return {
+      before: sub.slice(0, match.index),
+      speed: match[0],
+      after: sub.slice(match.index + match[0].length)
+    };
+  });
   const totalCourseChars = LESSONS.join('').length;
 
   async function loadHome() {
@@ -285,10 +296,16 @@
       </div>
       <div class="home-hero-copy">
         <h2 class="home-hero-title">{hero.heading}</h2>
-        {#if hero.subtitle}<p class="home-hero-sub">{hero.subtitle}</p>{/if}
+        {#if heroSubtitleParts}
+          <p class="home-hero-sub">
+            {heroSubtitleParts.before}{#if heroSubtitleParts.speed}<span class="home-hero-speed"
+                >{heroSubtitleParts.speed}</span
+              >{/if}{heroSubtitleParts.after}
+          </p>
+        {/if}
       </div>
       <a class="btn-cta home-hero-cta" href={href(hero.path)} onclick={prepareCheckLink}>
-        {#if hero.showPlayIcon}<Play size={16} fill="currentColor" aria-hidden="true" />{/if}
+        {#if hero.showPlayIcon}<Play size={18} aria-hidden="true" />{/if}
         <span>{hero.ctaLabel}</span>
       </a>
     </div>
@@ -475,6 +492,9 @@
     color: var(--text-secondary);
     line-height: var(--leading-snug);
     overflow-wrap: anywhere;
+  }
+  .home-hero-speed {
+    white-space: nowrap;
   }
   .home-hero-cta {
     min-height: 3.125rem;
