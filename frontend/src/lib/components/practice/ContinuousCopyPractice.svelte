@@ -73,8 +73,22 @@
   let lessonText = $derived(attempt.exercise.text);
 
   let context = $state<PracticeContext>('groups');
+  let savedLessonBeforeAll = $state(1);
   let editSetup = $state(false);
   const setupId = $props.id();
+  const MAX_VISIBLE_SCOPE_CHARS = 14;
+  const allCourseCharCount = LESSONS.join('').length;
+  const PRACTICE_MODES: { value: PracticeContext; label: () => string }[] = [
+    { value: 'groups', label: m.context_groups },
+    { value: 'words', label: m.context_words },
+    { value: 'callsigns', label: m.context_callsigns },
+    { value: 'contact', label: m.context_contact }
+  ];
+  const MODE_SAMPLES: Record<Exclude<PracticeContext, 'groups'>, string> = {
+    words: 'THE · AND · FOR · YOU · WITH · COPY',
+    callsigns: 'K7M · W1AW · G3R · JA1 · VE3 · DL2',
+    contact: 'CQ CQ DE W1AW · RST 599 · QTH CT · K'
+  };
   let inputText = $state('');
   let result = $derived(attempt.review?.result.accuracy ?? -1);
   let showOverlay = $state(false);
@@ -125,6 +139,11 @@
   });
 
   let currentLessonChars = $derived(getLessonCharacterSet(activeLesson));
+  let isAllLessons = $derived(activeLesson === LESSONS.length);
+  let visibleScopeChars = $derived(currentLessonChars.slice(0, MAX_VISIBLE_SCOPE_CHARS));
+  let hiddenScopeCount = $derived(
+    Math.max(0, currentLessonChars.length - visibleScopeChars.length)
+  );
 
   /** Keep the learner's copy field above the pinned keyboard tray. */
   function keepCopyAboveDock() {
@@ -227,29 +246,34 @@
     if (!destroyed) player?.focusPlay();
   }
 
-  async function applySelection(select: HTMLSelectElement, nextLesson = activeLesson) {
+  async function applySelection(nextLesson = activeLesson) {
     onSetup?.(context, nextLesson);
     regenerate(nextLesson);
     await tick();
-    if (!destroyed && !select.isConnected) player?.focusPlay();
   }
 
-  async function selectContext(event: Event) {
-    const select = event.currentTarget as HTMLSelectElement;
-    const next = select.value as PracticeContext;
-    select.value = context;
+  async function selectContext(next: PracticeContext) {
     if (next !== context && (await confirmReplaceExercise())) {
       context = next;
-      await applySelection(select);
+      await applySelection();
     }
   }
 
-  async function selectLesson(event: Event) {
-    const select = event.currentTarget as HTMLSelectElement;
-    const nextLesson = Number(select.value);
-    select.value = String(activeLesson);
-    if (nextLesson !== activeLesson && (await confirmReplaceExercise()))
-      await applySelection(select, nextLesson);
+  async function selectLesson(nextLesson: number) {
+    const clamped = Math.max(1, Math.min(LESSONS.length, nextLesson));
+    if (clamped !== activeLesson && (await confirmReplaceExercise())) {
+      if (clamped < LESSONS.length) savedLessonBeforeAll = clamped;
+      await applySelection(clamped);
+    }
+  }
+
+  async function toggleAllLessons() {
+    if (isAllLessons) {
+      await selectLesson(Math.min(savedLessonBeforeAll, LESSONS.length - 1));
+    } else {
+      savedLessonBeforeAll = activeLesson;
+      await selectLesson(LESSONS.length);
+    }
   }
 
   export function focusCopy() {
@@ -327,66 +351,99 @@
   {@attach attachPracticeViewport}
 >
   {#snippet selectors()}
-    <div class="console-head grid gap-4 items-center">
-      <label class="field"
-        ><span class="label-text">{m.context_label()}</span><select
-          class="select"
-          value={context}
-          onchange={selectContext}
-          disabled={savePending}
-        >
-          <option value="groups">{m.context_groups()}</option><option value="words"
-            >{m.context_words()}</option
-          ><option value="callsigns">{m.context_callsigns()}</option><option value="contact"
-            >{m.context_contact()}</option
-          >
-        </select></label
-      >
-      {#if context === 'groups'}
-        <label class="field">
-          <span class="label-text">{m.trainer_current_lesson()}</span>
-          <select
-            class="select"
-            value={activeLesson}
-            onchange={selectLesson}
+    <div class="instrument-cluster">
+      <div class="mode-pills" role="group" aria-label={m.context_label()}>
+        {#each PRACTICE_MODES as mode (mode.value)}
+          <button
+            type="button"
+            class="mode-pill"
+            aria-pressed={context === mode.value}
             disabled={savePending}
+            onclick={() => void selectContext(mode.value)}
           >
-            {#each LESSONS as characters, index (index)}
-              <option value={index + 1}
-                >{index === LESSONS.length - 1
-                  ? m.practice_all_characters({
-                      count: getLessonCharacterSet(LESSONS.length).length
-                    })
-                  : m.practice_lesson_adds({
-                      step: index + 1,
-                      characters: characters.split('').join(', ')
-                    })}</option
+            {mode.label()}
+          </button>
+        {/each}
+      </div>
+
+      <div class="scope-panel">
+        {#if context === 'groups'}
+          <div class="scope-head">
+            <span class="scope-title">
+              {isAllLessons
+                ? m.practice_scope_all({ count: currentLessonChars.length })
+                : m.practice_scope_through({ step: activeLesson })}
+            </span>
+            <div class="scope-controls">
+              <div class="lesson-stepper" role="group" aria-label={m.trainer_current_lesson()}>
+                <button
+                  type="button"
+                  class="stepper-btn"
+                  aria-label={m.practice_prev_lesson()}
+                  disabled={savePending || activeLesson <= 1}
+                  onclick={() => void selectLesson(activeLesson - 1)}>−</button
+                >
+                <span class="stepper-readout">{m.learn_path_lesson({ step: activeLesson })}</span>
+                <button
+                  type="button"
+                  class="stepper-btn"
+                  aria-label={m.practice_next_lesson()}
+                  disabled={savePending || activeLesson >= LESSONS.length}
+                  onclick={() => void selectLesson(activeLesson + 1)}>+</button
+                >
+              </div>
+              <button
+                type="button"
+                class="scope-all-btn"
+                aria-pressed={isAllLessons}
+                disabled={savePending}
+                onclick={() => void toggleAllLessons()}
               >
-            {/each}
-          </select>
-        </label>
-        <details class="character-details type-sm">
-          <summary class="training-disclosure"
-            >{m.practice_character_count({ count: currentLessonChars.length })}</summary
-          >
-          <p>{currentLessonChars.join(' ')}</p>
-        </details>
-      {:else}
-        <p class="character-details type-sm">
-          {context === 'words'
-            ? m.practice_word_count()
-            : context === 'callsigns'
-              ? m.practice_callsign_count()
-              : m.practice_contact_description()}
-        </p>
-      {/if}
+                {m.practice_all_short({ count: allCourseCharCount })}
+              </button>
+            </div>
+          </div>
+          <div class="scope-chars-readout">
+            <span class={['scope-chars-letters', currentLessonChars.length > 10 && 'is-dense']}>
+              {visibleScopeChars.join(' ')}{#if hiddenScopeCount > 0}<span class="scope-chars-more">
+                  · {m.practice_chars_more({ count: hiddenScopeCount })}</span
+                >{/if}
+            </span>
+            <span class="scope-chars-count">
+              {m.practice_character_count({ count: currentLessonChars.length })}
+            </span>
+          </div>
+        {:else}
+          <div class="scope-head">
+            <span class="scope-title">
+              {context === 'words'
+                ? m.practice_word_count()
+                : context === 'callsigns'
+                  ? m.practice_callsign_count()
+                  : m.context_contact()}
+            </span>
+          </div>
+          <div class="scope-passage-desc">
+            <span>
+              {context === 'words'
+                ? m.practice_words_summary()
+                : context === 'callsigns'
+                  ? m.practice_callsigns_summary()
+                  : m.practice_contact_summary()}
+            </span>
+            <span class="scope-passage-sample">{MODE_SAMPLES[context]}</span>
+          </div>
+        {/if}
+      </div>
     </div>
   {/snippet}
   <div class="passage-setup">
     {#if sessionStarted}
       <details class="setup-details">
         <summary class="training-disclosure">{setupLabel}</summary>
-        {@render selectors()}
+        <div class="setup-details-body">
+          {@render selectors()}
+        </div>
       </details>
     {:else}
       <div class="compact-setup">
@@ -416,17 +473,19 @@
   {#if sessionStarted}
     <p class="session-state" role="status">{playbackStatus}</p>
   {:else if lessonText}
-    <p class="session-state ready-cue">
-      <span class="audio-length inline-flex items-center gap-1 tabular-nums"
-        ><Clock3 size={16} aria-hidden="true" /><span class="sr-only"
+    <p class="session-state copy-cue-ready">
+      {context === 'groups' ? m.practice_groups_cue() : m.practice_passage_cue()}
+    </p>
+  {/if}
+  {#snippet readyDuration()}
+    {#if lessonText}
+      <span class="audio-length inline-flex items-center gap-1.5 font-mono tabular-nums"
+        ><Clock3 size={15} aria-hidden="true" /><span class="sr-only"
           >{m.practice_audio_length()}
         </span>{formatClock(attempt.duration)}</span
       >
-      <span class="copy-cue"
-        >{context === 'groups' ? m.practice_groups_cue() : m.practice_passage_cue()}</span
-      >
-    </p>
-  {/if}
+    {/if}
+  {/snippet}
   {#snippet answerActions()}
     {#if sessionStarted && result < 0}
       <button
@@ -523,6 +582,7 @@
         onSettingsInput={() => regenerate()}
         showSettings
         practiceLayout
+        readyMeta={readyDuration}
         afterTransport={answerControls}
         playTone={sessionStarted ? 'quiet' : 'primary'}
         showTransportExtras={transportLive}
@@ -622,64 +682,256 @@
     .ready-selectors:not(.editing) {
       display: none;
     }
-    .session-state.ready-cue {
-      display: contents;
-    }
-    .ready-cue .audio-length,
-    .ready-cue .copy-cue {
-      grid-column: 1;
-      margin-inline: var(--practice-card-padding);
-    }
-    .ready-cue .audio-length {
-      grid-row: 2;
-      margin-bottom: var(--space-2);
-    }
-    .ready-cue .copy-cue {
-      grid-row: 5;
-      margin-bottom: var(--practice-card-padding);
+    .copy-cue-ready {
       font-size: var(--text-sm);
     }
+  }
+  .instrument-cluster {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .mode-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+  .mode-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    padding: 0 0.95rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-card);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      border-color var(--transition-fast),
+      background-color var(--transition-fast),
+      color var(--transition-fast);
+  }
+  .mode-pill:hover:not(:disabled) {
+    border-color: var(--border-control);
+    color: var(--text-primary);
+  }
+  .mode-pill[aria-pressed='true'] {
+    background: var(--selection-bg);
+    border-color: var(--border-control);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .mode-pill:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .scope-panel {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
+    padding: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .scope-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+  }
+  .scope-title {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .scope-controls {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .lesson-stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-sm);
+    background: var(--input-bg);
+    overflow: hidden;
+  }
+  .stepper-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: var(--text-base);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast),
+      color var(--transition-fast);
+  }
+  .stepper-btn:hover:not(:disabled) {
+    background: var(--selection-bg);
+  }
+  .stepper-btn:disabled {
+    color: var(--text-muted);
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .stepper-readout {
+    min-width: 5.5rem;
+    padding: 0 0.5rem;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-primary);
+    border-inline: 1px solid var(--border);
+    line-height: 2.5rem;
+    white-space: nowrap;
+  }
+  .scope-all-btn {
+    appearance: none;
+    min-height: 2.5rem;
+    padding: 0 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-card);
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast),
+      border-color var(--transition-fast),
+      color var(--transition-fast);
+  }
+  .scope-all-btn:hover:not(:disabled) {
+    border-color: var(--border-control);
+    color: var(--text-primary);
+  }
+  .scope-all-btn[aria-pressed='true'] {
+    background: var(--selection-bg);
+    border-color: var(--border-control);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .scope-all-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  @media (pointer: coarse) {
+    .stepper-btn {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+    .stepper-readout {
+      line-height: 2.75rem;
+    }
+    .scope-all-btn {
+      min-height: 2.75rem;
+    }
+  }
+  .scope-chars-readout {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+  .scope-chars-letters {
+    font-family: var(--font-mono);
+    font-size: 1.375rem;
+    font-weight: 600;
+    letter-spacing: 0.24em;
+    line-height: 1.45;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+  .scope-chars-letters.is-dense {
+    font-size: 1.05rem;
+    letter-spacing: 0.16em;
+  }
+  .scope-chars-more {
+    font-size: var(--text-xs);
+    font-weight: 400;
+    letter-spacing: normal;
+    color: var(--text-muted);
+  }
+  .scope-chars-count {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .scope-passage-desc {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+  .scope-passage-sample {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    overflow-wrap: anywhere;
   }
   .setup-details summary {
     min-height: var(--answer-target-min);
     padding-block: var(--space-2);
   }
-  .setup-details[open] .console-head {
-    margin-top: var(--space-2);
-  }
-  .console-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .console-head .field {
-    grid-column: 1 / -1;
-  }
-  .console-head select {
-    min-height: 3.25rem;
-  }
-  .character-details summary {
-    min-height: var(--nav-control-height);
-    padding-block: var(--space-2);
-  }
-  .character-details p {
-    max-width: 24rem;
-    overflow-wrap: anywhere;
-    font-family: var(--font-mono);
-    margin: 0 0 var(--space-2);
+  .setup-details-body {
+    margin-top: var(--space-3);
   }
   .session-state {
     grid-column: 1;
     grid-row: 2;
     margin-inline: var(--practice-card-padding);
     margin-block: 0;
-    font-size: var(--text-base);
+    font-size: var(--text-sm);
     color: var(--text-secondary);
   }
-  .ready-cue {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-    margin-bottom: var(--space-3);
+  .copy-cue-ready {
+    grid-row: 5;
+    margin-top: var(--space-2);
+  }
+  .audio-length {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    margin-inline-start: var(--space-2);
+  }
+  @media (max-width: 599px) {
+    .mode-pill {
+      flex: 1 1 calc(50% - 0.3rem);
+      padding: 0 0.65rem;
+      font-size: 0.8125rem;
+    }
+    .scope-panel {
+      padding: var(--space-4);
+    }
+    .audio-length {
+      margin-inline-start: 0;
+    }
   }
   .answer-section {
     --keyboard-outset: calc(var(--practice-card-padding) + var(--training-gutter));
@@ -723,13 +975,14 @@
     display: none;
   }
   .ready .passage-setup {
-    margin-bottom: var(--space-3);
+    margin-bottom: var(--space-6);
   }
   .ready :global(.player-media-controls) {
-    margin-bottom: var(--space-2);
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: 0;
   }
   .ready :global(.player-settings-region) {
-    margin-top: var(--space-6);
+    margin-top: var(--space-8);
     padding-top: var(--space-4);
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
