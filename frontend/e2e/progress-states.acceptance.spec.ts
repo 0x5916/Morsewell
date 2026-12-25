@@ -57,9 +57,10 @@ test('a learner with guided records and no mixed checks gets one path to charact
 }) => {
   await resetToHome(page, 'Returning learner / populated history');
   await page.goto('/en/morse/progress');
-  await expect(page.getByText('No first-listen checks recorded yet.')).toBeVisible();
+  await expect(page.getByText('No first-listen checks recorded yet.')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Below target/ })).toHaveCount(0);
-  await page.getByRole('link', { name: 'View characters', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Character mastery' })).toBeVisible();
+  await page.getByRole('link', { name: 'View all characters', exact: true }).click();
   await expect(page).toHaveURL(/view=characters/);
   await expect(page.getByRole('heading', { name: 'Character records' })).toBeVisible();
 });

@@ -151,9 +151,9 @@ test('Play passage matches Start lesson on mobile and desktop', async ({ page })
     expect(start.fontSize).toBe(lesson.fontSize);
     expect(start.height).toBeCloseTo(lesson.height);
     if (width === 390) {
-      const field = await measure(page.getByRole('combobox', { name: 'Practice content' }));
-      expect(start.left).toBeCloseTo(field.left);
-      expect(start.right).toBeCloseTo(field.right);
+      const scope = await measure(page.locator('.scope-panel'));
+      expect(start.left).toBeCloseTo(scope.left);
+      expect(start.right).toBeCloseTo(scope.right);
     } else {
       expect(start.width).toBeCloseTo(lesson.width);
     }

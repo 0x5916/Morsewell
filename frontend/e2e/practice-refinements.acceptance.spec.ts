@@ -23,8 +23,8 @@ for (const [width, lang, labels] of [
     ).toBeVisible();
     await expect(setup.locator('.compact-characters')).toHaveText('K M');
     const edit = setup.getByRole('button', { name: labels.practice_change_setup });
-    const context = setup.getByRole('combobox', { name: labels.context_label });
-    await expect(context).toBeHidden();
+    const contextGroup = setup.getByRole('group', { name: labels.context_label });
+    await expect(contextGroup).toBeHidden();
     await expect(page.locator('.audio-length')).toContainText(/\d+:\d{2}/);
     const play = page.getByRole('button', { name: labels.practice_start, exact: true });
     const bar = (await page.locator('.bottom-nav').boundingBox())!;
@@ -32,9 +32,9 @@ for (const [width, lang, labels] of [
     expect(playBox.y + playBox.height).toBeLessThanOrEqual(bar.y);
     await edit.click();
     await expect(edit).toHaveAttribute('aria-expanded', 'true');
-    await setup.getByRole('combobox', { name: labels.trainer_current_lesson }).selectOption('2');
+    await setup.getByRole('button', { name: labels.practice_next_lesson, exact: true }).click();
     await expect(setup.locator('.compact-characters')).toContainText('R');
-    await context.selectOption('words');
+    await contextGroup.getByRole('button', { name: labels.context_words, exact: true }).click();
     await edit.click();
     await expect(setup.locator('.compact-setup p')).toHaveText(labels.context_words);
     await expect(setup.locator('.compact-characters')).toHaveCount(0);

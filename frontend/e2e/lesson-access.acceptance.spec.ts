@@ -46,12 +46,16 @@ test('guided access requirements remain available alongside an optional recall c
   await resetToHome(page, 'Returning learner / populated history');
   await page.goto('/en/morse/learn');
   await expect(page.getByRole('button', { name: 'Start lesson 2', exact: true })).toBeVisible();
-  const check = page.getByRole('link', { name: en.check_begin_explicit });
+  const checkDisclosure = page.locator('details.optional-check-disclosure');
+  await expect(checkDisclosure).toHaveJSProperty('open', false);
+  await expect(checkDisclosure.locator(':scope > summary')).toContainText(
+    'Optional first-listen check: K, M'
+  );
+  await checkDisclosure.locator(':scope > summary').click();
+  await expect(checkDisclosure).toHaveJSProperty('open', true);
+  const check = checkDisclosure.getByRole('link', { name: en.check_begin_explicit });
   await expect(check).toHaveClass(/btn-ghost/);
-  await expect(
-    page.getByRole('heading', { name: 'Optional first-listen check: K, M' })
-  ).toBeVisible();
-  await expect(page.getByText(en.check_first_credit, { exact: true })).toBeVisible();
+  await expect(checkDisclosure.getByText(en.check_first_credit, { exact: true })).toBeVisible();
   const requirements = page.locator('details.unlock-checks');
   await expect(requirements).toHaveJSProperty('open', false);
   await requirements.locator(':scope > summary').click();
@@ -65,18 +69,19 @@ test('guided access requirements remain available alongside an optional recall c
   await expect(policy).toBeVisible();
 });
 
-test('recent activity and the guided lesson lead Progress before optional assessment', async ({
+test('recent activity and character mastery lead Progress without duplicating Learn actions', async ({
   page
 }) => {
   await resetToHome(page, 'Returning learner / populated history');
   await page.goto('/en/morse/progress');
   const activity = page.getByRole('region', { name: 'Recent activity summary' });
-  const guided = page.getByRole('link', { name: 'Start lesson 2' });
-  const check = page.getByRole('link', { name: en.check_begin_explicit });
-  await expect(guided).toHaveClass(/btn-primary/);
-  await expect(check).toHaveClass(/btn-ghost/);
-  expect((await activity.boundingBox())!.y).toBeLessThan((await guided.boundingBox())!.y);
-  expect((await guided.boundingBox())!.y).toBeLessThan((await check.boundingBox())!.y);
+  const mastery = page.getByRole('heading', { name: en.progress_mastery_snapshot_title });
+  await expect(activity).toBeVisible();
+  await expect(mastery).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start lesson 2' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: en.check_begin_explicit })).toHaveCount(0);
+  expect((await activity.boundingBox())!.y).toBeLessThan((await mastery.boundingBox())!.y);
+  await expect(page.locator('.mastery-tile .mastery-glyph')).toHaveText(['K', 'M', 'R']);
 });
 
 test('a first guided introduction keeps the unlock breakdown and directs a one-sound learner to a second sound', async ({

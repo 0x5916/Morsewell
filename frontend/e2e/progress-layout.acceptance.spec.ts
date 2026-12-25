@@ -46,18 +46,18 @@ for (const [width, percent, locale] of [
     await page.addStyleTag({ content: `html { font-size: ${percent}% !important; }` });
     const ledger = page.getByRole('region', { name: labels.progress_activity_label });
     await expect(ledger.locator('.metric-val')).toHaveCount(3);
-    const rightEdges = [];
+    const tops = [];
     for (const metric of await ledger.locator('.metric-block').all()) {
       const [value, ...otherLines] = await textBounds(metric.locator('.metric-val'));
       expect(otherLines).toHaveLength(0);
       expect(value.right).toBeLessThanOrEqual(width);
-      rightEdges.push(value.right);
+      tops.push(value.top);
       if (percent === 200 && width < 400) {
         const label = await metric.locator('.metric-label').boundingBox();
         expect(value.top).toBeGreaterThanOrEqual(label!.y + label!.height - 1);
       }
     }
-    if (percent === 100) expect(Math.max(...rightEdges) - Math.min(...rightEdges)).toBeLessThan(2);
+    if (percent === 100) expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
 
     const info = ledger.getByRole('button').last();
     await info.click();
