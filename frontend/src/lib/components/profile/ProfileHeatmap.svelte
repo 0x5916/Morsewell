@@ -247,7 +247,7 @@
   }}
 />
 
-<section class="panel panel--ledger profile-heatmap-section">
+<section class="panel profile-heatmap-section">
   <div class="flex items-center justify-between flex-wrap gap-3 mb-2">
     <h2 class="card-title">
       {dailyCounts.length === 0
@@ -280,6 +280,8 @@
           </button>
         {/each}
       </div>
+    {:else if dailyCounts.length}
+      <span class="heatmap-year-badge">{selectedYear}</span>
     {/if}
   </div>
 
@@ -414,11 +416,26 @@
 </section>
 
 <style>
-  .panel {
+  .profile-heatmap-section {
     /* 24px is the WCAG 2.5.8 minimum for each interactive day target. */
     --heatmap-cell-size: 1.5rem;
     --heatmap-gap: 0.25rem;
     --heatmap-month-height: 1.5rem;
+    padding: var(--space-5);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
+  }
+  .heatmap-year-badge {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    padding: 0.22rem 0.55rem;
+    border-radius: var(--radius-sm);
+    background: var(--selection-bg);
+    border: 1px solid var(--border-control);
+    color: var(--text-primary);
   }
   button.profile-heatmap-cell {
     padding: 0;
@@ -426,7 +443,7 @@
   }
   button.profile-heatmap-cell:hover,
   button.profile-heatmap-cell[aria-expanded='true'] {
-    border-color: var(--accent);
+    border-color: var(--text-secondary);
   }
   button.profile-heatmap-cell:focus-visible {
     outline: none;
@@ -498,9 +515,12 @@
     width: var(--heatmap-cell-size);
     height: var(--heatmap-cell-size);
     border-radius: var(--radius-xs);
-    border: 1px solid color-mix(in oklab, var(--border-card) 90%, transparent);
-    background: var(--bg-surface);
+    border: 1px solid var(--heat-empty-border);
+    background: var(--heat-empty-bg);
     display: inline-block;
+  }
+  .profile-heatmap-cell.is-today {
+    box-shadow: 0 0 0 1px var(--text-secondary);
   }
   .profile-heatmap-cell.level-1,
   .profile-heatmap-cell.level-2,
@@ -520,17 +540,14 @@
   .profile-heatmap-cell.level-4 {
     background: var(--heat-4);
   }
-  .profile-heatmap-cell.is-future {
-    opacity: 0.45;
+  .profile-heatmap-cell.is-future,
+  .profile-heatmap-cell.is-before-account {
+    background: var(--heat-muted-bg);
+    border-color: var(--heat-muted-border);
   }
   .profile-heatmap-cell.is-outside-year {
-    opacity: 0.2;
-    border-style: dashed;
-    border-color: color-mix(in srgb, var(--border), transparent 65%);
-  }
-  .profile-heatmap-cell.is-before-account {
-    opacity: 0.32;
-    border-color: color-mix(in srgb, var(--border), transparent 55%);
+    background: transparent;
+    border: 1px dashed var(--heat-outside-border);
   }
   .profile-heatmap-legend .profile-heatmap-cell {
     width: 0.72rem;
@@ -551,5 +568,10 @@
   }
   .segmented-item {
     min-height: var(--answer-target-min);
+  }
+  @media (max-width: 599px) {
+    .profile-heatmap-section {
+      padding: var(--space-4);
+    }
   }
 </style>

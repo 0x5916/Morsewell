@@ -11,7 +11,8 @@
     legacySessionCount = 0,
     totalMinutes,
     accuracyPercent,
-    timedSessionCount
+    timedSessionCount,
+    scored7DayAnswers = null
   }: {
     progressPage?: boolean;
     sessionCount: number;
@@ -21,6 +22,7 @@
     totalMinutes: number | null;
     accuracyPercent: number | null;
     timedSessionCount: number;
+    scored7DayAnswers?: { correct: number; total: number } | null;
   } = $props();
 </script>
 
@@ -30,10 +32,10 @@
   role="region"
   aria-label={m.progress_activity_label()}
 >
-  <div class="ledger-head flex flex-wrap items-center justify-between gap-3 wrap-anywhere">
-    <p class="ledger-title m-0 type-base font-semibold text-primary">
+  <div class="ledger-head flex flex-wrap items-baseline justify-between gap-3 wrap-anywhere">
+    <h2 class="ledger-title m-0 type-lg font-semibold text-primary">
       {m.progress_activity_title()}
-    </p>
+    </h2>
     <span class="ledger-period type-xs text-muted max-w-full">{m.progress_activity_period()}</span>
   </div>
   <div class="ledger-metrics">
@@ -50,17 +52,30 @@
           />
         </span>
       </div>
-      <span class="metric-val font-mono type-xl font-bold text-primary">{sessionCount}</span>
+      <span class="metric-val font-mono font-bold text-primary">{sessionCount}</span>
+      <span class="metric-sub">
+        {m.progress_activity_guided_practice({
+          guided: guidedSessionCount,
+          practice: practiceSessionCount
+        })}
+      </span>
     </div>
     <div class="metric-block">
       <span class="metric-label">{m.progress_time()}</span>
       <span
-        class="metric-val font-mono type-xl font-bold text-primary"
+        class="metric-val font-mono font-bold text-primary"
         class:is-unmeasured={totalMinutes === null}
         >{totalMinutes === null
           ? m.progress_unmeasured()
           : m.progress_minutes({ minutes: totalMinutes })}</span
       >
+      <span class="metric-sub">
+        {#if timedSessionCount > 0}
+          {timedSessionCount === 1
+            ? m.progress_timed_sessions_one()
+            : m.progress_timed_sessions({ count: timedSessionCount })}
+        {/if}
+      </span>
     </div>
     <div class="metric-block">
       <span class="metric-label">
@@ -73,18 +88,18 @@
         class={`accuracy-measure ${accuracyPercent === null ? '' : accuracyClass(accuracyPercent / 100)}`}
       >
         <span
-          class="metric-val font-mono type-xl font-bold text-primary"
+          class="metric-val font-mono font-bold text-primary"
           class:is-unmeasured={accuracyPercent === null}
           >{accuracyPercent === null
             ? m.progress_unmeasured()
             : formatPercent(accuracyPercent / 100)}</span
         >
-        {#if accuracyPercent !== null}
-          <span class="accuracy-bar" aria-hidden="true">
-            <span style:width={`${accuracyPercent}%`}></span>
-          </span>
-        {/if}
       </div>
+      <span class="metric-sub">
+        {#if scored7DayAnswers && scored7DayAnswers.total > 0}
+          {m.progress_scored_answers_sub(scored7DayAnswers)}
+        {/if}
+      </span>
     </div>
   </div>
   {#if legacySessionCount > 0}
@@ -113,9 +128,6 @@
     justify-content: space-between;
     gap: var(--space-2);
   }
-  .progress-page .ledger-title {
-    font-size: var(--text-base);
-  }
   .progress-page .metric-block {
     justify-items: start;
     text-align: start;
@@ -135,7 +147,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-
     width: 100%;
     max-width: var(--max-width-narrow);
   }
@@ -143,71 +154,84 @@
   .ledger-metrics {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.15rem var(--space-3);
+    gap: 0.3rem var(--space-6);
     padding: 0;
   }
 
   .metric-block {
     display: grid;
-    grid-row: span 2;
+    grid-row: span 3;
     grid-template-rows: subgrid;
-    justify-items: center;
+    justify-items: start;
     align-items: start;
-    gap: 0.15rem;
-    text-align: center;
+    gap: 0.25rem;
+    text-align: start;
+    min-width: 0;
   }
 
   .metric-label {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
+    align-items: flex-end;
+    justify-content: flex-start;
+    min-height: 2.75rem;
     gap: var(--space-1);
     font-size: var(--text-xs);
     color: var(--text-muted);
     font-weight: 500;
     letter-spacing: normal;
     text-transform: none;
-    align-self: stretch;
+    line-height: 1.3;
+    align-self: end;
+    --tip-trigger-size: 44px;
+    --tip-trigger-justify: flex-start;
+    --tip-trigger-padding-start: 4px;
   }
 
   .session-label {
-    --tip-trigger-size: 44px;
-    display: grid;
-    grid-template-columns: var(--tip-trigger-size) minmax(0, 1fr) var(--tip-trigger-size);
+    display: flex;
+    align-items: flex-end;
     width: 100%;
   }
 
   .session-label-text {
-    grid-column: 2;
     min-width: 0;
   }
 
   .session-tip {
     display: inline-flex;
-    grid-column: 3;
   }
 
   .metric-val {
-    line-height: var(--leading-snug);
+    font-size: 2.25rem;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .metric-val.is-unmeasured {
     display: inline-flex;
     align-items: center;
-    min-height: calc(var(--text-xl) * var(--leading-snug));
+    min-height: calc(2.25rem * 1.1);
     font-family: var(--font-ui);
     font-size: var(--text-base);
     line-height: var(--leading-snug);
     font-weight: 500;
+    letter-spacing: normal;
     color: var(--text-muted);
+    white-space: normal;
+  }
+
+  .metric-sub {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    line-height: var(--leading-snug);
+    overflow-wrap: anywhere;
   }
 
   .accuracy-measure {
-    display: grid;
-    gap: var(--space-2);
-    width: 100%;
-    max-width: 10rem;
+    display: inline-flex;
+    align-items: baseline;
   }
 
   .accuracy-measure.acc-good {
@@ -226,76 +250,36 @@
     color: var(--accuracy-color, var(--text-muted));
   }
 
-  .accuracy-bar {
-    display: block;
-    height: 6px;
-    background: var(--progress-track);
-    overflow: hidden;
-    border-radius: var(--radius-xs);
-  }
-
-  .accuracy-bar > span {
-    display: block;
-    height: 100%;
-    background: var(--accuracy-color);
-  }
-
   @container activity (width < 36rem) {
+    .ledger-metrics {
+      gap: 0.25rem var(--space-3);
+    }
+    .metric-val {
+      font-size: 1.5rem;
+    }
+    .metric-val.is-unmeasured {
+      min-height: calc(1.5rem * 1.1);
+      font-size: var(--text-sm);
+    }
+  }
+
+  @container activity (width < 18rem) {
     .ledger-metrics {
       grid-template-columns: 1fr;
       gap: var(--space-4);
     }
     .metric-block {
-      display: grid;
       grid-row: auto;
       grid-template-rows: auto;
-      grid-template-columns: minmax(0, 1fr) fit-content(40%);
-      gap: var(--space-2) var(--space-3);
-      text-align: start;
+      gap: 0.2rem;
+    }
+    .metric-label {
+      min-height: 0;
       align-items: center;
-      justify-items: stretch;
-    }
-    .metric-block > .metric-val,
-    .accuracy-measure {
-      justify-self: end;
-      text-align: end;
-    }
-    .metric-val:not(.is-unmeasured) {
-      white-space: nowrap;
+      overflow-wrap: anywhere;
     }
     .metric-val.is-unmeasured {
       min-height: 0;
-      font-size: var(--text-sm);
-      white-space: nowrap;
-    }
-    .metric-label {
-      justify-content: flex-start;
-      gap: 0;
-      --tip-trigger-justify: flex-start;
-      --tip-trigger-padding-start: 6px;
-    }
-    .session-label {
-      display: flex;
-    }
-    .accuracy-measure {
-      width: fit-content;
-      min-width: 4ch;
-    }
-  }
-
-  @container activity (width < 15rem) {
-    .metric-block {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0;
-    }
-    .metric-label {
-      min-height: 0;
-      overflow-wrap: anywhere;
-    }
-    .metric-block > .metric-val,
-    .accuracy-measure {
-      justify-self: start;
-      text-align: start;
     }
   }
 </style>
