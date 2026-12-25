@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { LESSONS } from '../../training/sequence';
 import type { CharacterMastery } from '../../training/v2/types';
-import { buildMasterySnapshot } from './mastery-snapshot';
+import {
+  buildCourseCharactersView,
+  buildMasterySnapshot,
+  masteryStatusFor
+} from './mastery-snapshot';
 
 function mastery(
   character: string,
@@ -75,5 +79,27 @@ describe('buildMasterySnapshot', () => {
     expect(result.masteredCount).toBe(34);
     expect(result.upcomingCount).toBe(4);
     expect(result.upcomingRemainder).toBe(0);
+  });
+});
+
+describe('buildCourseCharactersView', () => {
+  it('separates unlocked unrecorded characters and upcoming Koch progression', () => {
+    const map = new Map<string, CharacterMastery>([
+      ['K', mastery('K', 'stable')],
+      ['M', mastery('M', 'stable')],
+      ['R', mastery('R', 'new')]
+    ]);
+    const view = buildCourseCharactersView(map, 2, new Set(['K', 'M']));
+    expect(view.summary).toEqual({
+      masteredCount: 2,
+      reviewCount: 0,
+      inProgressCount: 1,
+      upcomingCount: 37
+    });
+    expect(view.unlockedUnrecorded).toEqual([{ character: 'R', step: 2 }]);
+    expect(view.upcoming).toHaveLength(37);
+    expect(view.upcoming[0]).toEqual({ character: 'S', step: 3 });
+    expect(masteryStatusFor(map.get('K'))).toBe('mastered');
+    expect(masteryStatusFor(map.get('R'))).toBe('in-progress');
   });
 });

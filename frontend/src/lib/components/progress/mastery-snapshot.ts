@@ -24,6 +24,62 @@ export interface MasterySnapshotData {
 
 const ALL_COURSE_CHARS = LESSONS.join('').split('');
 const COURSE_INDEX = new Map(ALL_COURSE_CHARS.map((ch, idx) => [ch, idx]));
+const CHARACTER_LESSON_STEP = new Map<string, number>(
+  LESSONS.flatMap((chars, idx) => chars.split('').map((ch) => [ch, idx + 1] as const))
+);
+
+export function masteryStatusFor(mastery: CharacterMastery | undefined): OverviewTileStatus {
+  if (mastery?.status === 'stable') return 'mastered';
+  if (mastery?.status === 'review') return 'review';
+  return 'in-progress';
+}
+
+export interface CourseCharacterItem {
+  character: string;
+  step: number;
+}
+
+export interface CourseCharactersView {
+  summary: Pick<
+    MasterySnapshotData,
+    'masteredCount' | 'reviewCount' | 'inProgressCount' | 'upcomingCount'
+  >;
+  unlockedUnrecorded: CourseCharacterItem[];
+  upcoming: CourseCharacterItem[];
+}
+
+export function buildCourseCharactersView(
+  masteryMap: ReadonlyMap<string, CharacterMastery>,
+  unlockedStep: number,
+  recordedChars: ReadonlySet<string>
+): CourseCharactersView {
+  const snapshot = buildMasterySnapshot(masteryMap, unlockedStep);
+  const clampedStep = Math.max(1, Math.min(LESSONS.length, unlockedStep));
+  const unlockedChars = new Set(getLessonCharacterSet(clampedStep));
+  const unlockedUnrecorded: CourseCharacterItem[] = [];
+  const upcoming: CourseCharacterItem[] = [];
+
+  for (const character of ALL_COURSE_CHARS) {
+    if (recordedChars.has(character)) continue;
+    const step = CHARACTER_LESSON_STEP.get(character) ?? LESSONS.length;
+    if (unlockedChars.has(character)) {
+      unlockedUnrecorded.push({ character, step });
+    } else {
+      upcoming.push({ character, step });
+    }
+  }
+
+  return {
+    summary: {
+      masteredCount: snapshot.masteredCount,
+      reviewCount: snapshot.reviewCount,
+      inProgressCount: snapshot.inProgressCount,
+      upcomingCount: snapshot.upcomingCount
+    },
+    unlockedUnrecorded,
+    upcoming
+  };
+}
 
 /**
  * Derive the Progress Overview character mastery snapshot.

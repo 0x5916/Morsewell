@@ -347,6 +347,7 @@
           <LearningOverview
             snapshot={learningData.snapshot}
             {characterRecords}
+            masteryMap={summary.masteryMap}
             unlockedLesson={guidedUnlockedStep}
             details
             progressView={view}
