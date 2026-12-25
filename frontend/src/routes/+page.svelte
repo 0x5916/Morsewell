@@ -402,6 +402,9 @@
     display: flex;
     flex-direction: column;
   }
+  .home-dashboard > :global(* + *) {
+    margin-top: 0;
+  }
   .home-header {
     display: flex;
     align-items: baseline;
@@ -640,7 +643,7 @@
     }
     .home-hero-card {
       grid-template-columns: auto minmax(0, 1fr);
-      padding: var(--space-5);
+      padding: var(--space-4) var(--space-5);
       gap: var(--space-4);
     }
     .home-hero-cta {
@@ -662,16 +665,17 @@
     .home-secondary-grid {
       grid-template-columns: 1fr;
       gap: var(--space-3);
+      margin-top: var(--space-3);
     }
     .action-tile {
       padding: var(--space-4);
     }
     .home-pulse {
-      margin-top: var(--space-6);
+      margin-top: var(--space-5);
       padding-top: var(--space-4);
       flex-direction: column;
       align-items: flex-start;
-      gap: var(--space-2);
+      gap: var(--space-1);
     }
   }
   @media (min-width: 36rem) {

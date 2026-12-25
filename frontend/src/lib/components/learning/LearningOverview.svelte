@@ -656,31 +656,30 @@
     overflow: hidden;
   }
   .optional-check-disclosure > summary {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
+    position: relative;
     min-height: 3rem;
-    padding: 0.7rem 0.95rem;
+    padding: 0.7rem 0.95rem 0.7rem 2.05rem;
     color: var(--text-primary);
     font-size: var(--text-sm);
     font-weight: 500;
     transition: background-color var(--transition-fast);
   }
   .optional-check-disclosure > summary::before {
-    flex-shrink: 0;
-    margin-inline: 0.1rem 0;
+    position: absolute;
+    inset-inline-start: 0.95rem;
+    top: 1.15rem;
+    margin: 0;
   }
   .optional-check-disclosure > summary:hover {
     background: var(--bg-inset);
   }
   .disclosure-row {
-    flex: 1 1 0;
-    min-width: 0;
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 0.2rem 0.75rem;
+    width: 100%;
   }
   .disclosure-title {
     color: var(--text-primary);

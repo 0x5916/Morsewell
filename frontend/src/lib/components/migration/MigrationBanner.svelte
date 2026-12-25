@@ -279,25 +279,23 @@
       aria-describedby="migration-banner-body"
     >
       {#if compact}
-        <div class="compact-content">
-          <div class="compact-copy">
-            <h2 id="migration-banner-title">{titleFor(bannerState.kind)}</h2>
-            <p id="migration-banner-body" class="migration-body">
-              {bodyFor(bannerState.kind)}
-            </p>
-          </div>
-          <div class="migration-actions">
-            {#if showRegister}
-              <a class="link standalone-target" href={localizedHref('/register')}
-                >{m.migration_register_cta()}</a
-              >
-            {:else}
-              <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-                >{m.migration_sync_details_cta()}</a
-              >
-            {/if}
-            {@render recoveryLink()}
-          </div>
+        <div class="compact-copy">
+          <h2 id="migration-banner-title">{titleFor(bannerState.kind)}</h2>
+          <p id="migration-banner-body" class="migration-body">
+            {bodyFor(bannerState.kind)}
+          </p>
+        </div>
+        <div class="migration-actions">
+          {#if showRegister}
+            <a class="link standalone-target" href={localizedHref('/register')}
+              >{m.migration_register_cta()}</a
+            >
+          {:else}
+            <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
+              >{m.migration_sync_details_cta()}</a
+            >
+          {/if}
+          {@render recoveryLink()}
         </div>
       {:else}
         <h2 id="migration-banner-title">
@@ -439,6 +437,7 @@
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 0;
     background: transparent;
+    row-gap: 0;
     align-items: center;
   }
 
@@ -449,16 +448,8 @@
     border-top: 0;
   }
 
-  .compact-content {
-    grid-area: 1 / 1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 var(--space-4);
-    min-width: 0;
-  }
-
   .compact-copy {
+    grid-area: 1 / 1;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -482,8 +473,8 @@
   }
 
   .compact .migration-actions {
-    grid-column: auto;
-    gap: 0 var(--space-4);
+    grid-column: 1 / -1;
+    gap: 0 var(--space-3);
     font-size: var(--text-xs);
   }
 
