@@ -38,8 +38,8 @@ test.describe('Morsewell migration data guidance', () => {
     }) => {
       await resetAcceptance(page, 'New learner / empty history', /\/en$/);
       const banner = page.locator('.migration-banner[role="status"]');
-      await expect(banner.getByText(/Progress saves in this browser/)).toBeVisible();
-      await banner.getByRole('link', { name: 'Recover history from the previous site' }).tap();
+      await expect(banner.getByRole('link', { name: 'Create account', exact: true })).toBeVisible();
+      await banner.getByRole('link', { name: 'Recover history', exact: true }).tap();
       await expect(page).toHaveURL(/\/en\/settings#device-recovery$/);
       await expect(
         page.getByRole('heading', { name: 'Recover history from the previous site' })

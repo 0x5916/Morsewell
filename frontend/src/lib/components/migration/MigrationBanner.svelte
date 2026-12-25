@@ -104,6 +104,9 @@
   );
 
   const compact = $derived(bannerState && !bannerState.critical);
+  const guestCue = $derived(
+    bannerState?.kind === 'guest-empty' || bannerState?.kind === 'guest-history'
+  );
   const showRegister = $derived(
     Boolean(
       bannerState &&
@@ -139,8 +142,6 @@
 
   function bodyFor(kind: MigrationBannerKind): string {
     switch (kind) {
-      case 'guest-history':
-        return m.migration_guest_history_body();
       case 'signed-in-empty':
         return m.migration_signed_in_empty_body();
       case 'signed-in-ok':
@@ -156,7 +157,7 @@
       case 'unknown':
         return m.migration_unknown_body();
       default:
-        return m.migration_guest_empty_body();
+        return '';
     }
   }
 
@@ -271,14 +272,27 @@
     <aside
       class="migration-banner"
       class:compact
+      class:guest-cue={guestCue}
       class:warning={bannerState.tone === 'warning'}
       class:danger={bannerState.tone === 'danger'}
       role={bannerState.critical ? 'alert' : 'status'}
       aria-live={bannerState.critical ? 'assertive' : 'polite'}
       aria-labelledby="migration-banner-title"
-      aria-describedby="migration-banner-body"
+      aria-describedby={guestCue ? undefined : 'migration-banner-body'}
     >
-      {#if compact}
+      {#if guestCue}
+        <h2 id="migration-banner-title">{titleFor(bannerState.kind)}</h2>
+        <div class="migration-actions">
+          <a
+            class="link recovery-link standalone-target"
+            href={`${localizedHref('/settings')}#device-recovery`}>{m.migration_recover_cta()}</a
+          >
+          <span aria-hidden="true">·</span>
+          <a class="link standalone-target" href={localizedHref('/register')}
+            >{m.migration_register_cta()}</a
+          >
+        </div>
+      {:else if compact}
         <div class="compact-copy">
           <h2 id="migration-banner-title">{titleFor(bannerState.kind)}</h2>
           <p id="migration-banner-body" class="migration-body">
@@ -286,15 +300,9 @@
           </p>
         </div>
         <div class="migration-actions">
-          {#if showRegister}
-            <a class="link standalone-target" href={localizedHref('/register')}
-              >{m.migration_register_cta()}</a
-            >
-          {:else}
-            <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-              >{m.migration_sync_details_cta()}</a
-            >
-          {/if}
+          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
+            >{m.migration_sync_details_cta()}</a
+          >
           {@render recoveryLink()}
         </div>
       {:else}
@@ -498,6 +506,34 @@
 
     :global(.page-content--home:has(.home-dashboard)) .compact {
       margin-top: var(--space-4);
+    }
+  }
+
+  .guest-cue {
+    border-top: 0;
+    padding: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    margin-bottom: var(--space-6);
+  }
+  .guest-cue .migration-actions {
+    grid-column: 2;
+    color: var(--text-muted);
+  }
+  .guest-cue .migration-dismiss {
+    grid-area: 1 / 3;
+  }
+  @media (max-width: 639px) {
+    .guest-cue {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .guest-cue .migration-actions {
+      grid-column: 1;
+      gap: var(--space-2);
+    }
+    .guest-cue .migration-dismiss {
+      grid-area: 1 / 2 / 3;
+      align-self: center;
     }
   }
 

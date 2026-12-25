@@ -70,7 +70,6 @@
   import { buildAudioPlan } from '#lib/training/timing.ts';
   import LoadingSpinner from '#lib/components/LoadingSpinner.svelte';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
-  import GuestNotice from '#lib/components/GuestNotice.svelte';
   import SaveButton from '#lib/components/SaveButton.svelte';
   import SegmentedControl from '#lib/components/SegmentedControl.svelte';
   import EmailPreferences from '#lib/components/settings/EmailPreferences.svelte';
@@ -1151,7 +1150,11 @@
         {/if}
       </div>
     {:else}
-      <GuestNotice />
+      <p class="field-hint">{m.trainer_guest_notice()}</p>
+      <div class="flex flex-wrap gap-2 mt-2">
+        <a href={localizedHref('/login')} class="btn-primary">{m.nav_login()}</a>
+        <a href={localizedHref('/register')} class="btn-ghost">{m.nav_register()}</a>
+      </div>
     {/if}
   </section>
 

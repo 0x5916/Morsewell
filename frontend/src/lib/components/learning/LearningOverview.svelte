@@ -104,14 +104,17 @@
         return m.learning_check_incomplete();
     }
   }
+  function checkStatus(character: LearningCharacter) {
+    const criterion = character.current.criterion;
+    return criterion === 'met' || criterion === 'not-met' ? criterion : 'stale';
+  }
+  // Keep the control available to reset a deep link and receive focus after reset.
+  const showFilter = $derived(
+    (browser && page.url.searchParams.has('status')) ||
+      new Set(characterRecords.map(checkStatus)).size > 1
+  );
   const filtered = $derived(
-    characterRecords.filter(
-      (c) =>
-        filter === 'all' ||
-        (filter === 'stale'
-          ? !['met', 'not-met'].includes(c.current.criterion)
-          : c.current.criterion === filter)
-    )
+    characterRecords.filter((c) => filter === 'all' || checkStatus(c) === filter)
   );
   const recordedCharSet = $derived(new Set(characterRecords.map((c) => c.character)));
   const courseView = $derived(
@@ -305,24 +308,24 @@
           <p class="record-count" aria-live="polite">
             {#if masterySummaryLine && filter === 'all'}
               <span>{masterySummaryLine}</span>
-              <span aria-hidden="true"> · </span>
+            {:else}
+              <span>{m.progress_record_count({ count: filtered.length })}</span>
             {/if}
-            <span>{m.progress_record_count({ count: filtered.length })}</span>
           </p>
         </div>
-        <label class="character-filter">
-          <span class="sr-only">{m.progress_character_filter()}</span>
-          <select
-            class="select"
-            bind:this={filterControl}
-            bind:value={() => filter, (value) => void changeFilter(value)}
-          >
-            <option value="all">{m.history_all()}</option>
-            <option value="not-met">{m.learning_current_notmet()}</option>
-            <option value="met">{m.learning_current_met()}</option>
-            <option value="stale">{m.learning_current_stale()}</option>
-          </select>
-        </label>
+        {#if showFilter}<label class="character-filter">
+            <span class="sr-only">{m.progress_character_filter()}</span>
+            <select
+              class="select"
+              bind:this={filterControl}
+              bind:value={() => filter, (value) => void changeFilter(value)}
+            >
+              <option value="all">{m.history_all()}</option>
+              <option value="not-met">{m.learning_current_notmet()}</option>
+              <option value="met">{m.learning_current_met()}</option>
+              <option value="stale">{m.learning_current_stale()}</option>
+            </select>
+          </label>{/if}
       </div>
       {#if snapshot.confusions.length}
         <section class="characters-confusions">
@@ -389,7 +392,9 @@
                     {#if guidedMastery}
                       <span class="character-mastery-stat">{guidedStatLine(guidedMastery)}</span>
                     {/if}
-                    <span class="character-check-status">{characterCheckLabel(character)}</span>
+                    {#if guidedStatus !== 'mastered' || character.current.freshness !== 'none' || !isHistoryReady(snapshot.historyStatus)}
+                      <span class="character-check-status">{characterCheckLabel(character)}</span>
+                    {/if}
                   </summary>
                   <div class="evidence-details">
                     {#if character.current.counts && character.current.counts.eligible > 0}<p>
@@ -854,9 +859,9 @@
     color: var(--text-muted);
   }
   .upcoming-course-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr));
+    gap: var(--space-1);
   }
   .upcoming-chip {
     display: inline-grid;
@@ -864,8 +869,8 @@
     min-width: 2.25rem;
     height: 2.25rem;
     padding-inline: 0.35rem;
-    background: var(--bg-surface);
-    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-card);
     border-radius: var(--radius-sm);
     font-family: var(--font-mono);
     font-size: var(--text-sm);

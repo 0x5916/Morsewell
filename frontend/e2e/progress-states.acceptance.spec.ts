@@ -63,6 +63,13 @@ test('a learner with guided records and no mixed checks gets one path to charact
   await page.getByRole('link', { name: 'View all characters', exact: true }).click();
   await expect(page).toHaveURL(/view=characters/);
   await expect(page.getByRole('heading', { name: 'Character records' })).toBeVisible();
+  await expect(page.locator('.record-count')).toHaveText(
+    '2 mastered · 1 in progress · 37 upcoming'
+  );
+  await expect(page.getByRole('combobox', { name: 'Character status' })).toHaveCount(0);
+  await expect(page.locator('.character-evidence summary')).toHaveCount(2);
+  await expect(page.locator('.character-evidence summary .character-check-status')).toHaveCount(0);
+  await expect(page.locator('.upcoming-chip')).toHaveCount(37);
 });
 
 test('account history still syncing does not claim a first-use check state', async ({ page }) => {

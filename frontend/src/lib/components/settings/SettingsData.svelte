@@ -114,12 +114,10 @@
     onDiscard={sync.rejected ? handleDiscardRejected : undefined}
   />
   {@render children?.()}
-  <p class="field-hint">
-    {sync.owner === 'unclaimed' ? m.review_local_only() : m.review_local_legacy()}
-  </p>
   {#if guest}
     <details class="cache-options mt-2">
       <summary class="training-disclosure">{m.migration_guest_sync_heading()}</summary>
+      <p class="field-hint">{m.migration_guest_history_body()}</p>
       <p class="field-hint">{m.migration_guest_sync_steps()}</p>
       {#if guestCheckpointHref}
         <p class="field-hint mt-2">{m.migration_checkpoint_body()}</p>
@@ -128,6 +126,8 @@
         >
       {/if}
     </details>
+  {:else}
+    <p class="field-hint">{m.review_local_legacy()}</p>
   {/if}
   <DeviceRecovery />
   <details class="cache-options mt-2" open={guest}>

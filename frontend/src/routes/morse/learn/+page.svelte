@@ -420,7 +420,6 @@
   .learn-header {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-4);
   }

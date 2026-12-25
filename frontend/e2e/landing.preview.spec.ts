@@ -10,7 +10,9 @@ for (const theme of ['light', 'dark'] as const)
       await page.goto('/en');
       const banner = page.locator('.migration-banner');
       await expect(banner.getByRole('heading')).toHaveText('Used OpenCW before?');
-      await expect(banner).toContainText('Progress saves in this browser');
+      await expect(
+        banner.getByRole('link', { name: 'Recover history', exact: true })
+      ).toBeVisible();
       await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(
         'Learn the code. Communicate well.'
       );
