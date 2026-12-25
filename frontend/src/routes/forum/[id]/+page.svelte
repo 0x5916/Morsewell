@@ -386,10 +386,11 @@
       <a class="btn-primary" href={href('/forum')}>{m.forum_back_to_threads()}</a>
     </section>
   {:else if loadFailed && !thread}
-    <div class="state-error">
-      <ErrorAlert message={loadFailed} />
-      <button type="button" class="btn-ghost" onclick={retryLoad}>{m.forum_retry()}</button>
-    </div>
+    <ErrorAlert message={loadFailed} fullWidth>
+      {#snippet action()}
+        <button type="button" class="btn-ghost" onclick={retryLoad}>{m.forum_retry()}</button>
+      {/snippet}
+    </ErrorAlert>
   {:else if thread}
     {#if loadFailed}
       <p class="notice" role="status">
