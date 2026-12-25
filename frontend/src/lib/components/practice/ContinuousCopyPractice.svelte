@@ -717,12 +717,12 @@
       color var(--transition-fast);
   }
   .mode-pill:hover:not(:disabled) {
-    border-color: var(--border-control);
+    border-color: color-mix(in oklab, var(--border-card), var(--text-secondary) 22%);
     color: var(--text-primary);
   }
   .mode-pill[aria-pressed='true'] {
     background: var(--selection-bg);
-    border-color: var(--border-control);
+    border-color: var(--border-card);
     color: var(--text-primary);
     font-weight: 600;
   }
@@ -760,7 +760,7 @@
   .lesson-stepper {
     display: inline-flex;
     align-items: center;
-    border: 1px solid var(--border-control);
+    border: 1px solid var(--border-card);
     border-radius: var(--radius-sm);
     background: var(--input-bg);
     overflow: hidden;
@@ -822,12 +822,12 @@
       color var(--transition-fast);
   }
   .scope-all-btn:hover:not(:disabled) {
-    border-color: var(--border-control);
+    border-color: color-mix(in oklab, var(--border-card), var(--text-secondary) 22%);
     color: var(--text-primary);
   }
   .scope-all-btn[aria-pressed='true'] {
     background: var(--selection-bg);
-    border-color: var(--border-control);
+    border-color: var(--border-card);
     color: var(--text-primary);
     font-weight: 600;
   }
