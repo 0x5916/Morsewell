@@ -252,22 +252,57 @@
     color: var(--accuracy-color, var(--text-muted));
   }
 
-  @container activity (width < 36rem) {
+  @media (max-width: 599px) {
     .ledger-metrics {
-      gap: 0.25rem var(--space-3);
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+    .metric-block {
+      grid-row: auto;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+      column-gap: var(--space-4);
+      row-gap: 0.15rem;
+      align-items: center;
+      padding-block: var(--space-3);
+      border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    }
+    .metric-block:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+    .metric-block:last-child {
+      padding-bottom: 0;
     }
     .metric-label {
-      flex-wrap: wrap;
-      align-items: center;
-      row-gap: 0;
-      --tip-trigger-size: 32px;
-      --tip-trigger-padding-start: 2px;
+      grid-column: 1;
+      grid-row: 1;
+      min-height: 0;
+      align-self: end;
+      --tip-trigger-size: 44px;
+      --tip-trigger-padding-start: 4px;
+    }
+    .metric-label :global(.tip-trigger) {
+      margin-block: -0.5rem;
+    }
+    .metric-sub {
+      grid-column: 1;
+      grid-row: 2;
+      align-self: start;
+    }
+    .metric-block > .metric-val,
+    .metric-block > .accuracy-measure {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      justify-self: end;
+      align-self: center;
+      text-align: end;
     }
     .metric-val {
-      font-size: 1.5rem;
+      font-size: 1.75rem;
     }
     .metric-val.is-unmeasured {
-      min-height: calc(1.5rem * 1.1);
+      min-height: 0;
       font-size: var(--text-sm);
     }
   }
@@ -279,16 +314,40 @@
     }
     .metric-block {
       grid-row: auto;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto;
       gap: 0.2rem;
+      padding-block: 0;
+      border-top: 0;
     }
     .metric-label {
+      grid-column: 1;
+      grid-row: auto;
       min-height: 0;
       align-items: center;
+      flex-wrap: wrap;
       overflow-wrap: anywhere;
+    }
+    .metric-label :global(.tip-trigger) {
+      margin-block: 0;
+    }
+    .metric-sub {
+      grid-column: 1;
+      grid-row: auto;
+    }
+    .metric-block > .metric-val,
+    .metric-block > .accuracy-measure {
+      grid-column: 1;
+      grid-row: auto;
+      justify-self: start;
+      text-align: start;
+    }
+    .metric-val {
+      font-size: 1.5rem;
     }
     .metric-val.is-unmeasured {
       min-height: 0;
+      font-size: var(--text-sm);
     }
   }
 </style>

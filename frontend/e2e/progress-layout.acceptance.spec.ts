@@ -32,6 +32,7 @@ test('a new learner can read the enlarged empty state and return to Lessons', as
 
 for (const [width, percent, locale] of [
   [390, 100, 'en'],
+  [1280, 100, 'en'],
   [320, 200, 'en'],
   [390, 200, 'de'],
   [1280, 200, 'de']
@@ -46,6 +47,9 @@ for (const [width, percent, locale] of [
     await page.addStyleTag({ content: `html { font-size: ${percent}% !important; }` });
     const ledger = page.getByRole('region', { name: labels.progress_activity_label });
     await expect(ledger.locator('.metric-val')).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true
+    );
     const tops = [];
     for (const metric of await ledger.locator('.metric-block').all()) {
       const [value, ...otherLines] = await textBounds(metric.locator('.metric-val'));
@@ -57,7 +61,12 @@ for (const [width, percent, locale] of [
         expect(value.top).toBeGreaterThanOrEqual(label!.y + label!.height - 1);
       }
     }
-    if (percent === 100) expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+    if (percent === 100 && width >= 600) {
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+    } else if (percent === 100 && width < 600) {
+      expect(tops[0]).toBeLessThan(tops[1]);
+      expect(tops[1]).toBeLessThan(tops[2]);
+    }
 
     const info = ledger.getByRole('button').last();
     await info.click();
