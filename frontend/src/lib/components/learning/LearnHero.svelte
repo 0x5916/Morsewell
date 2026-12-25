@@ -4,13 +4,7 @@
   import { getLessonCharacterSet, LESSONS } from '#lib/training/sequence.ts';
 
   export type HeroStateKind =
-    | 'new'
-    | 'next'
-    | 'review-due'
-    | 'resume'
-    | 'complete'
-    | 'loading'
-    | 'error';
+    'new' | 'next' | 'review-due' | 'resume' | 'complete' | 'loading' | 'error';
 
   interface Props {
     kind: HeroStateKind;

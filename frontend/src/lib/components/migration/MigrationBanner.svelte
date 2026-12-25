@@ -96,10 +96,10 @@
   const visible = $derived(
     Boolean(
       mounted &&
-        bannerState &&
-        (bannerState.critical || allowCompact) &&
-        !dismissedInStorage &&
-        locallyDismissed !== bannerState.signature
+      bannerState &&
+      (bannerState.critical || allowCompact) &&
+      !dismissedInStorage &&
+      locallyDismissed !== bannerState.signature
     )
   );
 

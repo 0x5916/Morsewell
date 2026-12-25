@@ -300,9 +300,7 @@ export function homeHeroView(input: HomeLessonInput): HomeHeroView {
     return {
       glyph: chars.length > 0 && chars.length <= 2 ? chars.join('') : null,
       icon: 'radio',
-      heading: chars.length
-        ? m.mixed_targets({ characters: chars.join(', ') })
-        : m.mixed_title(),
+      heading: chars.length ? m.mixed_targets({ characters: chars.join(', ') }) : m.mixed_title(),
       subtitle: link.hint,
       ctaLabel: link.title,
       path: link.path,
