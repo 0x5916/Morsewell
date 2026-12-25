@@ -226,7 +226,7 @@
   "trainer_result_title": "练习结果",
   "trainer_result_last": "上次结果：{percent}",
   "trainer_result_review": "回顾",
-  "trainer_guest_notice": "保存在此设备上。登录后可同步。",
+  "trainer_guest_notice": "登录或注册后可在不同设备间同步学习进度。",
   "player_play": "开始课程",
   "player_stop": "停止",
   "player_pause": "暂停",

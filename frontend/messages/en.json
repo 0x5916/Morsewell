@@ -226,7 +226,7 @@
   "trainer_result_title": "Practice results",
   "trainer_result_last": "Last result: {percent}",
   "trainer_result_review": "Review",
-  "trainer_guest_notice": "Saved on this device. Sign in to sync.",
+  "trainer_guest_notice": "Sign in or register to sync progress across devices.",
   "player_play": "Start session",
   "player_stop": "Stop",
   "player_pause": "Pause",

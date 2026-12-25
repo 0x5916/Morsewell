@@ -226,7 +226,7 @@
   "trainer_result_title": "Übungsergebnis",
   "trainer_result_last": "Letztes Ergebnis: {percent}",
   "trainer_result_review": "Auswertung",
-  "trainer_guest_notice": "Auf diesem Gerät gespeichert. Melde dich zum Synchronisieren an.",
+  "trainer_guest_notice": "Melde dich an oder registriere dich, um deinen Fortschritt geräteübergreifend zu synchronisieren.",
   "player_play": "Lektion starten",
   "player_stop": "Stopp",
   "player_pause": "Pause",

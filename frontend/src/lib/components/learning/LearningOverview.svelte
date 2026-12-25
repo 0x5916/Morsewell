@@ -648,6 +648,7 @@
     gap: var(--space-2);
   }
   .optional-check-disclosure {
+    container-type: inline-size;
     width: 100%;
     background: var(--bg-surface);
     border: 1px solid var(--border-card);
@@ -655,6 +656,9 @@
     overflow: hidden;
   }
   .optional-check-disclosure > summary {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
     min-height: 3rem;
     padding: 0.7rem 0.95rem;
     color: var(--text-primary);
@@ -662,29 +666,38 @@
     font-weight: 500;
     transition: background-color var(--transition-fast);
   }
+  .optional-check-disclosure > summary::before {
+    flex-shrink: 0;
+    margin-inline: 0.1rem 0;
+  }
   .optional-check-disclosure > summary:hover {
     background: var(--bg-inset);
   }
   .disclosure-row {
-    display: inline-flex;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
     align-items: baseline;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.15rem 0.75rem;
-    width: calc(100% - 1.35rem);
-    vertical-align: top;
+    gap: 0.2rem 0.75rem;
   }
   .disclosure-title {
     color: var(--text-primary);
     font-weight: 500;
   }
   .disclosure-meta {
-    margin-inline-start: auto;
+    flex-shrink: 0;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--text-muted);
     white-space: nowrap;
+  }
+  @container (width < 16rem) {
+    .disclosure-meta {
+      white-space: normal;
+    }
   }
   .optional-check-body {
     padding: 0.25rem 0.95rem 1rem 2.05rem;

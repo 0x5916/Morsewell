@@ -226,7 +226,7 @@
   "trainer_result_title": "練習結果",
   "trainer_result_last": "前回の結果: {percent}",
   "trainer_result_review": "見直し",
-  "trainer_guest_notice": "この端末に保存されます。同期するにはログインしてください。",
+  "trainer_guest_notice": "ログインまたは登録して、端末間で進捗を同期しましょう。",
   "player_play": "レッスン開始",
   "player_stop": "停止",
   "player_pause": "一時停止",
