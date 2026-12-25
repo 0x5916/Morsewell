@@ -413,10 +413,7 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
 
 .bottom-nav-item.active {
   color: var(--text-primary);
-}
-
-.bottom-nav-item.active .bottom-nav-icon {
-  color: var(--accent);
+  font-weight: 600;
 }
 
 .bottom-nav-item.active::after {

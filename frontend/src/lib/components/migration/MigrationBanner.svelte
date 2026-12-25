@@ -27,7 +27,7 @@
   import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import { user } from '#lib/auth.ts';
 
-  let { children }: { children: Snippet } = $props();
+  let { children, allowCompact = true }: { children: Snippet; allowCompact?: boolean } = $props();
   let mounted = $state(false);
   let context = $state.raw<MigrationBannerContext | null>(null);
   let refreshVersion = 0;
@@ -95,7 +95,11 @@
 
   const visible = $derived(
     Boolean(
-      mounted && bannerState && !dismissedInStorage && locallyDismissed !== bannerState.signature
+      mounted &&
+        bannerState &&
+        (bannerState.critical || allowCompact) &&
+        !dismissedInStorage &&
+        locallyDismissed !== bannerState.signature
     )
   );
 
@@ -463,13 +467,20 @@
   }
 
   .compact {
-    margin: var(--space-10) 0 0;
+    margin: var(--space-8) auto 0;
     padding: var(--space-3) 0 0;
+    max-width: var(--max-width-container);
     border: 0;
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 0;
     background: transparent;
     align-items: start;
+  }
+
+  :global(.page-content--home:has(.home-dashboard)) .compact {
+    max-width: var(--max-width-narrow);
+    padding-top: 0;
+    border-top: 0;
   }
 
   .compact-content {
@@ -493,7 +504,7 @@
   .compact h2 {
     grid-area: auto;
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--text-secondary);
   }
 
@@ -518,7 +529,7 @@
 
   .compact .migration-actions .link:hover,
   .compact .migration-actions .link:focus-visible {
-    color: var(--accent);
+    color: var(--text-primary);
     text-decoration-color: currentColor;
   }
 

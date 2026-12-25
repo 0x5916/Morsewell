@@ -387,7 +387,7 @@
       {#if ownerError}
         <LocalDataRecovery />
       {:else if showMigrationBanner}
-        <MigrationBanner>{@render children()}</MigrationBanner>
+        <MigrationBanner allowCompact={isHome}>{@render children()}</MigrationBanner>
       {:else}
         {@render children()}
       {/if}

@@ -115,6 +115,11 @@
   --control-disabled-bg: var(--border);
   --control-disabled-fg: var(--text-label);
   --heat-0: var(--bg-inset);
+  --heat-empty-bg: color-mix(in oklab, var(--bg-surface), var(--border) 72%);
+  --heat-empty-border: color-mix(in oklab, var(--border), var(--text-secondary) 16%);
+  --heat-muted-bg: color-mix(in oklab, var(--bg-surface), var(--border) 42%);
+  --heat-muted-border: color-mix(in oklab, var(--bg-surface), var(--border) 88%);
+  --heat-outside-border: var(--border);
 
   --status-good: #1f6262;
   --status-ok: #76551c;
@@ -273,6 +278,11 @@
     --heat-2: #88a992;
     --heat-3: #a7c9ab;
     --heat-4: #cbe6cb;
+    --heat-empty-bg: var(--selection-bg);
+    --heat-empty-border: color-mix(in oklab, var(--border), var(--text-secondary) 18%);
+    --heat-muted-bg: color-mix(in oklab, var(--bg-surface), var(--border) 25%);
+    --heat-muted-border: color-mix(in oklab, var(--border), var(--text-secondary) 5%);
+    --heat-outside-border: color-mix(in oklab, var(--bg-surface), var(--border) 70%);
   }
 }
 
@@ -472,25 +482,12 @@ b {
   }
 }
 
-/* Small label above a page/section title. The 2px rule is the timing-line
-   motif that runs through the trainer and the forum mastheads. */
+/* Small label above an error/status title. */
 .eyebrow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   margin: 0 0 var(--space-2);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.eyebrow::before {
-  content: '';
-  width: 1.25rem;
-  height: 2px;
-  background: var(--accent);
+  font-weight: 500;
 }
 
 /* Back link for pages nested under a hub (forum thread, trainer): replaces a
@@ -567,6 +564,25 @@ b {
 
 .link:hover {
   text-decoration: underline;
+}
+
+/* Quiet secondary links — neutral ink so only the primary CTA holds jade. */
+.link-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: var(--nav-control-height);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.link-quiet:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 /* Inline prose links remain identifiable without relying on the jade hue. */
@@ -789,7 +805,7 @@ button.training-start {
 .segmented-item[aria-current='true'],
 .segmented input:checked + .segmented-item {
   background-color: var(--selection-bg);
-  border-color: var(--accent);
+  border-color: var(--border-control);
   color: var(--text-primary);
   font-weight: 600;
 }
@@ -1329,11 +1345,11 @@ details[open] > .training-disclosure::before,
 
 .training-disclosure:hover::before,
 .ui-disclosure > summary:hover::before {
-  border-color: var(--accent);
+  border-color: var(--text-primary);
 }
 
 .ui-disclosure > summary {
-  --disclosure-chevron: var(--accent);
+  --disclosure-chevron: var(--text-secondary);
   min-height: var(--answer-target-min);
   padding-block: var(--space-3);
   font-size: var(--text-base);
