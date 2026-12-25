@@ -129,6 +129,49 @@
           <p role="status">{m.learning_history_loading()}</p>
         {/if}
       </div>
+    {:else if secondary && checkTargets && !compact && !details}
+      <details class="optional-check-disclosure">
+        <summary class="training-disclosure">
+          <span class="disclosure-row">
+            <span class="disclosure-title"
+              >{m.optional_check_targets({
+                characters: checkTargets.split('').join(', ')
+              })}</span
+            >
+            <span class="disclosure-meta" aria-hidden="true"
+              >{m.check_entry_facts({ count: promptCount, speed: snapshot.profile.charWpm })}</span
+            >
+          </span>
+        </summary>
+        <div class="optional-check-body">
+          <p>{m.check_first_credit()}</p>
+          <p>{m.mixed_setup({ count: promptCount })}</p>
+          {#if hasCompanions}<p>
+              {m.check_extra_prompts({ count: LEARNING_POLICY.anchorCount })}
+            </p>{/if}
+          <p>{m.mixed_support_hint()}</p>
+          {#if recommendationLocked}
+            <p role="status">{m.learning_next_locked({ step: primary.lesson ?? 1 })}</p>
+            <div>
+              <a class="btn-ghost" href={localizedHref('/morse/learn')}
+                >{m.progress_return_course()}</a
+              >
+            </div>
+          {:else if onAction}
+            <div>
+              <button type="button" class="btn-ghost" onclick={onAction}
+                >{m.check_begin_explicit()}</button
+              >
+            </div>
+          {:else}
+            <div>
+              <a class="btn-ghost" href={nextHref} onclick={prepareCheckLink}
+                >{m.check_begin_explicit()}</a
+              >
+            </div>
+          {/if}
+        </div>
+      </details>
     {:else}<div class="recommendation">
         {#if !compact}<header class="flex flex-col gap-2">
             <h2 class="type-xl">
@@ -432,10 +475,57 @@
     --disclosure-chevron: var(--text-secondary);
   }
   .secondary:not(.progress-evidence) {
-    margin-top: var(--space-4);
-    padding-top: var(--space-6);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    gap: var(--space-2);
+  }
+  .optional-check-disclosure {
+    width: 100%;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  .optional-check-disclosure > summary {
+    min-height: 3rem;
+    padding: 0.7rem 0.95rem;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    transition: background-color var(--transition-fast);
+  }
+  .optional-check-disclosure > summary:hover {
+    background: var(--bg-inset);
+  }
+  .disclosure-row {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.75rem;
+    width: calc(100% - 1.35rem);
+    vertical-align: middle;
+  }
+  .disclosure-title {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .disclosure-meta {
+    margin-inline-start: auto;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .optional-check-body {
+    padding: 0.25rem 0.95rem 1rem 2.05rem;
+    display: flex;
+    flex-direction: column;
     gap: var(--space-3);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
   }
   .secondary:not(.progress-evidence) .recommendation h2 {
     font-size: var(--text-base);

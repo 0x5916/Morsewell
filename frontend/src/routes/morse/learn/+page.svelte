@@ -14,6 +14,7 @@
     remainingMasteries: RetainedMastery[];
     practiceHint: string;
     answerSummary: string;
+    recentAnswers: { correct: number; total: number } | null;
     hasAttempts: boolean;
     courseComplete: boolean;
   }
@@ -93,6 +94,9 @@
   let reviewChars = $state<string[]>(retained?.reviewChars ?? []);
   let remainingMasteries = $state.raw<CharacterMastery[]>(retained?.remainingMasteries ?? []);
   let answerSummary = $state(retained?.answerSummary ?? '');
+  let recentAnswers = $state<{ correct: number; total: number } | null>(
+    retained?.recentAnswers ?? null
+  );
   let practiceHint = $state(retained?.practiceHint ?? '');
   let hasAttempts = $state(retained?.hasAttempts ?? false);
   let courseComplete = $state(retained?.courseComplete ?? false);
@@ -212,6 +216,7 @@
       });
       currentStep = guidance.currentStep;
       const counts = recentAnswerCounts(recentAttempts);
+      recentAnswers = counts.total ? counts : null;
       answerSummary = counts.total ? m.guided_recent_answers(counts) : '';
       practiceHint = guidedRepeatHint(recentConfusionPairs(recentAttempts), currentStep);
       unlockedStep = guidance.unlockedStep;
@@ -239,6 +244,7 @@
           reviewChars,
           remainingMasteries,
           answerSummary,
+          recentAnswers,
           practiceHint,
           hasAttempts,
           courseComplete
@@ -326,6 +332,7 @@
     embedded
     {secondary}
     hint={answerSummary}
+    {recentAnswers}
     kind={heroKind}
     step={activeStep}
     introducedChar={activeIntroduced}
@@ -381,14 +388,16 @@
 
 <div class="lessons-page training-page">
   <div class="learn-home-container flex flex-col items-stretch gap-6 w-full my-0 mx-auto">
-    <header class="flex-col text-left flex items-baseline justify-between flex-wrap gap-2">
+    <header class="learn-header">
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
-      {#if page.state.lessonComplete}<p role="status">{m.lesson_result_title()}</p>{/if}
       {#if !loading && !heroError}
-        <span class="type-sm text-secondary">
+        <span class="learn-count">
           {m.learn_path_unlocked({ count: currentStep, total: LESSONS.length })}
         </span>
       {/if}
+      {#if page.state.lessonComplete}<p class="learn-complete-status" role="status">
+          {m.lesson_result_title()}
+        </p>{/if}
     </header>
 
     <LearningRefreshNotice />
@@ -408,6 +417,25 @@
 </div>
 
 <style>
+  .learn-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+  .learn-count {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .learn-complete-status {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--status-good);
+  }
   .learn-home-container :global(.learning-overview:not(.secondary) h2) {
     font-size: var(--text-xl);
   }

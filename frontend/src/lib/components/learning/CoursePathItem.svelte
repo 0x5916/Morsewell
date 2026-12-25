@@ -55,10 +55,11 @@
     aria-current={isCurrent ? 'step' : undefined}
   >
     <div class="node-icon status-{status}" aria-hidden="true">
-      {#if status === 'stable'}<Check size={18} />{:else if isCurrent}<Play
-          size={18}
-        />{:else if status === 'review'}<RotateCcw size={18} />{:else}<ChevronRight
-          size={18}
+      {#if status === 'stable'}<Check size={16} />{:else if isCurrent}<Play
+          size={14}
+          fill="currentColor"
+        />{:else if status === 'review'}<RotateCcw size={15} />{:else}<ChevronRight
+          size={16}
         />{/if}
     </div>
 
@@ -67,7 +68,7 @@
 {:else}
   <div class="path-item is-locked">
     <div class="node-icon text-muted" aria-hidden="true">
-      <LockKeyhole size={16} />
+      <LockKeyhole size={15} />
     </div>
 
     {@render details()}
@@ -76,38 +77,42 @@
 
 <style>
   .path-item {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
     width: 100%;
     min-height: var(--answer-target-min);
     text-align: left;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-2);
+    gap: 0.75rem;
+    padding: 0.7rem 0.85rem;
     background-color: transparent;
-    border: 0;
-    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
     transition:
       background-color var(--transition-fast),
       border-color var(--transition-fast);
   }
 
   .is-interactive:hover {
-    background-color: var(--bg-inset);
-    border-color: var(--border-subtle);
+    background-color: var(--bg-surface);
+    border-color: var(--border-card);
   }
 
+  /* Matte tonal highlight for Current lesson — zero accent stripe */
   .is-current {
+    background-color: var(--bg-surface);
+    border-color: var(--border-control);
     color: var(--text-primary);
   }
 
+  .is-current:hover {
+    border-color: var(--border-control-hover);
+  }
+
   .node-icon {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: var(--radius-sm);
-    background-color: transparent;
     flex-shrink: 0;
   }
 
@@ -116,8 +121,7 @@
   }
 
   .status-current {
-    background-color: var(--selection-bg);
-    color: var(--learning-current);
+    color: var(--text-primary);
   }
 
   .status-review {
@@ -130,18 +134,24 @@
   }
 
   .node-details {
-    gap: 0.15rem;
+    gap: 0.1rem;
   }
 
   .char-label {
     font-family: var(--font-mono);
-    font-size: var(--text-lg);
+    font-size: var(--text-base);
     font-weight: 700;
     color: var(--text-primary);
   }
 
+  .is-locked .char-label {
+    color: var(--text-secondary);
+    font-weight: 600;
+  }
+
   .status-text {
     font-size: var(--text-xs);
+    color: var(--text-muted);
   }
 
   .status-text-stable {
@@ -150,7 +160,7 @@
 
   .status-text-current {
     color: var(--text-primary);
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .status-text-review {

@@ -31,22 +31,26 @@
 
   let expanded = $state(false);
   let nearbyStart = $derived(Math.max(1, Math.min(currentStep - 1, LESSONS.length - 2)));
+
+  function statusFor(stepNum: number, chars: string) {
+    return deriveCoursePathItemStatus(stepNum, chars, {
+      currentStep,
+      unlockedStep,
+      masteryMap,
+      suggestedStep
+    });
+  }
 </script>
 
 {#snippet lessons(start: number, end: number)}
-  <ol class="grid gap-2 list-none m-0 p-0" {start} role="list">
+  <ol class="course-list grid gap-2 list-none m-0 p-0" {start} role="list">
     {#each LESSONS.slice(start - 1, end) as chars, idx (start + idx)}
       {@const stepNum = start + idx}
       <li>
         <CoursePathItem
           step={stepNum}
           characters={chars}
-          status={deriveCoursePathItemStatus(stepNum, chars, {
-            currentStep,
-            unlockedStep,
-            masteryMap,
-            suggestedStep
-          })}
+          status={statusFor(stepNum, chars)}
           isCurrent={stepNum === currentStep}
           onSelect={() => onSelectStep(stepNum)}
         />
@@ -57,21 +61,62 @@
 
 <section class="course-path grid gap-10 items-start" aria-label={m.learn_next_recommendation()}>
   <div class="path-panel">
-    <div class="current-content grid gap-6">{@render current()}</div>
-    {#if requirements}{@render requirements()}{/if}
+    <div class="current-content">{@render current()}</div>
+    {#if requirements}
+      <div class="requirements-wrap">{@render requirements()}</div>
+    {/if}
   </div>
   {#if ready}
     <section class="course-rail min-w-0" aria-labelledby="course-heading">
-      <h2 class="course-heading type-lg" id="course-heading">{m.lessons_course_heading()}</h2>
-      {#if unlockedStep > 1}<p class="course-revisit type-xs text-muted">
-          {m.learn_unlocked_revisit()}
-        </p>{/if}
-      {#if !expanded}{@render lessons(nearbyStart, nearbyStart + 2)}{/if}
+      <div class="course-rail-head">
+        <h2 class="course-heading type-lg" id="course-heading">{m.lessons_course_heading()}</h2>
+        {#if unlockedStep > 1}
+          <p class="course-revisit type-xs text-muted">{m.learn_unlocked_revisit()}</p>
+        {/if}
+      </div>
+      {@render lessons(nearbyStart, nearbyStart + 2)}
       <details class="course-browse" bind:open={expanded}>
         <summary class="training-disclosure"
           >{m.lessons_browse_all({ count: LESSONS.length })}</summary
         >
-        {@render lessons(1, LESSONS.length)}
+        <ol class="course-all-grid list-none m-0 p-0" role="list">
+          {#each LESSONS as chars, idx (idx)}
+            {@const stepNum = idx + 1}
+            {@const status = statusFor(stepNum, chars)}
+            {@const isCurrent = stepNum === currentStep}
+            {@const isInteractive = status !== 'locked'}
+            <li>
+              {#if isInteractive}
+                <button
+                  type="button"
+                  class={[
+                    'course-all-item',
+                    status === 'stable' && 'is-done',
+                    isCurrent && 'is-now'
+                  ]}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  aria-label={m.learn_path_lesson_label({
+                    step: stepNum,
+                    characters:
+                      stepNum === 1
+                        ? chars.split('').join(', ')
+                        : m.learn_lesson_adds({ characters: chars }),
+                    status: isCurrent ? m.learn_status_current() : m.learn_status_available()
+                  })}
+                  onclick={() => onSelectStep(stepNum)}
+                >
+                  <span class="course-all-step">{stepNum}</span>
+                  <span class="course-all-chars">{chars}</span>
+                </button>
+              {:else}
+                <span class="course-all-item is-locked">
+                  <span class="course-all-step">{stepNum}</span>
+                  <span class="course-all-chars">{chars}</span>
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ol>
       </details>
     </section>
   {/if}
@@ -79,41 +124,133 @@
 
 <style>
   .path-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     padding: 0;
     background: transparent;
     border: 0;
     min-width: 0;
   }
+  .current-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .requirements-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
   .course-rail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
     padding-top: var(--space-6);
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
+  .course-rail-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
   .course-heading {
-    margin: 0 0 var(--space-2);
+    margin: 0;
   }
   .course-revisit {
-    margin: 0 0 var(--space-4);
+    margin: 0;
+  }
+  .course-browse {
+    margin-top: var(--space-1);
   }
   summary {
-    --disclosure-chevron: var(--accent);
-    min-height: var(--answer-target-min);
-    padding-block: var(--space-3);
-    margin-top: var(--space-3);
-    color: var(--accent);
+    --disclosure-chevron: var(--text-secondary);
+    min-height: var(--nav-control-height);
+    padding: var(--space-2) 0.35rem;
+    color: var(--text-secondary);
     font-size: var(--text-sm);
-    font-weight: 600;
+    font-weight: 500;
+    border-radius: var(--radius-sm);
     cursor: pointer;
+    transition:
+      color var(--transition-fast),
+      background-color var(--transition-fast);
+  }
+  summary:hover {
+    color: var(--text-primary);
+    background: var(--bg-inset);
   }
   summary:focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
   }
   details[open] > summary {
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--space-2);
+    color: var(--text-primary);
+  }
+  .course-all-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(3.75rem, 1fr));
+    gap: 0.25rem 0.5rem;
+    padding: var(--space-1) 0.25rem 0;
+  }
+  .course-all-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    width: 100%;
+    min-height: 2rem;
+    padding: 0.2rem 0.3rem;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    text-align: left;
+  }
+  button.course-all-item {
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast),
+      color var(--transition-fast);
+  }
+  button.course-all-item:hover {
+    background: var(--bg-inset);
+    color: var(--text-primary);
+  }
+  .course-all-item.is-done {
+    color: var(--status-good);
+    font-weight: 600;
+  }
+  .course-all-item.is-now {
+    color: var(--text-primary);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .course-all-item.is-locked {
+    color: var(--text-muted);
+  }
+  .course-all-step {
+    opacity: 0.72;
+  }
+  .course-all-item.is-now .course-all-step,
+  .course-all-item.is-done .course-all-step {
+    opacity: 0.85;
+  }
+  @media (pointer: coarse) {
+    button.course-all-item {
+      min-height: 2.75rem;
+      align-items: center;
+    }
   }
   @media (min-width: 960px) {
     .course-path {
-      grid-template-columns: minmax(0, 650fr) minmax(0, 422fr);
+      grid-template-columns: minmax(0, 640fr) minmax(0, 400fr);
       gap: 3.5rem;
     }
     .course-rail {

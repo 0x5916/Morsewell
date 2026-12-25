@@ -26,81 +26,114 @@
 
 <details open={defaultOpen} class="unlock-checks text-start">
   <summary class="training-disclosure">
-    <span class="unlock-summary-title">{unlockTitle}</span>
-    {#if summaryProgress}
-      <span class="unlock-summary-meta" aria-hidden="true">· {summaryProgress}</span>
-    {/if}
+    <span class="unlock-summary-row">
+      <span class="unlock-summary-title">{unlockTitle}</span>
+      {#if summaryProgress}
+        <span class="unlock-summary-meta" aria-hidden="true">{summaryProgress}</span>
+      {/if}
+    </span>
   </summary>
-  <ul class="grid gap-6 list-none m-0 p-0" role="list">
-    {#each remainingMasteries as mastery (mastery.character)}
-      <li class="mastery-character">
-        <strong class="check-character type-xl text-primary">{mastery.character}</strong>
-        <div class="grid gap-3 min-w-0 type-sm text-secondary">
-          {#each masteryRequirements(mastery) as requirement (requirement.id)}
-            <div class="mastery-check">
-              <div class="check-values">
-                <span>{requirement.label}</span><strong>{requirement.value}</strong>
+  <div class="unlock-checks-body">
+    <ul class="grid gap-5 list-none m-0 p-0" role="list">
+      {#each remainingMasteries as mastery (mastery.character)}
+        <li class="mastery-character">
+          <strong class="check-character type-lg text-primary">{mastery.character}</strong>
+          <div class="grid gap-3 min-w-0 type-sm text-secondary">
+            {#each masteryRequirements(mastery) as requirement (requirement.id)}
+              <div class="mastery-check">
+                <div class="check-values">
+                  <span>{requirement.label}</span><strong>{requirement.value}</strong>
+                </div>
+                {#if requirement.current !== undefined && requirement.target !== undefined}
+                  <progress aria-hidden="true" value={requirement.current} max={requirement.target}
+                  ></progress>
+                {/if}
               </div>
-              {#if requirement.current !== undefined && requirement.target !== undefined}
-                <progress aria-hidden="true" value={requirement.current} max={requirement.target}
-                ></progress>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      </li>
-    {/each}
-  </ul>
-  <details class="calculation">
-    <summary class="training-disclosure">{m.learn_unlock_calculation()}</summary>
-    <p class="mb-4 type-sm text-secondary">
-      {m.learn_unlock_checks_hint({
-        count: policy.minAttemptsForStability,
-        sessions: policy.minSessionsForStability,
-        window: policy.rollingWindowSize,
-        percent: Math.round(policy.targetAccuracy * 100),
-        seconds: (policy.maxAutomaticLatencyMs / 1000).toLocaleString(getLocale())
-      })}
-    </p>
-  </details>
+            {/each}
+          </div>
+        </li>
+      {/each}
+    </ul>
+    <details class="calculation">
+      <summary class="training-disclosure">{m.learn_unlock_calculation()}</summary>
+      <p class="mb-2 type-sm text-secondary">
+        {m.learn_unlock_checks_hint({
+          count: policy.minAttemptsForStability,
+          sessions: policy.minSessionsForStability,
+          window: policy.rollingWindowSize,
+          percent: Math.round(policy.targetAccuracy * 100),
+          seconds: (policy.maxAutomaticLatencyMs / 1000).toLocaleString(getLocale())
+        })}
+      </p>
+    </details>
+  </div>
 </details>
 
 <style>
   .unlock-checks {
-    margin-top: var(--space-4);
-    padding-top: var(--space-3);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    width: 100%;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
+    overflow: hidden;
   }
   .check-character {
     font-family: var(--font-mono);
     font-weight: 700;
   }
-  .unlock-checks summary {
-    min-height: var(--answer-target-min);
-    padding-block: var(--space-3);
-    color: var(--text-secondary);
+  .unlock-checks > summary {
+    min-height: 3rem;
+    padding: 0.7rem 0.95rem;
+    color: var(--text-primary);
     font-size: var(--text-sm);
+    font-weight: 500;
+    transition: background-color var(--transition-fast);
+  }
+  .unlock-checks > summary:hover {
+    background: var(--bg-inset);
+  }
+  .unlock-summary-row {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.75rem;
+    width: calc(100% - 1.35rem);
+    vertical-align: middle;
+  }
+  .unlock-summary-title {
+    color: var(--text-primary);
     font-weight: 500;
   }
   .unlock-summary-meta {
-    margin-inline-start: var(--space-2);
+    margin-inline-start: auto;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--text-muted);
+    white-space: nowrap;
   }
-  .unlock-checks[open] > summary {
-    margin-bottom: var(--space-3);
-    color: var(--text-primary);
+  .unlock-checks-body {
+    padding: 0.35rem 0.95rem 1rem 2.05rem;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
   }
 
   .calculation {
-    margin-top: var(--space-3);
+    margin-top: var(--space-1);
+  }
+  .calculation > summary {
+    min-height: var(--nav-control-height);
+    padding-block: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: 500;
   }
 
   .mastery-character {
     display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr);
+    grid-template-columns: 1.75rem minmax(0, 1fr);
     gap: var(--space-3);
   }
 
@@ -113,18 +146,20 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: baseline;
     gap: var(--space-1) var(--space-4);
+    font-size: var(--text-xs);
     overflow-wrap: anywhere;
   }
 
   .check-values strong {
     color: var(--text-primary);
+    font-family: var(--font-mono);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     text-align: end;
     white-space: nowrap;
   }
 
-  @container (width < 26rem) {
+  @container (width < 20rem) {
     .check-values {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -139,10 +174,12 @@
     appearance: none;
     display: block;
     width: 100%;
-    height: var(--space-1);
-    margin-top: var(--space-2);
+    height: 4px;
+    margin-top: 0.3rem;
     border: 0;
+    border-radius: var(--radius-xs);
     background: var(--border);
+    overflow: hidden;
   }
 
   .mastery-check progress::-webkit-progress-bar {
@@ -150,10 +187,10 @@
   }
 
   .mastery-check progress::-webkit-progress-value {
-    background: var(--accent);
+    background: var(--text-secondary);
   }
 
   .mastery-check progress::-moz-progress-bar {
-    background: var(--accent);
+    background: var(--text-secondary);
   }
 </style>
