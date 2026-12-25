@@ -345,6 +345,11 @@
     line-height: var(--leading-tight);
   }
 
+  .hero-title:lang(ja),
+  .hero-title:lang(zh) {
+    letter-spacing: normal;
+  }
+
   .hero-desc,
   .learn-stat-line {
     margin: 0;

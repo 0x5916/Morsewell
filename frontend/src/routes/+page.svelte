@@ -462,6 +462,10 @@
     color: var(--text-primary);
     overflow-wrap: anywhere;
   }
+  .home-hero-title:lang(ja),
+  .home-hero-title:lang(zh) {
+    letter-spacing: normal;
+  }
   .home-hero-sub {
     margin: 0;
     font-size: var(--text-sm);
