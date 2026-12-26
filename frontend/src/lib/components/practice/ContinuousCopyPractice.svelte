@@ -692,8 +692,13 @@
   .mode-pills {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.45rem;
+    align-items: stretch;
+    gap: var(--space-1);
     width: 100%;
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--segmented-track-border);
+    background: var(--segmented-track-bg);
   }
   .mode-pill {
     appearance: none;
@@ -702,10 +707,10 @@
     align-items: center;
     justify-content: center;
     min-height: 2.75rem;
-    padding: 0.35rem 0.95rem;
+    padding: 0.35rem 0.85rem;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--border-card);
-    background: var(--bg-surface);
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--text-secondary);
     font-family: inherit;
     font-size: var(--text-sm);
@@ -717,13 +722,12 @@
       background-color var(--transition-fast),
       color var(--transition-fast);
   }
-  .mode-pill:hover:not(:disabled) {
-    border-color: color-mix(in oklab, var(--border-card), var(--text-secondary) 22%);
+  .mode-pill:hover:not(:disabled):not([aria-pressed='true']) {
     color: var(--text-primary);
   }
   .mode-pill[aria-pressed='true'] {
-    background: var(--selection-bg);
-    border-color: var(--border-card);
+    background: var(--segmented-thumb-bg);
+    border-color: var(--segmented-thumb-border);
     color: var(--text-primary);
     font-weight: 600;
   }
@@ -732,20 +736,18 @@
     cursor: not-allowed;
   }
   .scope-panel {
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-    padding: var(--space-5);
+    width: 100%;
+    padding-block: var(--space-1);
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-3);
   }
   .scope-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: var(--space-3) var(--space-4);
+    gap: var(--space-2) var(--space-4);
   }
   .scope-title {
     font-size: var(--text-sm);
@@ -763,7 +765,7 @@
     align-items: center;
     border: 1px solid var(--border-card);
     border-radius: var(--radius-sm);
-    background: var(--input-bg);
+    background: var(--bg-surface);
     overflow: hidden;
   }
   .stepper-btn {
@@ -810,7 +812,7 @@
     padding: 0 0.75rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-card);
-    background: var(--input-bg);
+    background: var(--bg-surface);
     color: var(--text-secondary);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
@@ -828,7 +830,7 @@
   }
   .scope-all-btn[aria-pressed='true'] {
     background: var(--selection-bg);
-    border-color: var(--border-card);
+    border-color: var(--segmented-thumb-border);
     color: var(--text-primary);
     font-weight: 600;
   }
@@ -929,15 +931,12 @@
     .mode-pills {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-2);
+      gap: var(--space-1);
     }
     .mode-pill {
       overflow-wrap: anywhere;
       padding: 0.35rem 0.65rem;
       font-size: 0.8125rem;
-    }
-    .scope-panel {
-      padding: var(--space-4);
     }
     .audio-length {
       margin-inline-start: 0;

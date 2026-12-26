@@ -199,7 +199,7 @@
             })}</span
           >
           <span class="disclosure-meta" aria-hidden="true">
-            · {m.check_entry_facts({
+            {m.check_entry_facts({
               count: promptCount,
               speed: snapshot.profile.charWpm
             })}
@@ -655,17 +655,20 @@
   }
   .optional-check-disclosure {
     width: 100%;
+    container-type: inline-size;
     background: transparent;
     border: 0;
     border-radius: 0;
   }
   .optional-check-disclosure > summary {
+    position: relative;
     width: fit-content;
     max-width: 100%;
     overflow-wrap: anywhere;
     hyphens: auto;
     min-height: var(--answer-target-min);
-    padding: var(--space-2) var(--space-2);
+    padding-block: var(--space-2);
+    padding-inline: calc(var(--space-2) + 1.15rem) var(--space-2);
     margin-inline: calc(-1 * var(--space-2));
     border-radius: var(--radius-sm);
     color: var(--text-primary);
@@ -673,6 +676,12 @@
     font-weight: 500;
     line-height: var(--leading-snug);
     transition: background-color var(--transition-fast);
+  }
+  .optional-check-disclosure > summary::before {
+    position: absolute;
+    inset-inline-start: calc(var(--space-2) + 0.1rem);
+    top: calc(var(--space-2) + 0.36rem);
+    margin: 0;
   }
   .optional-check-disclosure > summary:hover {
     background: var(--bg-inset);
@@ -682,13 +691,35 @@
     font-weight: 500;
   }
   .disclosure-meta {
-    display: inline-block;
+    display: inline;
     max-width: 100%;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     font-weight: 400;
     color: var(--text-muted);
+  }
+  .disclosure-meta::before {
+    content: '·';
+    margin-inline: 0.4rem;
+  }
+  @media (max-width: 599px) {
+    .disclosure-meta {
+      display: block;
+      margin-top: 0.15rem;
+    }
+    .disclosure-meta::before {
+      content: none;
+    }
+  }
+  @container (width < 30rem) {
+    .disclosure-meta {
+      display: block;
+      margin-top: 0.15rem;
+    }
+    .disclosure-meta::before {
+      content: none;
+    }
   }
   .optional-check-disclosure[open] .disclosure-meta {
     opacity: 0.55;

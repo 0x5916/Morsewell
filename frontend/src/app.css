@@ -109,6 +109,10 @@
   --text-label: color-mix(in oklab, var(--text-secondary), var(--text-primary) 28%);
   --control-disabled-bg: var(--border);
   --control-disabled-fg: var(--text-label);
+  --segmented-track-bg: var(--bg-inset);
+  --segmented-track-border: var(--border);
+  --segmented-thumb-bg: var(--bg-surface);
+  --segmented-thumb-border: color-mix(in oklab, var(--border), var(--text-secondary) 74%);
   --heat-empty-bg: color-mix(in oklab, var(--bg-surface), var(--border) 72%);
   --heat-empty-border: color-mix(in oklab, var(--border), var(--text-secondary) 16%);
   --heat-muted-bg: color-mix(in oklab, var(--bg-surface), var(--border) 42%);
@@ -272,6 +276,10 @@
     --heat-muted-bg: color-mix(in oklab, var(--bg-surface), var(--border) 25%);
     --heat-muted-border: color-mix(in oklab, var(--border), var(--text-secondary) 5%);
     --heat-outside-border: color-mix(in oklab, var(--bg-surface), var(--border) 70%);
+    --segmented-track-bg: color-mix(in oklab, var(--bg-base), #000000 26%);
+    --segmented-track-border: var(--border);
+    --segmented-thumb-bg: var(--selection-bg);
+    --segmented-thumb-border: color-mix(in oklab, var(--border), var(--text-secondary) 50%);
   }
 }
 
