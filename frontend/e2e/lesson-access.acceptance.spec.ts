@@ -40,33 +40,36 @@ test('a new learner sees the right prerequisite for each type of review', async 
   }
 });
 
-test('guided access requirements remain available alongside an optional recall check', async ({
+test('guided access requirements stay focused on Learn while first-listen checks live in Progress', async ({
   page
 }) => {
   await resetToHome(page, 'Returning learner / populated history');
   await page.goto('/en/morse/learn');
   await expect(page.getByRole('button', { name: 'Start lesson 2', exact: true })).toBeVisible();
-  const checkDisclosure = page.locator('details.optional-check-disclosure');
-  await expect(checkDisclosure).toHaveJSProperty('open', false);
-  await expect(checkDisclosure.locator(':scope > summary')).toContainText(
-    'Optional first-listen check: K, M'
-  );
-  await checkDisclosure.locator(':scope > summary').click();
-  await expect(checkDisclosure).toHaveJSProperty('open', true);
-  const check = checkDisclosure.getByRole('link', { name: en.check_begin_explicit });
-  await expect(check).toHaveClass(/btn-ghost/);
-  await expect(checkDisclosure.getByText(en.check_first_credit, { exact: true })).toBeVisible();
+  await expect(page.locator('details.optional-check-disclosure')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: en.check_begin_explicit })).toHaveCount(0);
   const requirements = page.locator('details.unlock-checks');
   await expect(requirements).toHaveJSProperty('open', false);
   await requirements.locator(':scope > summary').click();
   await expect(requirements).toHaveJSProperty('open', true);
   await expect(requirements.locator('.check-character')).toHaveText(['R']);
-  await expect(requirements.getByText('0 of 12 required')).toBeVisible();
-  const calculation = requirements.getByText('How targets are calculated', { exact: true });
-  const policy = requirements.getByText(/For each new character, give at least 12/);
-  await expect(policy).toBeHidden();
-  await calculation.click();
-  await expect(policy).toBeVisible();
+  await expect(requirements.getByText('0/12', { exact: true })).toBeVisible();
+  await expect(requirements.getByText('0/2', { exact: true })).toBeVisible();
+  await expect(requirements.locator('details')).toHaveCount(0);
+  await expect(
+    requirements.getByText(
+      'Per new character: 12 answers across 2 guided sessions · ≥90% (last 20) · ≤1.5 s median.',
+      { exact: true }
+    )
+  ).toBeVisible();
+
+  await page.goto('/en/morse/progress?view=characters');
+  await expect(page.locator('details.check-rules-disclosure > summary')).toHaveText(en.check_how);
+  const kCard = page.locator('.character-evidence', { hasText: /^K\b/ });
+  await kCard.locator('summary').click();
+  await expect(kCard.getByText(en.learning_proficiency, { exact: true })).toBeVisible();
+  await expect(kCard.getByText(en.learning_retention, { exact: true })).toBeVisible();
+  await expect(kCard.locator('a[href*="check=K"]')).toBeVisible();
 });
 
 test('recent activity and character mastery lead Progress without duplicating Learn actions', async ({

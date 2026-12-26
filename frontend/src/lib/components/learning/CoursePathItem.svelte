@@ -14,10 +14,22 @@
 
   let { step, characters, status, isCurrent, onSelect }: Props = $props();
 
+  const CHAR_TOKEN = '\u0000';
   let isInteractive = $derived(status !== 'locked');
+  let lessonChars = $derived(characters.split(''));
   let characterLabel = $derived(
-    step === 1 ? characters.split('').join(', ') : m.learn_lesson_adds({ characters })
+    step === 1 ? lessonChars.join(', ') : m.learn_lesson_adds({ characters })
   );
+  let addsParts = $derived.by(() => {
+    if (step === 1) return null;
+    const template = m.learn_lesson_adds({ characters: CHAR_TOKEN });
+    const index = template.indexOf(CHAR_TOKEN);
+    if (index === -1) return { before: template, after: '' };
+    return {
+      before: template.slice(0, index),
+      after: template.slice(index + CHAR_TOKEN.length)
+    };
+  });
   const labels = {
     stable: m.learn_status_stable,
     current: m.learn_status_current,
@@ -31,11 +43,17 @@
 
 {#snippet details()}
   <div class="node-details flex flex-col min-w-0">
-    <div class="flex items-baseline flex-wrap gap-2">
-      <span class={['step-label type-xs', isCurrent ? 'is-current-label' : 'text-muted']}
+    <div class="lesson-row-title">
+      <span class={['step-label', isCurrent ? 'is-current-label' : '']}
         >{m.learn_path_lesson({ step })}</span
-      >
-      <span class="char-label">{characterLabel}</span>
+      ><span class="row-sep" aria-hidden="true">·</span>{#if addsParts}<span class="adds-copy"
+          >{addsParts.before}{#each lessonChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
+              class="char-glyph">{ch}</span
+            >{/each}{addsParts.after}</span
+        >{:else}<span class="adds-copy"
+          >{#each lessonChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span class="char-glyph">{ch}</span
+            >{/each}</span
+        >{/if}
     </div>
     <span class={isInteractive ? `status-text status-text-${status}` : 'sr-only'}
       >{statusLabel}</span
@@ -101,11 +119,6 @@
     color: var(--text-primary);
   }
 
-  .is-current-label {
-    color: var(--text-secondary);
-    font-weight: 600;
-  }
-
   .node-icon {
     display: inline-flex;
     align-items: center;
@@ -134,19 +147,55 @@
     gap: 0.1rem;
   }
 
-  .char-label {
+  .lesson-row-title {
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-sm);
+    line-height: var(--leading-snug);
+    color: var(--text-secondary);
+  }
+
+  .step-label {
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .is-current-label {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .row-sep {
+    margin-inline: 0.35em;
+    color: var(--text-muted);
+  }
+
+  .adds-copy {
+    color: var(--text-secondary);
+    font-weight: 400;
+  }
+
+  .char-glyph {
     font-family: var(--font-mono);
-    font-size: var(--text-base);
+    font-size: 0.94em;
     font-weight: 700;
     color: var(--text-primary);
   }
 
-  .is-locked .char-label {
+  .is-locked .step-label,
+  .is-locked .adds-copy {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .is-locked .char-glyph {
     color: var(--text-secondary);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   .status-text {
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     color: var(--text-muted);
   }

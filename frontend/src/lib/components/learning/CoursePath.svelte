@@ -69,7 +69,12 @@
   {#if ready}
     <section class="course-rail min-w-0" aria-labelledby="course-heading">
       <div class="course-rail-head">
-        <h2 class="course-heading type-lg" id="course-heading">{m.lessons_course_heading()}</h2>
+        <div class="course-rail-top">
+          <h2 class="course-heading type-lg" id="course-heading">{m.lessons_course_heading()}</h2>
+          <span class="course-count">
+            {m.learn_path_unlocked({ count: unlockedStep, total: LESSONS.length })}
+          </span>
+        </div>
         {#if unlockedStep > 1}
           <p class="course-revisit type-xs text-muted">{m.learn_unlocked_revisit()}</p>
         {/if}
@@ -138,19 +143,13 @@
     gap: var(--space-6);
     min-width: 0;
   }
-  .current-content :global(.learning-overview.secondary:has(> .optional-check-disclosure)) {
-    margin-top: var(--space-2);
-    padding-top: var(--space-4);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-  }
   .requirements-wrap {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
     min-width: 0;
   }
-  .current-content:not(:has(:global(.optional-check-disclosure)))
-    + .requirements-wrap:has(> :global(*)) {
+  .current-content + .requirements-wrap:has(> :global(*)) {
     margin-top: 1.75rem;
     padding-top: var(--space-4);
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
@@ -167,8 +166,21 @@
     flex-direction: column;
     gap: 0.2rem;
   }
+  .course-rail-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
   .course-heading {
     margin: 0;
+  }
+  .course-count {
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
   .course-revisit {
     margin: 0;
@@ -184,6 +196,8 @@
     padding: var(--space-2) var(--space-2);
     margin-inline: calc(-1 * var(--space-2));
     color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-sm);
     font-weight: 500;
     border-radius: var(--radius-sm);
@@ -220,11 +234,15 @@
     border: 0;
     border-radius: var(--radius-xs);
     background: transparent;
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     color: var(--text-secondary);
     text-align: left;
+  }
+  .course-all-chars {
+    font-family: var(--font-mono);
+    font-size: 0.94em;
   }
   button.course-all-item {
     cursor: pointer;
@@ -242,9 +260,12 @@
   }
   .course-all-item.is-now {
     color: var(--text-primary);
-    font-weight: 700;
+    font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 0.2em;
+  }
+  .course-all-item.is-now .course-all-chars {
+    font-weight: 700;
   }
   .course-all-item.is-locked {
     color: var(--text-muted);

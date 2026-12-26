@@ -29,7 +29,6 @@
     masteryMap,
     details = false,
     compact = false,
-    secondary = false,
     progressView = null,
     unlockedLesson = null,
     onAction
@@ -39,7 +38,6 @@
     masteryMap?: ReadonlyMap<string, CharacterMastery>;
     details?: boolean;
     compact?: boolean;
-    secondary?: boolean;
     progressView?: string | null;
     /** Guided-course unlock boundary; learning evidence cannot exceed it. */
     unlockedLesson?: number | null;
@@ -176,7 +174,6 @@
 <section
   class="learning-overview flex flex-col items-start gap-4 w-full"
   class:progress-evidence={details}
-  class:secondary
 >
   {#if progressView !== 'characters' && progressView !== 'history'}{#if snapshot.historyStatus === 'initializing' || snapshot.historyStatus === 'unavailable'}<div
         class="recommendation"
@@ -190,58 +187,11 @@
           <p role="status">{m.learning_history_loading()}</p>
         {/if}
       </div>
-    {:else if secondary && checkTargets && !compact && !details}
-      <details class="optional-check-disclosure">
-        <summary class="training-disclosure">
-          <span class="disclosure-title"
-            >{m.optional_check_targets({
-              characters: checkTargets.split('').join(', ')
-            })}</span
-          >
-          <span class="disclosure-meta" aria-hidden="true">
-            {m.check_entry_facts({
-              count: promptCount,
-              speed: snapshot.profile.charWpm
-            })}
-          </span>
-        </summary>
-        <div class="optional-check-body">
-          <p>{m.check_first_credit()}</p>
-          <p>{m.mixed_setup({ count: promptCount })}</p>
-          {#if hasCompanions}<p>
-              {m.check_extra_prompts({ count: LEARNING_POLICY.anchorCount })}
-            </p>{/if}
-          <p>{m.mixed_support_hint()}</p>
-          {#if snapshot.coverage === 'local-only'}
-            <p class="supporting">{m.learning_coverage_local()}</p>
-          {/if}
-          {#if recommendationLocked}
-            <p role="status">{m.learning_next_locked({ step: primary.lesson ?? 1 })}</p>
-            <div>
-              <a class="btn-ghost" href={localizedHref('/morse/learn')}
-                >{m.progress_return_course()}</a
-              >
-            </div>
-          {:else if onAction}
-            <div>
-              <button type="button" class="btn-ghost" onclick={onAction}
-                >{m.check_begin_explicit()}</button
-              >
-            </div>
-          {:else}
-            <div>
-              <a class="btn-ghost" href={nextHref} onclick={prepareCheckLink}
-                >{m.check_begin_explicit()}</a
-              >
-            </div>
-          {/if}
-        </div>
-      </details>
     {:else}<div class="recommendation">
         {#if !compact}<header class="flex flex-col gap-2">
             <h2 class="type-xl">
               {checkTargets
-                ? (secondary ? m.optional_check_targets : m.mixed_targets)({
+                ? m.mixed_targets({
                     characters: checkTargets.split('').join(', ')
                   })
                 : m.learning_overview_heading()}
@@ -260,20 +210,14 @@
           <p role="status">
             {m.learning_next_locked({ step: primary.lesson ?? 1 })}
           </p>
-          <a class={secondary ? 'btn-ghost' : 'btn-primary'} href={localizedHref('/morse/learn')}
+          <a class="btn-primary" href={localizedHref('/morse/learn')}
             >{m.progress_return_course()}</a
           >
-        {:else if onAction}<button
-            type="button"
-            class={secondary ? 'btn-ghost' : 'btn-primary'}
-            onclick={onAction}
+        {:else if onAction}<button type="button" class="btn-primary" onclick={onAction}
             >{checkTargets ? m.check_begin_explicit() : recommendationTitle(primary)}</button
           >
         {:else}
-          <a
-            class={secondary ? 'btn-ghost' : 'btn-primary'}
-            href={nextHref}
-            onclick={prepareCheckLink}
+          <a class="btn-primary" href={nextHref} onclick={prepareCheckLink}
             >{checkTargets ? m.check_begin_explicit() : recommendationTitle(primary)}</a
           >
         {/if}
@@ -291,7 +235,7 @@
   {#if !compact && !progressView && snapshot.historyStatus === 'incomplete'}<p role="status">
       {m.learning_coverage_partial()}
     </p>
-  {:else if !compact && !progressView && !(secondary && checkTargets) && snapshot.coverage === 'local-only'}<p
+  {:else if !compact && !progressView && snapshot.coverage === 'local-only'}<p
       class="supporting type-sm"
     >
       {m.learning_coverage_local()}
@@ -638,112 +582,7 @@
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 0;
   }
-  .progress-evidence.secondary .recommendation h2 {
-    font-size: var(--text-base);
-  }
   .progress-evidence .ui-disclosure > summary {
-    font-size: var(--text-sm);
-    font-weight: 500;
-    color: var(--text-secondary);
-    --disclosure-chevron: var(--text-secondary);
-  }
-  .secondary:not(.progress-evidence) {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: 0;
-    gap: var(--space-2);
-  }
-  .optional-check-disclosure {
-    width: 100%;
-    container-type: inline-size;
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-  }
-  .optional-check-disclosure > summary {
-    position: relative;
-    width: fit-content;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    hyphens: auto;
-    min-height: var(--answer-target-min);
-    padding-block: var(--space-2);
-    padding-inline: calc(var(--space-2) + 1.15rem) var(--space-2);
-    margin-inline: calc(-1 * var(--space-2));
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-    font-weight: 500;
-    line-height: var(--leading-snug);
-    transition: background-color var(--transition-fast);
-  }
-  .optional-check-disclosure > summary::before {
-    position: absolute;
-    inset-inline-start: calc(var(--space-2) + 0.1rem);
-    top: calc(var(--space-2) + 0.36rem);
-    margin: 0;
-  }
-  .optional-check-disclosure > summary:hover {
-    background: var(--bg-inset);
-  }
-  .disclosure-title {
-    color: var(--text-primary);
-    font-weight: 500;
-  }
-  .disclosure-meta {
-    display: inline;
-    max-width: 100%;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-    font-weight: 400;
-    color: var(--text-muted);
-  }
-  .disclosure-meta::before {
-    content: '·';
-    margin-inline: 0.4rem;
-  }
-  @media (max-width: 599px) {
-    .disclosure-meta {
-      display: block;
-      margin-top: 0.15rem;
-    }
-    .disclosure-meta::before {
-      content: none;
-    }
-  }
-  @container (width < 30rem) {
-    .disclosure-meta {
-      display: block;
-      margin-top: 0.15rem;
-    }
-    .disclosure-meta::before {
-      content: none;
-    }
-  }
-  .optional-check-disclosure[open] .disclosure-meta {
-    opacity: 0.55;
-  }
-  .optional-check-body {
-    max-width: 36rem;
-    padding: var(--space-2) 0 var(--space-3) 1.35rem;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-  }
-  .optional-check-body p {
-    margin: 0;
-  }
-  .secondary:not(.progress-evidence) .recommendation h2 {
-    font-size: var(--text-base);
-    color: var(--text-primary);
-  }
-  .secondary:not(.progress-evidence) .recommendation p {
-    font-size: var(--text-sm);
-  }
-  .secondary:not(.progress-evidence) .ui-disclosure > summary {
     font-size: var(--text-sm);
     font-weight: 500;
     color: var(--text-secondary);

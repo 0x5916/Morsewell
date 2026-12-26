@@ -147,16 +147,51 @@ describe('unified learning projection', () => {
       exposure('U', 'callsign')
     ];
     const fresh = projectLearningSnapshot(practice, { ownerKey, profile, nowIso: iso(base) });
-    expect(new Set(fresh.knownCharacters)).toEqual(new Set(['R', 'S', 'T', 'U']));
+    expect(fresh.knownCharacters).toEqual([]);
+    expect(
+      new Set(fresh.characters.filter((c) => c.exposure === 'recorded').map((c) => c.character))
+    ).toEqual(new Set(['R', 'S', 'T', 'U']));
     expect(fresh.characters.filter((c) => c.hasGuidedRecord)).toEqual([]);
 
     const mixed = project([...practice, exposure('S', 'guided'), exposure('A', 'coaching')]);
+    expect(new Set(mixed.knownCharacters)).toEqual(new Set(['K', 'M', 'S', 'A']));
     expect(
       new Set(mixed.characters.filter((c) => c.hasGuidedRecord).map((c) => c.character))
     ).toEqual(new Set(['K', 'M', 'S', 'A']));
     expect(mixed.characters.find((c) => c.character === 'S')?.current.criterion).toBe(
       'insufficient'
     );
+  });
+
+  it('does not leak reference exposures into knownCharacters or Lesson 1 mixed-check anchors', () => {
+    const testToneExposure = record('open-test-tone', 'exposure-open', {
+      characters: ['A'],
+      source: 'reference',
+      presentation_id: 'settings-test-tone',
+      started_at: bounds(base)
+    });
+    const snapshot = projectLearningSnapshot([testToneExposure], {
+      ownerKey,
+      profile,
+      nowIso: iso(base),
+      knownCharacters: ['K', 'M']
+    });
+    expect(snapshot.knownCharacters).toEqual(['K', 'M']);
+    expect(snapshot.characters.find((c) => c.character === 'A')?.exposure).toBe('recorded');
+    expect(snapshot.characters.find((c) => c.character === 'A')?.hasGuidedRecord).toBe(false);
+
+    const built = buildMixedCheck({
+      ownerKey,
+      targets: ['K', 'M'],
+      knownCharacters: snapshot.knownCharacters,
+      profile,
+      effWpm: 12,
+      freqHz: 600,
+      startedAt: iso(base)
+    });
+    expect(built.plan.prompts.filter((p) => p.role === 'anchor')).toEqual([]);
+    expect(built.plan.prompts.every((p) => p.character === 'K' || p.character === 'M')).toBe(true);
+    expect(built.plan.prompts).toHaveLength(20);
   });
   it('builds provisional proficiency, current ability and review readiness from separate checks', () => {
     const records = [...check('one', base), ...check('two', base + day)];
@@ -291,7 +326,8 @@ describe('unified learning projection', () => {
       })
     );
     const snapshot = project(records, base + 30 * day);
-    expect(snapshot.knownCharacters).toEqual(['K', 'M', 'R']);
+    expect(snapshot.knownCharacters).toEqual(['K', 'M']);
+    expect(snapshot.characters.find((c) => c.character === 'R')?.exposure).toBe('recorded');
     expect(returnScreeningTargets(snapshot, null)).toEqual(['K', 'M']);
     expect(returnScreeningTargets(snapshot, ['M', 'K'])).toEqual(['M', 'K']);
     expect(returnScreeningTargets(snapshot, ['R'])).toBeNull();

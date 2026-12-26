@@ -140,11 +140,14 @@
 
   let activeStep = $derived(inProgressSession?.step ?? currentStep);
   let activeIntroduced = $derived(LESSONS[activeStep - 1] ?? 'KM');
+  let nextUnlockCharacters = $derived(
+    currentStep < LESSONS.length ? LESSONS[currentStep].split('').join(', ') : ''
+  );
   let unlockTitle = $derived(
     currentStep < LESSONS.length
       ? m.learn_unlock_next_title({
           step: currentStep + 1,
-          characters: LESSONS[currentStep].split('').join(', ')
+          characters: nextUnlockCharacters
         })
       : m.learn_unlock_complete_title()
   );
@@ -354,15 +357,9 @@
   />
   {#if !loading && !heroError && learningData.snapshot && !isHistoryReady(learningData.historyStatus)}
     <LearningOverview snapshot={learningData.snapshot} unlockedLesson={unlockedStep} />
-  {:else if !loading && !heroError && learningData.snapshot && learningData.snapshot.knownCharacters.length >= 2 && !inProgressSession && !recommendationLocked && learningData.snapshot.recommendation.primary.reason !== 'new-lesson'}
-    {@const leadWithLesson = isOptionalCheck(learningData.snapshot.recommendation.primary)}
-    {#if leadWithLesson && !savedSessions.length}{@render lessonHero(false)}{/if}
-    <LearningOverview
-      snapshot={learningData.snapshot}
-      unlockedLesson={unlockedStep}
-      secondary={leadWithLesson || savedSessions.length > 0}
-    />
-    {#if !leadWithLesson && !savedSessions.length}{@render lessonHero(true)}{/if}
+  {:else if !loading && !heroError && learningData.snapshot && learningData.snapshot.knownCharacters.length >= 2 && !inProgressSession && !savedSessions.length && !recommendationLocked && learningData.snapshot.recommendation.primary.reason !== 'new-lesson' && !isOptionalCheck(learningData.snapshot.recommendation.primary)}
+    <LearningOverview snapshot={learningData.snapshot} unlockedLesson={unlockedStep} />
+    {@render lessonHero(true)}
   {:else if !savedSessions.length || heroError}
     {@render lessonHero(false)}
   {/if}
@@ -382,7 +379,11 @@
 {#snippet lessonRequirements()}
   {#if !loading && !heroError && remainingMasteries.length > 0}
     {#if practiceHint}<p class="type-sm text-secondary">{practiceHint}</p>{/if}
-    <LessonRequirements {unlockTitle} {remainingMasteries} />
+    <LessonRequirements
+      {unlockTitle}
+      unlockCharacters={nextUnlockCharacters}
+      {remainingMasteries}
+    />
   {/if}
 {/snippet}
 
@@ -390,11 +391,6 @@
   <div class="learn-home-container flex flex-col items-stretch gap-6 w-full my-0 mx-auto">
     <header class="learn-header">
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
-      {#if !loading && !heroError}
-        <span class="learn-count">
-          {m.learn_path_unlocked({ count: currentStep, total: LESSONS.length })}
-        </span>
-      {/if}
       {#if page.state.lessonComplete}<p class="learn-complete-status" role="status">
           {m.lesson_result_title()}
         </p>{/if}
@@ -419,23 +415,16 @@
 <style>
   .learn-header {
     display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-4);
-  }
-  .learn-count {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--text-xs);
-    color: var(--text-muted);
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
   }
   .learn-complete-status {
-    flex-basis: 100%;
     margin: 0;
     font-size: var(--text-sm);
     color: var(--status-good);
   }
-  .learn-home-container :global(.learning-overview:not(.secondary) h2) {
+  .learn-home-container :global(.learning-overview h2) {
     font-size: var(--text-xl);
   }
 </style>

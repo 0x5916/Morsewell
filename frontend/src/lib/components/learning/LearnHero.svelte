@@ -41,11 +41,22 @@
   }: Props = $props();
 
   const MAX_PRACTICED_TILES = 5;
+  const CHAR_TOKEN = '\u0000';
 
   const actionClass = $derived([
     secondary ? 'btn-ghost' : 'btn-cta',
     embedded ? 'training-start' : 'hero-btn'
   ]);
+
+  function lessonTitleParts(lessonStep: number) {
+    const template = m.home_lesson_title({ step: lessonStep, characters: CHAR_TOKEN });
+    const index = template.indexOf(CHAR_TOKEN);
+    if (index === -1) return { before: template, after: '' };
+    return {
+      before: template.slice(0, index),
+      after: template.slice(index + CHAR_TOKEN.length)
+    };
+  }
 
   const stageStep = $derived(kind === 'new' ? 1 : step);
   const newChars = $derived((kind === 'new' ? LESSONS[0] : introducedChar).split(''));
@@ -101,12 +112,16 @@
 {/snippet}
 
 {#snippet startLesson(lessonStep: number, characters: string, showInstruction = false)}
+  {@const titleParts = lessonTitleParts(lessonStep)}
+  {@const titleChars = characters.split('')}
   {#if embedded}
     {@render specimenStage()}
   {/if}
   <div class="learn-lesson-heading">
     <h2 class="hero-title">
-      {m.home_lesson_title({ step: lessonStep, characters: characters.split('').join(', ') })}
+      {titleParts.before}{#each titleChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span class="hero-char"
+          >{ch}</span
+        >{/each}{titleParts.after}
     </h2>
     {#if statParts}
       <p class="learn-stat-line">
@@ -338,11 +353,19 @@
 
   .hero-title {
     margin: 0;
+    font-variant-numeric: tabular-nums;
     font-size: 1.75rem;
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--text-primary);
     line-height: var(--leading-tight);
+  }
+
+  .hero-char {
+    font-family: var(--font-mono);
+    font-size: 0.94em;
+    font-weight: 700;
+    letter-spacing: normal;
   }
 
   .hero-title:lang(ja),
@@ -362,6 +385,7 @@
   .learn-stat-num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+    font-size: 0.94em;
     font-weight: 600;
     color: var(--text-primary);
   }

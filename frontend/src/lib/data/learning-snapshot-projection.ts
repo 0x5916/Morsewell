@@ -144,7 +144,9 @@ export function projectLearningSnapshot(
       issues.push(`terminal-manifest-mismatch:${plan.id}`);
     } else checks.push(check);
   }
-  // The training repository supplies characters from legacy guided attempts.
+  // Separate exposure tracking (`seen`, all audio modes for the 20h cold-gap
+  // guard) from eligible check characters (`guided`, strictly guided lessons
+  // and assessed sessions — never reference tones or free practice).
   const guided = new Set(options.knownCharacters ?? []);
   const seen = new Set(guided);
   for (const record of records) {
@@ -157,7 +159,7 @@ export function projectLearningSnapshot(
       if (inGuidedSession) guided.add(character);
     }
   }
-  const knownCharacters = [...LESSONS.join('')].filter((character) => seen.has(character));
+  const knownCharacters = [...LESSONS.join('')].filter((character) => guided.has(character));
   const claims = claimsFromWire(records, options.ownerKey);
   const characters = [...LESSONS.join('')].map((character) => {
     const evidence = projectCharacterEvidence(checks, claims, {
@@ -311,7 +313,7 @@ export function projectLearningSnapshot(
     ),
     repairRoundsSinceImprovement: Math.max(0, ...repairRounds),
     characters: characters
-      .filter((c) => seen.has(c.character) || c.proficiency)
+      .filter((c) => guided.has(c.character) || c.proficiency)
       .map((c) => ({ ...c, readiness: c.review })),
     latestWholeCheck
   });

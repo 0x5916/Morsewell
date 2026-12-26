@@ -6,13 +6,26 @@
 
   let {
     unlockTitle,
+    unlockCharacters = '',
     remainingMasteries,
     defaultOpen = false
   }: {
     unlockTitle: string;
+    unlockCharacters?: string;
     remainingMasteries: CharacterMastery[];
     defaultOpen?: boolean;
   } = $props();
+
+  const titleParts = $derived.by(() => {
+    if (!unlockCharacters) return null;
+    const index = unlockTitle.lastIndexOf(unlockCharacters);
+    if (index === -1) return null;
+    return {
+      before: unlockTitle.slice(0, index),
+      chars: unlockCharacters.split(', '),
+      after: unlockTitle.slice(index + unlockCharacters.length)
+    };
+  });
 
   const summaryProgress = $derived(
     remainingMasteries
@@ -26,10 +39,14 @@
 
 <details open={defaultOpen} class="unlock-checks text-start">
   <summary class="training-disclosure">
-    <span class="unlock-summary-title">{unlockTitle}</span>
-    {#if summaryProgress}
-      <span class="unlock-summary-meta" aria-hidden="true">{summaryProgress}</span>
-    {/if}
+    <span class="unlock-summary-title"
+      >{#if titleParts}{titleParts.before}{#each titleParts.chars as ch, i (ch)}{i > 0
+            ? ', '
+            : ''}<span class="unlock-char">{ch}</span
+          >{/each}{titleParts.after}{:else}{unlockTitle}{/if}</span
+    >{#if summaryProgress}<span class="unlock-summary-meta" aria-hidden="true"
+        >{summaryProgress}</span
+      >{/if}
   </summary>
   <div class="unlock-checks-body">
     <ul class="grid gap-5 list-none m-0 p-0" role="list">
@@ -40,7 +57,13 @@
             {#each masteryRequirements(mastery) as requirement (requirement.id)}
               <div class="mastery-check">
                 <div class="check-values">
-                  <span>{requirement.label}</span><strong>{requirement.value}</strong>
+                  <span>{requirement.label}</span><strong
+                    class={[
+                      'check-value',
+                      (requirement.id === 'attempts' || requirement.id === 'sessions') &&
+                        'is-readout'
+                    ]}>{requirement.value}</strong
+                  >
                 </div>
                 {#if requirement.current !== undefined && requirement.target !== undefined}
                   <progress aria-hidden="true" value={requirement.current} max={requirement.target}
@@ -52,18 +75,15 @@
         </li>
       {/each}
     </ul>
-    <details class="calculation">
-      <summary class="training-disclosure">{m.learn_unlock_calculation()}</summary>
-      <p class="mb-2 type-sm text-secondary">
-        {m.learn_unlock_checks_hint({
-          count: policy.minAttemptsForStability,
-          sessions: policy.minSessionsForStability,
-          window: policy.rollingWindowSize,
-          percent: Math.round(policy.targetAccuracy * 100),
-          seconds: (policy.maxAutomaticLatencyMs / 1000).toLocaleString(getLocale())
-        })}
-      </p>
-    </details>
+    <p class="unlock-rule">
+      {m.learn_unlock_checks_hint({
+        count: policy.minAttemptsForStability,
+        sessions: policy.minSessionsForStability,
+        window: policy.rollingWindowSize,
+        percent: Math.round(policy.targetAccuracy * 100),
+        seconds: (policy.maxAutomaticLatencyMs / 1000).toLocaleString(getLocale())
+      })}
+    </p>
   </div>
 </details>
 
@@ -106,8 +126,15 @@
     background: var(--bg-inset);
   }
   .unlock-summary-title {
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
     color: var(--text-primary);
     font-weight: 500;
+  }
+  .unlock-char {
+    font-family: var(--font-mono);
+    font-size: 0.94em;
+    font-weight: 700;
   }
   .unlock-summary-meta {
     display: inline;
@@ -151,15 +178,13 @@
     gap: var(--space-3);
   }
 
-  .calculation {
-    margin-top: var(--space-1);
-  }
-  .calculation > summary {
-    min-height: var(--nav-control-height);
-    padding-block: var(--space-2);
-    color: var(--text-secondary);
+  .unlock-rule {
+    margin: var(--space-1) 0 0;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
-    font-weight: 500;
+    color: var(--text-muted);
+    line-height: var(--leading-normal);
   }
 
   .mastery-character {
@@ -173,32 +198,29 @@
   }
 
   .check-values {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     align-items: baseline;
-    gap: var(--space-1) var(--space-4);
+    gap: 0.15rem var(--space-3);
+    font-family: var(--font-ui);
     font-size: var(--text-xs);
     overflow-wrap: anywhere;
   }
 
-  .check-values strong {
+  .check-value {
     color: var(--text-primary);
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
+    margin-inline-start: auto;
     text-align: end;
-    white-space: nowrap;
   }
 
-  @container (width < 20rem) {
-    .check-values {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .check-values strong {
-      text-align: start;
-      white-space: normal;
-    }
+  .check-value.is-readout {
+    font-family: var(--font-mono);
+    font-size: 0.94em;
+    white-space: nowrap;
   }
 
   .mastery-check progress {

@@ -5,12 +5,14 @@ test.describe('Morsewell migration data guidance', () => {
   test.describe('phone Lessons', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-    test('puts the guided lesson first and leaves the optional check available without trailing banner', async ({
+    test('puts the guided lesson first without optional check clutter or trailing banner', async ({
       page
     }) => {
       await resetAcceptance(page, 'Returning learner / populated history', /\/en$/);
       await page.goto('/en/morse/learn');
       await expect(page.locator('.migration-banner')).toHaveCount(0);
+      await expect(page.locator('details.optional-check-disclosure')).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Start first-listen check' })).toHaveCount(0);
       const recommendation = page.getByRole('button', { name: 'Start lesson 2', exact: true });
       await expect(recommendation).toBeInViewport({ ratio: 1 });
       const tabs = await page.locator('nav.bottom-nav').boundingBox();
@@ -19,13 +21,6 @@ test.describe('Morsewell migration data guidance', () => {
       expect(action).toBeTruthy();
       expect(action!.y + action!.height).toBeLessThanOrEqual(tabs!.y);
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      const checkDisclosure = page.locator('details.optional-check-disclosure');
-      await expect(checkDisclosure).toHaveJSProperty('open', false);
-      await checkDisclosure.locator(':scope > summary').tap();
-      await expect(page.getByRole('link', { name: 'Start first-listen check' })).toHaveClass(
-        /btn-ghost/
-      );
-      await checkDisclosure.locator(':scope > summary').tap();
       // A coordinate tap cannot scroll the target into view like locator.tap() can.
       await page.touchscreen.tap(action!.x + action!.width / 2, action!.y + action!.height / 2);
       await expect(page).toHaveURL(
