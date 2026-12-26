@@ -31,8 +31,8 @@
     position: relative;
     display: inline-grid;
     place-items: center;
-    width: var(--answer-target-min);
-    height: var(--answer-target-min);
+    width: min(var(--answer-target-min), 48px);
+    height: min(var(--answer-target-min), 48px);
     padding: 0;
     border: 0;
     border-radius: var(--radius-sm);

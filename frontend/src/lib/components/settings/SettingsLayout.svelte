@@ -291,9 +291,20 @@
   .settings-content > :global(*) {
     margin-block: 0;
   }
+  .settings-content > :global(* + *) {
+    padding-top: var(--space-8);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
   .settings-content :global(section[id]),
   .settings-content :global(details[id]) {
     scroll-margin-block-start: var(--settings-offset);
+  }
+  .settings-content :global(:is(h1, h2, h3)[tabindex='-1']:focus:not(:focus-visible)) {
+    outline: none;
+  }
+  .settings-content :global(:is(h1, h2, h3)[tabindex='-1']:focus-visible) {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 2px;
   }
   @media (width < 960px) {
     .settings-layout:not(.detail) .settings-content {
@@ -381,8 +392,8 @@
       color: var(--text-primary);
     }
     .section-links a[aria-current] {
-      background: var(--selection-bg);
-      box-shadow: inset 3px 0 var(--accent);
+      background: transparent;
+      box-shadow: inset 2px 0 var(--accent);
       color: var(--text-primary);
       font-weight: 600;
     }

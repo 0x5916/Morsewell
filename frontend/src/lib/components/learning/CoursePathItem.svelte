@@ -32,7 +32,9 @@
 {#snippet details()}
   <div class="node-details flex flex-col min-w-0">
     <div class="flex items-baseline flex-wrap gap-2">
-      <span class="type-xs text-muted">{m.learn_path_lesson({ step })}</span>
+      <span class={['step-label type-xs', isCurrent ? 'is-current-label' : 'text-muted']}
+        >{m.learn_path_lesson({ step })}</span
+      >
       <span class="char-label">{characterLabel}</span>
     </div>
     <span class={isInteractive ? `status-text status-text-${status}` : 'sr-only'}
@@ -55,10 +57,10 @@
     aria-current={isCurrent ? 'step' : undefined}
   >
     <div class="node-icon status-{status}" aria-hidden="true">
-      {#if status === 'stable'}<Check size={18} />{:else if isCurrent}<Play
-          size={18}
-        />{:else if status === 'review'}<RotateCcw size={18} />{:else}<ChevronRight
-          size={18}
+      {#if status === 'stable'}<Check size={16} />{:else if isCurrent}<Play
+          size={16}
+        />{:else if status === 'review'}<RotateCcw size={15} />{:else}<ChevronRight
+          size={16}
         />{/if}
     </div>
 
@@ -67,7 +69,7 @@
 {:else}
   <div class="path-item is-locked">
     <div class="node-icon text-muted" aria-hidden="true">
-      <LockKeyhole size={16} />
+      <LockKeyhole size={15} />
     </div>
 
     {@render details()}
@@ -76,38 +78,38 @@
 
 <style>
   .path-item {
-    display: flex;
-    width: 100%;
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    width: calc(100% + 2 * var(--space-2));
+    margin-inline: calc(-1 * var(--space-2));
     min-height: var(--answer-target-min);
     text-align: left;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-2);
+    gap: 0.75rem;
+    padding: 0.55rem var(--space-2);
     background-color: transparent;
     border: 0;
     border-radius: var(--radius-sm);
-    transition:
-      background-color var(--transition-fast),
-      border-color var(--transition-fast);
+    transition: background-color var(--transition-fast);
   }
 
   .is-interactive:hover {
     background-color: var(--bg-inset);
-    border-color: var(--border-subtle);
   }
 
   .is-current {
     color: var(--text-primary);
   }
 
+  .is-current-label {
+    color: var(--text-secondary);
+    font-weight: 600;
+  }
+
   .node-icon {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: var(--radius-xs);
-    background-color: var(--bg-inset);
     flex-shrink: 0;
   }
 
@@ -116,8 +118,7 @@
   }
 
   .status-current {
-    background-color: var(--selection-bg);
-    color: var(--learning-current);
+    color: var(--accent);
   }
 
   .status-review {
@@ -130,18 +131,24 @@
   }
 
   .node-details {
-    gap: 0.15rem;
+    gap: 0.1rem;
   }
 
   .char-label {
     font-family: var(--font-mono);
-    font-size: var(--text-lg);
+    font-size: var(--text-base);
     font-weight: 700;
     color: var(--text-primary);
   }
 
+  .is-locked .char-label {
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+
   .status-text {
     font-size: var(--text-xs);
+    color: var(--text-muted);
   }
 
   .status-text-stable {
@@ -149,8 +156,8 @@
   }
 
   .status-text-current {
-    color: var(--text-primary);
-    font-weight: 600;
+    color: var(--accent);
+    font-weight: 500;
   }
 
   .status-text-review {

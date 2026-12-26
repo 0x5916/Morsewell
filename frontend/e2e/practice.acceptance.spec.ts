@@ -457,7 +457,7 @@ test.describe('passage setup on a phone', () => {
       await keys.getByRole('button', { name, exact: true }).tap();
     await expect(answer).toHaveValue('K M');
     const score = page.getByRole('button', { name: 'Score this passage' });
-    await expect(page.getByRole('combobox', { name: 'Practice content' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Practice content' })).toBeHidden();
     await expect(page.locator('.score-shortcut')).toBeHidden();
     // Responsive action row: no clipping and no runaway button height at 390px.
     for (const action of await page.locator('.dock-actions > button').all()) {
@@ -478,7 +478,7 @@ test.describe('passage setup on a phone', () => {
     await expect(clock).toContainText('/ ' + length.match(/\d+:\d{2}/)![0]);
     const setup = page.locator('.setup-details > summary');
     await setup.tap();
-    await expect(page.getByRole('combobox', { name: 'Practice content' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Practice content' })).toBeVisible();
     await setup.tap();
     await expect(answer).toHaveValue('K M');
     await expect(keys).toHaveCount(0);
@@ -518,8 +518,11 @@ test.describe('passage setup on a phone', () => {
       );
     const letterPositions = await keyPositions();
     await setup.tap();
-    await page.getByLabel('Use characters through lesson').selectOption('18');
+    const nextLesson = page.getByRole('button', { name: 'Next lesson', exact: true });
+    await nextLesson.tap();
     await replace.tap();
+    for (let step = 2; step < 18; step++) await nextLesson.tap();
+    await expect(page.locator('.stepper-readout')).toHaveText('Lesson 18');
     await play.tap();
     await expectPhoneQwerty(page);
     await expect(button('R')).toBeEnabled();
@@ -532,7 +535,7 @@ test.describe('passage setup on a phone', () => {
     await expect(enabled).toHaveCount(19);
     expect(await keyPositions()).toEqual(letterPositions);
     await setup.tap();
-    await page.getByLabel('Practice content').selectOption('words');
+    await page.getByRole('button', { name: 'Words', exact: true }).tap();
     await replace.tap();
     await play.tap();
     await expect(enabled).toHaveText([...'1234567890QWERTYUIOPASDFGHJKLZXCVBNM?/,.']);
@@ -708,20 +711,29 @@ test('context choices preserve the groups lesson and checked playback stays list
 }) => {
   await resetToHome(page);
   await page.goto('/en/morse/practice');
-  const lesson = page.getByLabel('Use characters through lesson');
-  const content = page.getByLabel('Practice content');
-  await lesson.selectOption({ label: 'All characters (40)' });
-  await content.selectOption('callsigns');
+  const groupsBtn = page.getByRole('button', { name: 'Random groups', exact: true });
+  const wordsBtn = page.getByRole('button', { name: 'Words', exact: true });
+  const callsignsBtn = page.getByRole('button', { name: 'Callsigns', exact: true });
+  const allBtn = page.getByRole('button', { name: 'All 40', exact: true });
+  const nextBtn = page.getByRole('button', { name: 'Next lesson', exact: true });
+  const readout = page.locator('.stepper-readout');
+  await allBtn.click();
+  await expect(readout).toHaveText('Lesson 39');
+  await expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+  await callsignsBtn.click();
   await page.reload();
-  await expect(content).toHaveValue('callsigns');
-  await content.selectOption('groups');
-  await expect(lesson).toHaveValue('39');
-  await lesson.selectOption('2');
-  await content.selectOption('words');
+  await expect(callsignsBtn).toHaveAttribute('aria-pressed', 'true');
+  await groupsBtn.click();
+  await expect(readout).toHaveText('Lesson 39');
+  await expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+  await allBtn.click();
+  await nextBtn.click();
+  await expect(readout).toHaveText('Lesson 2');
+  await wordsBtn.click();
   await expect(page.getByText('12 English words', { exact: true })).toBeVisible();
-  await content.selectOption('groups');
-  await expect(lesson).toHaveValue('2');
-  await content.selectOption('words');
+  await groupsBtn.click();
+  await expect(readout).toHaveText('Lesson 2');
+  await wordsBtn.click();
   const answer = await startAndType(page, 'RADIO');
   await answer.press('Enter');
   await expect(answer).toHaveValue('RADIO\n');

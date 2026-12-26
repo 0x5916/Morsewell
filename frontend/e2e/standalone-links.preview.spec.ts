@@ -48,6 +48,7 @@ test.describe('dedicated reading and recovery links', () => {
         await expect(next).toBeFocused();
         await expect(next).toHaveCSS('outline-style', 'solid');
 
+        await page.goto(`/${locale}`);
         const recovery = page.locator('.migration-banner .recovery-link');
         await checkTargets(recovery, 1);
         await recovery.tap({ position: { x: 2, y: 2 } });

@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { onDestroy, type Snippet, type ComponentProps } from 'svelte';
+  import { onDestroy, onMount, type Snippet, type ComponentProps } from 'svelte';
   import { createSessionScope } from '#lib/session-scope.ts';
   import { openTrainingDb, closeTrainingDb, clearTrainingCache } from '#lib/data/training-db.ts';
+  import { listCheckpoints } from '#lib/data/session-checkpoints.ts';
+  import { localizedHref } from '#lib/i18n.svelte.ts';
   import DeviceRecovery from '#lib/components/migration/DeviceRecovery.svelte';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
@@ -31,6 +33,20 @@
   let clearSuccess = $state(false);
   let clearing = $state(false);
   let clearError = $state('');
+  let guestCheckpointHref = $state<string | null>(null);
+
+  onMount(() => {
+    if (!guest) return;
+    const current = sessionScope.capture();
+    void listCheckpoints('unclaimed')
+      .then((checkpoints) => {
+        if (!current()) return;
+        if (checkpoints.some((c) => c.kind === 'guided')) guestCheckpointHref = '/morse/learn';
+        else if (checkpoints.some((c) => c.kind === 'copy'))
+          guestCheckpointHref = '/morse/practice';
+      })
+      .catch(() => {});
+  });
 
   async function handleDiscardRejected() {
     if (clearing) return;
@@ -98,9 +114,22 @@
     onDiscard={sync.rejected ? handleDiscardRejected : undefined}
   />
   {@render children?.()}
-  <p class="field-hint">
-    {sync.owner === 'unclaimed' ? m.review_local_only() : m.review_local_legacy()}
-  </p>
+  {#if guest}
+    <details class="cache-options mt-2">
+      <summary class="training-disclosure">{m.migration_guest_sync_heading()}</summary>
+      <p class="field-hint">{m.migration_guest_history_body()}</p>
+      <p class="field-hint">{m.migration_guest_sync_steps()}</p>
+      <p class="field-hint">{m.review_local_only()}</p>
+      {#if guestCheckpointHref}
+        <p class="field-hint mt-2">{m.migration_checkpoint_body()}</p>
+        <a class="link standalone-target mt-1" href={localizedHref(guestCheckpointHref)}
+          >{m.migration_finish_saved_cta()}</a
+        >
+      {/if}
+    </details>
+  {:else}
+    <p class="field-hint">{m.review_local_legacy()}</p>
+  {/if}
   <DeviceRecovery />
   <details class="cache-options mt-2" open={guest}>
     <summary class="training-disclosure"

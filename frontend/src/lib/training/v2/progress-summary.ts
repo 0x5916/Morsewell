@@ -7,6 +7,7 @@ const DAY_MS = 86_400_000;
 export interface ProgressSummary {
   masteryMap: Map<string, CharacterMastery>;
   recentAnswers: ReturnType<typeof recentAnswerCounts>;
+  scored7DayAnswers: ReturnType<typeof recentAnswerCounts>;
   confusionPairs: ConfusionPair[];
   slowChars: string[];
   sessionCount: number;
@@ -149,6 +150,7 @@ export function summarizeProgress(
     masteryMap,
     slowChars,
     recentAnswers: recentAnswerCounts(recent),
+    scored7DayAnswers: recentAnswerCounts(scored7Days),
     confusionPairs: recentConfusionPairs(recent),
     sessionCount: completed.length,
     guidedSessionCount: completed.filter(

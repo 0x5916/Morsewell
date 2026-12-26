@@ -167,27 +167,31 @@
     {/if}
     {#if !loading && !loadError}
       <div class="profile-identity">
-        <div class="profile-identity-main grid items-center gap-4">
-          <div class="profile-avatar" aria-hidden="true">
-            <UserRound size={32} />
+        <div class="profile-identity-row">
+          <div class="profile-identity-main grid items-center gap-4">
+            <div class="profile-avatar" aria-hidden="true">
+              <UserRound size={24} />
+            </div>
+            <div class="grid gap-1 min-w-0">
+              <p class="profile-name">{username}</p>
+              {#if isGuest}
+                <p class="body-text">{m.profile_guest_summary()}</p>
+              {:else if accountInfoKnown && callSign}
+                <p class="profile-call-sign m-0 type-sm text-secondary">
+                  <span>{m.profile_call_sign_label()}</span>
+                  <strong>{callSign}</strong>
+                </p>
+              {/if}
+            </div>
           </div>
-          <div class="grid gap-2 min-w-0">
-            <p class="profile-name">{username}</p>
-            {#if !isGuest && accountInfoKnown && callSign}
-              <p class="profile-call-sign m-0 type-sm text-secondary">
-                <span>{m.profile_call_sign_label()}</span>
-                <strong>{callSign}</strong>
-              </p>
-            {/if}
-          </div>
+          {#if isGuest}
+            <div class="profile-actions flex flex-wrap gap-2">
+              <a href={localizedHref('/login')} class="btn-primary">{m.nav_login()}</a>
+              <a href={localizedHref('/register')} class="btn-ghost">{m.nav_register()}</a>
+            </div>
+          {/if}
         </div>
-        {#if isGuest}
-          <p class="body-text">{m.profile_guest_summary()}</p>
-          <div class="profile-actions flex flex-wrap gap-2">
-            <a href={localizedHref('/login')} class="btn-primary">{m.nav_login()}</a>
-            <a href={localizedHref('/register')} class="btn-ghost">{m.nav_register()}</a>
-          </div>
-        {:else if accountInfoKnown}
+        {#if !isGuest && accountInfoKnown}
           <div class="profile-details">
             <div class="flex items-start gap-2 m-0">
               <Mail size={16} class="profile-detail-icon" aria-hidden="true" />
@@ -212,7 +216,7 @@
               <span>{m.profile_member_since()}: {memberSince}</span>
             </p>
           </div>
-        {:else}
+        {:else if !isGuest}
           <p class="body-text">{m.profile_account_details_unavailable()}</p>
         {/if}
       </div>
@@ -237,7 +241,10 @@
       </p>
     {/if}
     <ProfileHeatmap {records} {memberCreatedAtMs} {earliestHistoryMs} />
-    <section class="panel" aria-labelledby="profile-habits-title">
+    <section
+      class="panel panel--ledger profile-habits-section"
+      aria-labelledby="profile-habits-title"
+    >
       <div class="profile-habits-header flex items-center justify-between gap-3">
         <h2 id="profile-habits-title" class="card-title">
           {m.profile_habits_title({ year: String(habitYear) })}
@@ -285,13 +292,18 @@
   }
 
   .profile-settings:hover {
-    color: var(--accent);
+    color: var(--text-primary);
     background: var(--bg-inset);
   }
 
   .profile-settings:focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
+  }
+
+  .profile-habits-section {
+    padding-top: var(--space-6);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
 
   .profile-habits-header .card-title {
@@ -307,15 +319,16 @@
   }
 
   .profile-habits dt {
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     font-weight: 400;
     color: var(--text-muted);
   }
 
   .profile-habits dd {
     margin: 0;
-    font-size: var(--text-xl);
-    font-weight: 600;
+    font-family: var(--font-mono);
+    font-size: 1.5rem;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
   }
@@ -336,25 +349,33 @@
     display: grid;
     gap: var(--space-4);
     min-width: 0;
-    padding: var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-surface);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     overflow-wrap: anywhere;
   }
 
+  .profile-identity-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-6);
+  }
+
   .profile-identity-main {
-    grid-template-columns: 4rem minmax(0, 1fr);
+    grid-template-columns: 3.25rem minmax(0, 1fr);
   }
 
   .profile-avatar {
     display: grid;
     place-items: center;
-    width: 4rem;
-    height: 4rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-inset);
+    width: 3.25rem;
+    height: 3.25rem;
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
     color: var(--text-secondary);
     overflow: hidden;
   }

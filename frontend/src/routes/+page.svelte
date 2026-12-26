@@ -7,24 +7,26 @@
     CircleAlert,
     CircleCheck,
     Dumbbell,
+    Play,
     Radio
   } from '@lucide/svelte';
   import { prepareCheckLink } from '#lib/check-start-intent.ts';
   import { page } from '$app/state';
   import { user } from '#lib/auth.ts';
-  import { homeLessonLink } from '#lib/components/home/home-lesson-link.ts';
+  import { homeHeroView } from '#lib/components/home/home-lesson-link.ts';
   import { resolveHomeView } from '#lib/components/home/home-view.ts';
   import { writeHomeHistoryHint } from '#lib/home-history-hint.ts';
   import HomeLanding from '#lib/components/home/HomeLanding.svelte';
   import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
-  import PracticeActivity from '#lib/components/progress/PracticeActivity.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import { loadLearningPilotHistory } from '#lib/data/learning-pilot.ts';
   import { loadHomeDashboard, type HomeDashboard } from '#lib/data/home-dashboard.ts';
   import { closeTrainingDb, openTrainingDb } from '#lib/data/training-db.ts';
+  import { formatPercent } from '#lib/format.ts';
   import { localizedHref as href } from '#lib/i18n.svelte.ts';
   import { MorseTableIcon } from '#lib/navigation-icons.ts';
   import { learningData } from '#lib/learning-data-state.svelte.ts';
+  import { LESSONS } from '#lib/training/sequence.ts';
   import * as m from '#lib/paraglide/messages.js';
   import { subscribeTrainingSync, trainingSyncState } from '#lib/training-sync.svelte.ts';
   import { getTrainingOwner, tryGetTrainingOwner } from '#lib/training-owner.ts';
@@ -77,14 +79,26 @@
   const hasActiveTraining = $derived(
     Boolean(dashboard?.unfinishedSession || dashboard?.savedSession)
   );
-  const lessonLink = $derived(
-    homeLessonLink({
+  const hero = $derived(
+    homeHeroView({
       dashboard,
       snapshot,
       recentReview,
       historyFailed: learningData.phase === 'failed'
     })
   );
+  const heroSubtitleParts = $derived.by(() => {
+    const sub = hero.subtitle;
+    if (!sub) return null;
+    const match = /\d+(?:\/\d+)?\s+WPM/.exec(sub);
+    if (!match) return { before: sub, speed: '', after: '' };
+    return {
+      before: sub.slice(0, match.index),
+      speed: match[0],
+      after: sub.slice(match.index + match[0].length)
+    };
+  });
+  const totalCourseChars = LESSONS.join('').length;
 
   async function loadHome() {
     const resolved = tryGetTrainingOwner();
@@ -256,77 +270,136 @@
   </div>
 </div>
 {#if dashboardVisible}
-  <div class="page-narrow page-stack home-dashboard">
+  <div class="page-narrow home-dashboard">
     <LearningRefreshNotice />
-    <header class="flex items-center justify-between flex-wrap gap-y-1 gap-x-3">
+    <header class="home-header">
       <h1 class="page-title">{m.home_dashboard_title()}</h1>
-      <a class="link browse-lessons" href={href('/morse/learn')}>
-        {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
+      <a class="link-quiet" href={href('/morse/learn')}>
+        <span>{m.home_all_lessons()}</span>
+        <ArrowRight size={15} aria-hidden="true" />
       </a>
     </header>
-    {#if !$user && trainingSyncState.owner === 'unclaimed'}<p class="field-hint">
-        {m.guest_progress()}
-      </p>{/if}
+
+    <div class="home-hero-card">
+      <div class="char-tile--hero" aria-hidden="true">
+        {#if hero.glyph}
+          <span class={['char-glyph', hero.glyph.length > 1 && 'char-glyph--multi']}
+            >{hero.glyph}</span
+          >
+        {:else if hero.icon === 'dumbbell'}
+          <Dumbbell size={26} />
+        {:else if hero.icon === 'check'}
+          <CircleCheck size={26} />
+        {:else}
+          <Radio size={26} />
+        {/if}
+      </div>
+      <div class="home-hero-copy">
+        <h2 class="home-hero-title">{hero.heading}</h2>
+        {#if heroSubtitleParts}
+          <p class="home-hero-sub">
+            {heroSubtitleParts.before}{#if heroSubtitleParts.speed}<span class="home-hero-speed"
+                >{heroSubtitleParts.speed}</span
+              >{/if}{heroSubtitleParts.after}
+          </p>
+        {/if}
+      </div>
+      <a class="btn-cta home-hero-cta" href={href(hero.path)} onclick={prepareCheckLink}>
+        {#if hero.showPlayIcon}<Play size={18} aria-hidden="true" />{/if}
+        <span>{hero.ctaLabel}</span>
+      </a>
+    </div>
+
     <nav aria-label={m.home_go_title()}>
-      <ul class="training-links grid gap-3 m-0 p-0 list-none">
+      <ul class="home-secondary-grid m-0 p-0 list-none">
+        {#if !hero.path.startsWith('/morse/practice')}
+          <li>
+            <a
+              class="action-tile"
+              href={href('/morse/practice')}
+              aria-labelledby="home-tile-practice-title"
+              aria-describedby="home-tile-practice-desc"
+            >
+              <span class="action-tile-icon" aria-hidden="true">
+                <Dumbbell size={20} />
+              </span>
+              <span class="action-tile-body">
+                <span id="home-tile-practice-title" class="action-tile-title"
+                  >{m.nav_practice()}</span
+                >
+                <span id="home-tile-practice-desc" class="action-tile-desc"
+                  >{m.home_practice_tile_desc()}</span
+                >
+              </span>
+              <ChevronRight class="action-tile-chevron" size={16} aria-hidden="true" />
+            </a>
+          </li>
+        {/if}
         <li>
           <a
-            class="training-link training-link--recommended"
-            href={href(lessonLink.path)}
-            onclick={prepareCheckLink}
+            class="action-tile"
+            href={href('/morse')}
+            aria-labelledby="home-tile-morse-title"
+            aria-describedby="home-tile-morse-desc"
           >
-            <Radio size={24} aria-hidden="true" />
-            <span>
-              <strong class="training-title">{lessonLink.title}</strong>
-              {#if lessonLink.hint}<span
-                  class="lesson-hint block mt-2 type-sm leading-normal text-accent"
-                  >{lessonLink.hint}</span
-                >{/if}
+            <span class="action-tile-icon" aria-hidden="true">
+              <MorseTableIcon size={20} aria-hidden="true" />
             </span>
-            <ChevronRight size={18} aria-hidden="true" />
-          </a>
-        </li>
-        {#if !lessonLink.path.startsWith('/morse/practice')}<li>
-            <a class="training-link" href={href('/morse/practice')}>
-              <Dumbbell size={24} aria-hidden="true" />
-              <span>
-                <strong class="training-title">{m.nav_practice()}</strong>
-              </span>
-              <ChevronRight size={18} aria-hidden="true" />
-            </a>
-          </li>{/if}
-        <li>
-          <a class="training-link" href={href('/morse')}>
-            <MorseTableIcon size={24} aria-hidden="true" />
-            <strong class="training-title">{m.morse_title()}</strong>
-            <ChevronRight size={18} aria-hidden="true" />
+            <span class="action-tile-body">
+              <span id="home-tile-morse-title" class="action-tile-title">{m.morse_title()}</span>
+              <span id="home-tile-morse-desc" class="action-tile-desc"
+                >{m.home_morse_tile_desc({ count: totalCourseChars })}</span
+              >
+            </span>
+            <ChevronRight class="action-tile-chevron" size={16} aria-hidden="true" />
           </a>
         </li>
       </ul>
     </nav>
-    <section class="home-progress" aria-labelledby="home-progress-title">
-      <div class="progress-heading flex items-center justify-between flex-wrap gap-3">
-        <h2 id="home-progress-title">{m.nav_progress()}</h2>
-        <a class="link" href={href('/morse/progress')}
-          >{m.home_view_progress()}<ArrowRight size={16} aria-hidden="true" /></a
-        >
-      </div>
+
+    <section class="home-pulse" aria-label={m.progress_activity_label()}>
       {#if loading}
         <div class="skeleton progress-skeleton" role="status">
           <span class="sr-only">{m.common_loading()}</span>
         </div>
       {:else if loadError}
-        <p role="alert" class="body-text">{m.progress_load_error()}</p>
-        <button type="button" class="btn-primary" onclick={loadHome}>{m.progress_retry()}</button>
-      {:else if dashboard?.hasActivity}
-        <PracticeActivity {...dashboard.summary} />
+        <div class="home-pulse-error">
+          <p role="alert" class="body-text">{m.progress_load_error()}</p>
+          <button type="button" class="btn-ghost" onclick={loadHome}>{m.progress_retry()}</button>
+        </div>
       {:else}
-        <p class="body-text">{m.progress_empty_description()}</p>
-      {/if}
-      {#if dashboard}
-        <TrainingSyncStatus {...trainingSyncState} />
+        <div class="home-pulse-stats">
+          <span class="home-pulse-period ledger-period">{m.progress_activity_period()}</span>
+          {#if dashboard?.hasActivity}
+            <div class="home-pulse-readout">
+              <span
+                >{dashboard.summary.sessionCount === 1
+                  ? m.home_pulse_session_one()
+                  : m.home_pulse_sessions({ count: dashboard.summary.sessionCount })}</span
+              >
+              {#if dashboard.summary.totalMinutes !== null}
+                <span class="home-pulse-sep" aria-hidden="true">·</span>
+                <span>{m.progress_minutes({ minutes: dashboard.summary.totalMinutes })}</span>
+              {/if}
+              {#if dashboard.summary.accuracyPercent !== null}
+                <span class="home-pulse-sep" aria-hidden="true">·</span>
+                <span>{formatPercent(dashboard.summary.accuracyPercent / 100)}</span>
+              {/if}
+            </div>
+          {:else}
+            <p class="body-text m-0">{m.progress_empty_description()}</p>
+          {/if}
+        </div>
+        <a class="link-quiet" href={href('/morse/progress')}>
+          <span>{m.home_view_progress()}</span>
+          <ArrowRight size={15} aria-hidden="true" />
+        </a>
       {/if}
     </section>
+
+    {#if dashboard}
+      <TrainingSyncStatus {...trainingSyncState} />
+    {/if}
   </div>
 {:else if homeView === 'landing'}
   <HomeLanding />
@@ -342,88 +415,213 @@
   .deletion-notice :global(svg) {
     flex: none;
   }
-  .browse-lessons,
-  .progress-heading a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--answer-target-min);
-    font-size: var(--text-sm);
+  .home-dashboard {
+    display: flex;
+    flex-direction: column;
   }
-  .training-link.training-link--recommended {
-    background: var(--banner-cta-bg);
-    border-color: var(--banner-cta-border);
-    color: var(--banner-cta-fg);
+  .home-dashboard > :global(* + *) {
+    margin-top: 0;
   }
-  .training-link.training-link--recommended:hover {
-    background: var(--banner-cta-hover);
+  .home-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin-bottom: var(--space-6);
   }
-  .training-link.training-link--recommended:active {
-    background: var(--banner-cta-active);
-  }
-  .training-link.training-link--recommended :global(svg) {
-    color: var(--banner-cta-fg);
-  }
-  .training-link.training-link--recommended .lesson-hint {
-    color: color-mix(in oklab, var(--banner-cta-fg) 84%, transparent);
-  }
-  .training-link {
+  .home-hero-card {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-5);
+    padding: var(--space-6);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
+    transition: border-color var(--transition-fast) var(--ease-smooth);
+  }
+  .home-hero-card:hover {
+    border-color: var(--border-control);
+  }
+  .char-tile--hero {
+    width: 4.75rem;
+    height: 4.75rem;
+    background: var(--input-bg);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-sm);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    user-select: none;
+  }
+  .char-glyph {
+    font-family: var(--font-mono);
+    font-size: 2.375rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text-primary);
+  }
+  .char-glyph--multi {
+    font-size: 1.75rem;
+    letter-spacing: 0.04em;
+  }
+  .home-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+  .home-hero-title {
+    margin: 0;
+    font-size: 1.5rem;
+    line-height: var(--leading-tight);
+    letter-spacing: -0.015em;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+  .home-hero-title:lang(ja),
+  .home-hero-title:lang(zh) {
+    letter-spacing: normal;
+  }
+  .home-hero-sub {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    line-height: var(--leading-snug);
+    overflow-wrap: anywhere;
+  }
+  .home-hero-speed {
+    white-space: nowrap;
+  }
+  .home-hero-cta {
+    min-height: 3.125rem;
+    padding: 0 1.5rem;
+    white-space: nowrap;
+  }
+  .home-secondary-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    margin-top: var(--space-4);
+  }
+  .home-secondary-grid > li:only-child {
+    grid-column: 1 / -1;
+  }
+  .action-tile {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-4);
+    height: 100%;
     min-height: var(--answer-target-min);
+    padding: var(--space-5);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-md);
     color: var(--text-primary);
     text-decoration: none;
     overflow-wrap: anywhere;
-    padding: var(--space-4);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
-    height: 100%;
     transition:
+      border-color var(--transition-fast) var(--ease-smooth),
       background-color var(--transition-fast) var(--ease-smooth),
-      border-color var(--transition-fast) var(--ease-smooth);
+      transform var(--transition-fast) var(--ease-smooth);
   }
-  .training-link:hover {
-    background: var(--bg-inset);
+  .action-tile:hover {
+    border-color: var(--border-control);
+    background: color-mix(in oklab, var(--bg-surface) 90%, var(--bg-inset));
   }
-  .training-link:active {
-    background: var(--selection-bg);
+  .action-tile:active {
+    transform: scale(0.99);
   }
-  .training-link :global(svg) {
-    color: var(--accent);
+  .action-tile-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+    transition: color var(--transition-fast);
   }
-  .training-link--recommended {
-    padding: var(--space-6) var(--space-4);
+  .action-tile:hover .action-tile-icon {
+    color: var(--text-primary);
   }
-  .training-link--recommended .training-title {
-    font-size: var(--text-xl);
+  .action-tile-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
   }
-  .training-title {
-    font-size: var(--text-lg);
+  .action-tile-title {
+    font-size: var(--text-base);
     font-weight: 600;
+    line-height: var(--leading-snug);
+    color: var(--text-primary);
   }
-  .home-progress {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+  .action-tile-desc {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    line-height: var(--leading-snug);
+  }
+  .action-tile :global(.action-tile-chevron) {
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition:
+      transform var(--transition-fast),
+      color var(--transition-fast);
+  }
+  .action-tile:hover :global(.action-tile-chevron) {
+    color: var(--text-primary);
+    transform: translateX(2px);
+  }
+  .home-pulse {
+    margin-top: var(--space-10);
+    padding-top: var(--space-6);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-6);
+  }
+  .home-pulse-stats {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+    min-width: 0;
+  }
+  .home-pulse-period {
+    font-size: var(--text-sm);
+    font-weight: 400;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
+  .home-pulse-readout {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-base);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .home-pulse-sep {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+  .home-pulse-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     gap: var(--space-3);
-    padding: var(--space-4);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-  }
-  .progress-heading {
-    border-bottom: 1px solid var(--border);
-    padding-bottom: var(--space-2);
-  }
-  .progress-heading h2 {
-    margin: 0;
-    font-size: var(--text-xl);
-    font-weight: 600;
   }
   .progress-skeleton {
-    min-height: 8rem;
+    width: 100%;
+    min-height: 3rem;
   }
   /* Neutral dashboard-shaped placeholder while an authenticated learner's
      local data resolves; geometry approximates the real dashboard. */
@@ -456,21 +654,57 @@
   }
   .home-boot-progress-body {
     display: block;
-    min-height: 8rem;
+    min-height: 4rem;
     border-radius: var(--radius-md);
   }
+  @media (max-width: 639px) {
+    .home-header {
+      margin-bottom: var(--space-4);
+    }
+    .home-hero-card {
+      grid-template-columns: auto minmax(0, 1fr);
+      padding: var(--space-4) var(--space-5);
+      gap: var(--space-4);
+    }
+    .home-hero-cta {
+      grid-column: 1 / -1;
+      width: 100%;
+      white-space: normal;
+      text-align: center;
+    }
+    .char-tile--hero {
+      width: 4.25rem;
+      height: 4.25rem;
+    }
+    .char-glyph {
+      font-size: 2rem;
+    }
+    .char-glyph--multi {
+      font-size: 1.5rem;
+    }
+    .home-secondary-grid {
+      grid-template-columns: 1fr;
+      gap: var(--space-3);
+      margin-top: var(--space-3);
+    }
+    .action-tile {
+      padding: var(--space-4);
+    }
+    .home-pulse {
+      margin-top: var(--space-5);
+      padding-top: var(--space-4);
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-1);
+    }
+  }
   @media (min-width: 36rem) {
-    .training-links,
     .home-boot-links {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--space-6);
     }
-    .training-links li:first-child,
-    .training-links li:nth-child(2):last-child,
     .home-boot-card:first-child {
       grid-column: 1/-1;
-    }
-    .home-progress {
-      padding: var(--space-5);
     }
   }
 </style>

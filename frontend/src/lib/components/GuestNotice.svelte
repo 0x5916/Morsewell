@@ -22,16 +22,34 @@
 </p>
 
 <style>
+  .guest-notice {
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: var(--leading-normal);
+    color: var(--text-muted);
+  }
+
   .guest-notice-links {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
+    margin-inline-start: var(--space-1);
   }
 
   .guest-notice-links .standalone-target {
     justify-content: center;
     padding-inline: var(--space-1);
+    color: var(--text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    text-decoration-color: var(--border-control);
+  }
+
+  .guest-notice-links .standalone-target:hover,
+  .guest-notice-links .standalone-target:focus-visible {
+    color: var(--accent);
+    text-decoration-color: currentColor;
   }
 
   .guest-notice-sep {

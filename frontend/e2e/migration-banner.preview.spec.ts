@@ -9,9 +9,11 @@ const NO_HISTORY_TITLES = {
 } as const;
 
 test.describe('Morsewell migration banner', () => {
-  test('localizes the short no-history announcement in all five locales', async ({ page }) => {
+  test('localizes the short no-history announcement on Home in all five locales', async ({
+    page
+  }) => {
     for (const [locale, title] of Object.entries(NO_HISTORY_TITLES)) {
-      await page.goto(`/${locale}/about`);
+      await page.goto(`/${locale}`);
       const banner = page.locator('.migration-banner');
       await expect(banner).toBeVisible();
       await expect(banner.getByRole('heading', { name: title })).toBeVisible();
@@ -20,7 +22,7 @@ test.describe('Morsewell migration banner', () => {
   });
 
   test('dismisses the no-history announcement persistently', async ({ page }) => {
-    await page.goto('/en/about');
+    await page.goto('/en');
     const banner = page.locator('.migration-banner');
     await expect(banner).toBeVisible();
 
@@ -33,7 +35,7 @@ test.describe('Morsewell migration banner', () => {
 
   test('fits mobile, works in dark mode, and dismisses from the keyboard', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    await page.goto('/en/about');
+    await page.goto('/en');
 
     const banner = page.locator('.migration-banner');
     await expect(banner).toBeVisible();
@@ -57,8 +59,16 @@ test.describe('Morsewell migration banner', () => {
     await expect(page.locator('.migration-banner')).toHaveCount(0);
   });
 
-  test('stays out of the way on account and authentication pages', async ({ page }) => {
-    for (const path of ['/en/settings', '/en/login', '/en/register']) {
+  test('stays out of the way on non-Home routes', async ({ page }) => {
+    for (const path of [
+      '/en/morse/learn',
+      '/en/morse/progress',
+      '/en/profile',
+      '/en/forum',
+      '/en/settings',
+      '/en/login',
+      '/en/register'
+    ]) {
       await page.goto(path);
       await expect(page.locator('.migration-banner')).toHaveCount(0);
     }

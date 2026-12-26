@@ -79,16 +79,12 @@
   import { LESSONS } from '#lib/training/sequence.ts';
   import CharacterMasteryGrid from '#lib/components/progress/CharacterMasteryGrid.svelte';
   import ConfusionList from '#lib/components/progress/ConfusionList.svelte';
+  import MasterySnapshot from '#lib/components/progress/MasterySnapshot.svelte';
   import PracticeActivity from '#lib/components/progress/PracticeActivity.svelte';
   import * as m from '#lib/paraglide/messages.js';
   import { recordedCharacters } from '#lib/training/targeted-review.ts';
   import { listCheckpoints, type SessionCheckpoint } from '#lib/data/session-checkpoints.ts';
-  import {
-    confusionSummary,
-    isOptionalCheck,
-    guidedRepeatPair,
-    savedSessionAction
-  } from '#lib/components/learning/recommendation-copy.ts';
+  import { savedSessionAction } from '#lib/components/learning/recommendation-copy.ts';
   import { loadLearningPilotHistory, type LearningPilotHistory } from '#lib/data/learning-pilot.ts';
 
   const TABS = [
@@ -113,9 +109,6 @@
   const historyStatus = $derived(learningData.historyStatus);
   const evidenceReady = $derived(isHistoryReady(historyStatus));
   const authoritative = $derived(learningData.authoritativeSnapshot);
-  const optionalCheck = $derived(
-    authoritative && isOptionalCheck(authoritative.recommendation.primary)
-  );
   let guidedUnlockedStep = $state(retained?.guidedUnlockedStep ?? 1);
   let reviewHistory = $state.raw<LearningPilotHistory[]>(retained?.reviewHistory ?? []);
   let reviewHistoryError = $state(false);
@@ -135,11 +128,6 @@
     authoritative?.characters.filter(
       (c) => c.hasGuidedRecord || pilotCharacters.includes(c.character)
     ) ?? []
-  );
-  const featuredPair = $derived(
-    optionalCheck && !resumeAction && characterRecords.length && summary
-      ? guidedRepeatPair(summary.confusionPairs, guidedUnlockedStep)
-      : undefined
   );
   let mounted = false;
   let loadVersion = 0;
@@ -254,14 +242,6 @@
     <header class="flex items-center justify-between flex-wrap gap-3 w-full text-start">
       <h1 class="page-title training-title">{m.nav_progress()}</h1>
     </header>
-    {#if browser && trainingSyncState.owner === 'unclaimed'}
-      <p class="progress-subtitle">
-        {m.guest_progress()}
-        <a class="link standalone-target" href={localizedHref('/settings#sync-storage')}
-          >{m.guest_clear()}</a
-        >
-      </p>
-    {/if}
     <nav class="section-nav" aria-label={m.nav_progress()}>
       {#each TABS as tab (tab.value)}
         <a
@@ -347,20 +327,11 @@
             totalMinutes={summary.totalMinutes}
             timedSessionCount={summary.timedSessionCount}
             accuracyPercent={summary.accuracyPercent}
+            scored7DayAnswers={summary.scored7DayAnswers}
           />
         {/if}
-        {#if view === 'overview' && !resumeAction && optionalCheck && characterRecords.length}
-          <div class="guided-next">
-            {#if featuredPair}
-              <p>{m.guided_recent_answers(summary.recentAnswers)}</p>
-              <p class="type-sm text-secondary">{confusionSummary(featuredPair)}</p>
-            {/if}
-            <a
-              class="btn-primary"
-              href={localizedHref('/morse/learn/session?step=' + guidedUnlockedStep)}
-              >{m.learn_start_action({ step: guidedUnlockedStep })}</a
-            >
-          </div>
+        {#if view === 'overview' && characterRecords.length}
+          <MasterySnapshot masteryMap={summary.masteryMap} unlockedStep={guidedUnlockedStep} />
         {/if}
         {#if view === 'overview' && !learningData.snapshot?.checks.length && (summary.confusionPairs.length > 0 || summary.slowChars.length > 0)}
           <section class="progress-section" aria-label={m.progress_attention()}>
@@ -368,17 +339,16 @@
               confusionPairs={summary.confusionPairs}
               slowChars={summary.slowChars}
               {knownCharacters}
-              {featuredPair}
             />
           </section>
         {/if}
 
-        {#if characterRecords.length && (view === 'characters' || (view === 'overview' && learningData.snapshot.knownCharacters.length >= 2))}
+        {#if characterRecords.length && view === 'characters'}
           <LearningOverview
             snapshot={learningData.snapshot}
             {characterRecords}
+            masteryMap={summary.masteryMap}
             unlockedLesson={guidedUnlockedStep}
-            secondary={Boolean(resumeAction || optionalCheck)}
             details
             progressView={view}
           />
@@ -402,38 +372,27 @@
             >
           </section>
         {/if}
-        {#if view === 'overview' && characterRecords.length}
-          {#if !learningData.snapshot.hasMixedCheckHistory}
-            <section class="check-summary grid gap-2" aria-label={m.progress_tab_characters()}>
-              {#if isHistoryReady(historyStatus)}<p>{m.progress_no_checks_yet()}</p>{/if}
-              <a
-                class="link standalone-target"
-                href={localizedHref('/morse/progress?view=characters')}
-                >{m.progress_view_characters()}</a
-              >
-            </section>
-          {:else}
-            <section class="check-summary grid gap-2" aria-labelledby="check-summary-title">
-              <h2 id="check-summary-title" class="section-title">{m.progress_latest_check()}</h2>
-              <div class="recall-summary">
-                {#each [['not-met', m.progress_below_target()], ['met', m.progress_passed()], ['stale', m.progress_no_current_result()]] as [criterion, label] (criterion)}
-                  <a
-                    aria-describedby="check-summary-title"
-                    href={localizedHref(`/morse/progress?view=characters&status=${criterion}`)}
+        {#if view === 'overview' && characterRecords.length && learningData.snapshot.hasMixedCheckHistory}
+          <section class="check-summary grid gap-2" aria-labelledby="check-summary-title">
+            <h2 id="check-summary-title" class="section-title">{m.progress_latest_check()}</h2>
+            <div class="recall-summary">
+              {#each [['not-met', m.progress_below_target()], ['met', m.progress_passed()], ['stale', m.progress_no_current_result()]] as [criterion, label] (criterion)}
+                <a
+                  aria-describedby="check-summary-title"
+                  href={localizedHref(`/morse/progress?view=characters&status=${criterion}`)}
+                >
+                  <span>{label}</span>
+                  <strong
+                    >{characterRecords.filter((c) =>
+                      criterion === 'stale'
+                        ? !['met', 'not-met'].includes(c.current.criterion)
+                        : c.current.criterion === criterion
+                    ).length}</strong
                   >
-                    <span>{label}</span>
-                    <strong
-                      >{characterRecords.filter((c) =>
-                        criterion === 'stale'
-                          ? !['met', 'not-met'].includes(c.current.criterion)
-                          : c.current.criterion === criterion
-                      ).length}</strong
-                    >
-                  </a>
-                {/each}
-              </div>
-            </section>
-          {/if}
+                </a>
+              {/each}
+            </div>
+          </section>
         {/if}
         {#if view === 'history'}
           <section class="progress-section" aria-labelledby="recent-sessions-heading">
@@ -605,8 +564,8 @@
     justify-items: start;
     gap: var(--space-3);
   }
-  .check-summary > a {
-    justify-self: start;
+  .check-summary {
+    padding-top: var(--space-2);
   }
   .recall-summary {
     display: grid;
@@ -695,10 +654,10 @@
   }
 
   .progress-empty {
-    padding: min(var(--space-6), 24px);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
+    padding: var(--space-6) 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
     align-items: flex-start;
     gap: var(--space-4);
   }
@@ -716,7 +675,7 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: var(--space-8);
+    gap: var(--space-6);
     width: 100%;
     margin: 0 auto;
     overflow-wrap: anywhere;

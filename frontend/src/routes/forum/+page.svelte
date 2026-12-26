@@ -365,15 +365,14 @@
     </div>
     <p class="sr-only" role="status">{m.common_loading()}</p>
   {:else if loadFailed}
-    <div class="state-error">
-      <ErrorAlert message={loadFailed} />
-      <button
-        type="button"
-        class={threads.length === 0 ? 'btn-primary' : 'btn-ghost'}
-        onclick={() => loadFirstPage(filter)}
-      >
-        {m.forum_retry()}
-      </button>
+    <div class="forum-load-error">
+      <ErrorAlert message={loadFailed} fullWidth>
+        {#snippet action()}
+          <button type="button" class="btn-ghost" onclick={() => loadFirstPage(filter)}>
+            {m.forum_retry()}
+          </button>
+        {/snippet}
+      </ErrorAlert>
     </div>
   {:else if threads.length === 0}
     <section class="state-block forum-empty">
@@ -415,7 +414,9 @@
     </ul>
 
     {#if loadMoreError}
-      <ErrorAlert message={loadMoreError} />
+      <div class="forum-load-error">
+        <ErrorAlert message={loadMoreError} fullWidth />
+      </div>
     {/if}
 
     {#if nextCursor}
@@ -445,8 +446,8 @@
     flex-wrap: wrap;
     gap: 0.65rem var(--space-3);
     padding-bottom: 0;
-    margin-bottom: var(--space-4);
-    border-bottom: 1px solid var(--border);
+    margin-bottom: var(--space-2);
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
   }
 
   .filter-link {
@@ -474,6 +475,10 @@
     /* Inset rule rather than a positioned pseudo-element: it stays attached to
        its own link when the filter row wraps on narrow screens. */
     box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  .forum-load-error {
+    margin-top: var(--space-4);
   }
 
   .forum-empty {
@@ -505,10 +510,14 @@
     margin-bottom: var(--block-gap);
   }
 
+  .thread-list li + li {
+    border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  }
+
   .thread-row {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
   }
 
   .load-more-row {
