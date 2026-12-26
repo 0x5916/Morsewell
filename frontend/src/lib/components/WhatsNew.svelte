@@ -30,9 +30,10 @@
   } = $props();
   const release = import.meta.env.RELEASE;
   const pages = [
-    ['email', m.news_email, m.news_email_body],
-    ['security', m.news_security, m.news_security_body],
-    ['sync', m.news_sync, m.news_sync_body],
+    ['interface', m.news_interface, m.news_interface_body],
+    ['training', m.news_training, m.news_training_body],
+    ['progress', m.news_progress, m.news_progress_body],
+    ['profile', m.news_profile, m.news_profile_body],
     ['community', m.news_community, m.news_community_body]
   ] as const;
   const count = PUBLIC_DISCORD_INVITE_URL ? pages.length : pages.length - 1;

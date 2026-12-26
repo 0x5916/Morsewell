@@ -66,20 +66,23 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
       .getByRole('contentinfo')
       .getByRole('button', { name: /What’s new/ })
       .click();
-    await expect(modal.getByRole('heading')).toHaveText('Choose your emails');
+    await expect(modal.getByRole('heading')).toHaveText('A calmer interface');
     await page.keyboard.press('Shift+Tab');
     await expect(modal.getByRole('button', { name: 'Next' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(modal.locator('header button')).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    await expect(modal.getByRole('heading')).toHaveText('Changing your email address?');
+    await expect(modal.getByRole('heading')).toHaveText('Streamlined Learn and Practice');
     await modal.getByRole('button', { name: 'Previous' }).click();
-    await expect(modal.getByRole('heading')).toHaveText('Choose your emails');
+    await expect(modal.getByRole('heading')).toHaveText('A calmer interface');
     const link = modal.getByRole('link', { name: 'Join us on Discord' });
-    for (let i = 1; i < (invite ? 4 : 3); i++)
+    for (let i = 1; i < (invite ? 5 : 4); i++)
       await modal.getByRole('button', { name: 'Next' }).click();
     if (invite) await expect(link).toHaveAttribute('href', invite);
-    else await expect(modal.getByRole('heading')).toHaveText('More reliable sync');
+    else
+      await expect(modal.getByRole('heading')).toHaveText(
+        'Full-year calendar and clearer Settings'
+      );
     await modal.getByRole('button', { name: 'Done' }).click();
     await page.reload({ waitUntil: 'networkidle' });
     await expect(modal).toHaveCount(0);
@@ -89,7 +92,7 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     const open = releaseInfo.getByRole('button', { name: /What’s new/ });
     await expect(open).toContainText('What’s new');
     await open.click();
-    await expect(modal.getByRole('heading')).toHaveText('Choose your emails');
+    await expect(modal.getByRole('heading')).toHaveText('A calmer interface');
     await page.keyboard.press('Escape');
     await expect(open).toBeFocused();
     const version = page
@@ -114,8 +117,8 @@ test('a new release opens at phone width with reduced motion', async ({ page }) 
   await page.goto('/de/settings');
   await page.locator('.settings-release button').click();
   const modal = page.getByRole('dialog', { name: 'Was ist neu?' });
-  await modal.getByRole('button', { name: 'Zuverlässigere Synchronisierung' }).click();
-  await expect(modal.getByRole('heading')).toHaveText('Zuverlässigere Synchronisierung');
+  await modal.getByRole('button', { name: 'Ganzjahres-Heatmap und Einstellungen' }).click();
+  await expect(modal.getByRole('heading')).toHaveText('Ganzjahres-Heatmap und Einstellungen');
   expect(
     await modal.evaluate(
       (el) =>
@@ -138,7 +141,7 @@ for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
     expect(
       (await modal.locator('.steps button').first().boundingBox())!.width
     ).toBeGreaterThanOrEqual(44);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await expect(modal.getByRole('heading')).not.toHaveText('');
       expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       await modal.locator('footer .btn-primary').click();
@@ -177,7 +180,7 @@ test('a previous release auto-opens once and dismissal persists locally', async 
   await page.addInitScript((stored) => {
     if (!localStorage.getItem('morsewell.whats-new'))
       localStorage.setItem('morsewell.whats-new', stored);
-  }, 'v0.1.2');
+  }, 'v0.1.3');
   await page.goto('/en');
   const modal = page.getByRole('dialog', { name: 'What’s new' });
   await expect(modal).toBeVisible();
