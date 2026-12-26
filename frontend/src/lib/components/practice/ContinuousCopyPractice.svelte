@@ -2,6 +2,7 @@
   import { ChevronRight, Clock3 } from '@lucide/svelte';
   import { browser } from '$app/env';
   import { onDestroy, tick, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import type { PracticeContext } from '../../training/contextual-practice';
   import { getLessonCharacterSet, LESSONS } from '../../training/sequence';
   import { canCheck } from '../../training/session';
@@ -75,7 +76,20 @@
   let context = $state<PracticeContext>('groups');
   let savedLessonBeforeAll = $state(1);
   let editSetup = $state(false);
+  const narrowViewport = new MediaQuery('(max-width: 599px)', false);
+  let compactActive = $state(false);
   const setupId = $props.id();
+
+  function observeCompactSetup(node: HTMLElement) {
+    const sync = () => {
+      compactActive = node.getBoundingClientRect().width > 0;
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
   const MAX_VISIBLE_SCOPE_CHARS = 14;
   const allCourseCharCount = LESSONS.join('').length;
   const PRACTICE_MODES: { value: PracticeContext; label: () => string }[] = [
@@ -369,11 +383,16 @@
       {#if context === 'groups'}
         <div class="scope-panel">
           <div class="scope-head">
-            <span class="scope-title">
-              {isAllLessons
-                ? m.practice_scope_all({ count: currentLessonChars.length })
-                : m.practice_scope_through({ step: activeLesson })}
-            </span>
+            <div class="scope-title-row">
+              <span class="scope-title">
+                {isAllLessons
+                  ? m.practice_scope_all({ count: currentLessonChars.length })
+                  : m.practice_scope_through({ step: activeLesson })}
+              </span>
+              {#if !sessionStarted && narrowViewport.current && !compactActive}
+                {@render readyDuration()}
+              {/if}
+            </div>
             <div class="scope-controls">
               <div class="lesson-stepper" role="group" aria-label={m.trainer_current_lesson()}>
                 <button
@@ -416,13 +435,18 @@
         </div>
       {:else}
         <div class="scope-passage">
-          <span class="scope-title">
-            {context === 'words'
-              ? m.practice_word_count()
-              : context === 'callsigns'
-                ? m.practice_callsign_count()
-                : m.context_contact()}
-          </span>
+          <div class="scope-title-row">
+            <span class="scope-title">
+              {context === 'words'
+                ? m.practice_word_count()
+                : context === 'callsigns'
+                  ? m.practice_callsign_count()
+                  : m.context_contact()}
+            </span>
+            {#if !sessionStarted && narrowViewport.current && !compactActive}
+              {@render readyDuration()}
+            {/if}
+          </div>
           <p class="scope-passage-desc">
             {context === 'words'
               ? m.practice_words_summary()
@@ -444,8 +468,13 @@
         </div>
       </details>
     {:else}
-      <div class="compact-setup">
-        <p>{setupLabel}</p>
+      <div class="compact-setup" {@attach observeCompactSetup}>
+        <div class="compact-head">
+          <p>{setupLabel}</p>
+          {#if narrowViewport.current && compactActive}
+            {@render readyDuration()}
+          {/if}
+        </div>
         {#if context === 'groups'}
           <p class="compact-characters">
             {currentLessonChars.length <= 6
@@ -580,7 +609,7 @@
         onSettingsInput={() => regenerate()}
         showSettings
         practiceLayout
-        readyMeta={readyDuration}
+        readyMeta={narrowViewport.current ? undefined : readyDuration}
         afterTransport={answerControls}
         playTone={sessionStarted ? 'quiet' : 'primary'}
         showTransportExtras={transportLive}
@@ -648,6 +677,13 @@
       gap: var(--space-1);
       overflow-wrap: anywhere;
     }
+    .compact-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-3);
+    }
     .compact-setup p {
       margin: 0;
       line-height: var(--leading-snug);
@@ -691,45 +727,54 @@
   }
   .mode-pills {
     display: flex;
-    flex-wrap: wrap;
     align-items: stretch;
-    gap: var(--space-1);
+    gap: var(--space-5);
     width: 100%;
-    padding: var(--space-1);
-    border-radius: var(--radius-md);
-    border: 1px solid var(--segmented-track-border);
-    background: var(--segmented-track-bg);
+    border-bottom: 1px solid var(--border-card);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mode-pills::-webkit-scrollbar {
+    display: none;
   }
   .mode-pill {
     appearance: none;
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 2.75rem;
-    padding: 0.35rem 0.85rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid transparent;
+    padding: 0.25rem var(--space-2) 0.55rem;
+    border: 0;
+    border-radius: var(--radius-xs) var(--radius-xs) 0 0;
     background: transparent;
     color: var(--text-secondary);
     font-family: inherit;
     font-size: var(--text-sm);
     font-weight: 500;
+    white-space: nowrap;
     text-align: center;
     cursor: pointer;
     transition:
-      border-color var(--transition-fast),
-      background-color var(--transition-fast),
-      color var(--transition-fast);
+      background-color var(--transition-fast) var(--ease-smooth),
+      box-shadow var(--transition-fast) var(--ease-smooth),
+      color var(--transition-fast) var(--ease-smooth);
   }
-  .mode-pill:hover:not(:disabled):not([aria-pressed='true']) {
-    color: var(--text-primary);
+  @media (hover: hover) {
+    .mode-pill:hover:not(:disabled):not([aria-pressed='true']) {
+      color: var(--text-primary);
+      background: color-mix(in oklab, var(--bg-inset) 55%, transparent);
+    }
   }
   .mode-pill[aria-pressed='true'] {
-    background: var(--segmented-thumb-bg);
-    border-color: var(--segmented-thumb-border);
+    background: transparent;
+    box-shadow: inset 0 -2px 0 var(--accent);
     color: var(--text-primary);
     font-weight: 600;
+  }
+  .mode-pill:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: -2px;
   }
   .mode-pill:disabled {
     opacity: 0.55;
@@ -748,6 +793,14 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-4);
+  }
+  .scope-title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
   }
   .scope-title {
     font-size: var(--text-sm);
@@ -830,7 +883,7 @@
   }
   .scope-all-btn[aria-pressed='true'] {
     background: var(--selection-bg);
-    border-color: var(--segmented-thumb-border);
+    border-color: var(--border-control);
     color: var(--text-primary);
     font-weight: 600;
   }
@@ -929,17 +982,18 @@
   }
   @media (max-width: 599px) {
     .mode-pills {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-1);
+      gap: var(--space-3);
     }
     .mode-pill {
-      overflow-wrap: anywhere;
-      padding: 0.35rem 0.65rem;
-      font-size: 0.8125rem;
+      padding: 0.25rem var(--space-1) 0.5rem;
+    }
+    .scope-head .scope-title-row {
+      flex: 1 0 100%;
     }
     .audio-length {
       margin-inline-start: 0;
+      font-size: var(--text-xs);
+      color: var(--text-muted);
     }
   }
   .answer-section {
