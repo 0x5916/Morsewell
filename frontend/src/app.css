@@ -168,6 +168,7 @@
   /* Elevation is reserved for surfaces that actually stack above the page.
      Static cards and panels are flat (see `.card` / `.panel` below). */
   --shadow-menu: 0 2px 10px rgba(37, 38, 32, 0.12);
+  --shadow-popover: 0 10px 28px rgba(37, 38, 32, 0.16), 0 2px 8px rgba(37, 38, 32, 0.08);
   --shadow-overlay: 0 12px 32px rgba(37, 38, 32, 0.18);
 
   --focus-ring: 0 0 0 2px var(--focus-color);
@@ -236,6 +237,7 @@
   @variant dark-mode {
     color-scheme: dark;
     --shadow-menu: 0 2px 10px rgba(0, 0, 0, 0.45);
+    --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.5);
     --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.5);
     --graphite-bg-base: #121212;
     --graphite-bg-surface: #1e1e1e;

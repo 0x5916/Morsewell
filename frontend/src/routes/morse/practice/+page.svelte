@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
+  import { SlidersHorizontal } from '@lucide/svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import ContinuousCopyPractice from '#lib/components/practice/ContinuousCopyPractice.svelte';
@@ -24,6 +25,7 @@
   import { createPracticeSessionRecord, type CopyAttempt } from '#lib/practice/copy-attempt.ts';
   import { createCopyCheckpointStore } from '#lib/practice/copy-checkpoint.svelte.ts';
   import { createPracticeDeparture } from '#lib/practice/departure.ts';
+  import { normalizePlaybackSettings, type PlaybackSettings } from '#lib/practice/playback.ts';
   import type { PracticeContext } from '#lib/training/contextual-practice.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import type { TrainingSessionRecord } from '#lib/training/v2/types.ts';
@@ -38,6 +40,7 @@
     hasUnfinishedCopy: () => boolean;
     prepareToLeave: () => void;
     focusCopy: () => void;
+    openAudioSettings: (trigger?: HTMLElement | null) => void;
   } | null>(null);
   const copyStore = createCopyCheckpointStore();
 
@@ -60,16 +63,40 @@
     startDelay: 0.5
   });
 
+  let audioDisplay = $state<PlaybackSettings>(
+    normalizePlaybackSettings({
+      charWpm: 20,
+      effWpm: 12,
+      freq: 600,
+      volume: 1,
+      startDelay: 0.5
+    })
+  );
+  let audioDialogOpen = $state(false);
+
+  const audioVolumePct = $derived(Math.round(audioDisplay.volume * 100));
+  const audioButtonLabel = $derived(
+    `${m.practice_audio_heading()} · ${audioDisplay.charWpm}/${audioDisplay.effWpm} WPM · ${audioDisplay.freq} Hz · ${audioVolumePct}%`
+  );
+
   function loadDefaults() {
     const cw = readClientCwSettings();
+    const volume = readDeviceVolume();
     defaults = {
       ...readPracticeSetup(LESSONS.length),
-      volume: readDeviceVolume(),
+      volume,
       charWpm: cw.char_wpm,
       effWpm: cw.eff_wpm,
       freq: cw.freq,
       startDelay: cw.start_delay
     };
+    audioDisplay = normalizePlaybackSettings({
+      charWpm: cw.char_wpm,
+      effWpm: cw.eff_wpm,
+      freq: cw.freq,
+      volume,
+      startDelay: cw.start_delay
+    });
   }
 
   async function saveCopyAndLeave() {
@@ -99,6 +126,10 @@
   let ownerSwitched = $state(false);
   const unsavedRecords = new SvelteMap<string, TrainingSessionRecord>();
   const hasPendingResult = $derived(unsavedRecords.has(practiceOwner));
+  const showPractice = $derived(
+    !entryError && !copyStore.loading && !copyStore.saved && !copyStore.blocked
+  );
+  const showSaveLeave = $derived(showPractice && copyStore.hasWork && !hasPendingResult);
 
   function recordPractice(attempt: CopyAttempt) {
     if (attemptOwner === null || attemptOwner !== getTrainingOwner()) return;
@@ -290,11 +321,43 @@
         text={m.practice_mastery_notice()}
       />
     </div>
-    {#if !copyStore.loading && !copyStore.blocked && !copyStore.saved && copyStore.hasWork && !hasPendingResult}<button
-        class="btn-ghost"
-        disabled={confirming}
-        onclick={() => void saveCopyAndLeave()}>{m.session_save_leave()}</button
-      >{/if}
+    {#if showPractice || showSaveLeave}
+      <div class="practice-header-actions">
+        {#if showSaveLeave}
+          <button class="btn-ghost" disabled={confirming} onclick={() => void saveCopyAndLeave()}
+            >{m.session_save_leave()}</button
+          >
+        {/if}
+        {#if showPractice}
+          <button
+            type="button"
+            class="practice-audio-trigger"
+            aria-haspopup="dialog"
+            aria-expanded={audioDialogOpen}
+            aria-label={audioButtonLabel}
+            title={m.practice_audio_heading()}
+            onclick={(event) => practice?.openAudioSettings(event.currentTarget)}
+          >
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            <span class="audio-trigger-readout" aria-hidden="true">
+              <span class="audio-trigger-metric"
+                >{audioDisplay.charWpm}/{audioDisplay.effWpm}<span class="audio-trigger-unit"
+                  >&nbsp;WPM</span
+                ></span
+              >
+              <span class="audio-trigger-sep">·</span>
+              <span class="audio-trigger-metric">{audioDisplay.freq}&nbsp;Hz</span>
+              {#if audioVolumePct !== 100}
+                <span class="audio-trigger-vol">
+                  <span class="audio-trigger-sep">·</span>
+                  <span>{audioVolumePct}%</span>
+                </span>
+              {/if}
+            </span>
+          </button>
+        {/if}
+      </div>
+    {/if}
   </header>
 
   <TrainingSyncStatus {...trainingSyncState} />
@@ -321,6 +384,12 @@
         resume={copyStore.restore}
         onSetup={savePracticeSetup}
         onVolume={saveDeviceVolume}
+        onAudioChange={(next) => {
+          audioDisplay = next;
+        }}
+        onAudioDialogChange={(open) => {
+          audioDialogOpen = open;
+        }}
         onCheckpoint={copyStore.checkpoint}
         bind:this={practice}
         {...defaults}
@@ -365,6 +434,96 @@
     display: flex;
     align-items: center;
     gap: 2px;
+  }
+  .practice-header-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    max-width: 100%;
+    margin-inline-start: auto;
+  }
+  .practice-audio-trigger {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    max-width: 100%;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    cursor: pointer;
+    transition:
+      border-color var(--transition-fast) var(--ease-smooth),
+      background-color var(--transition-fast) var(--ease-smooth),
+      color var(--transition-fast) var(--ease-smooth);
+  }
+  .practice-audio-trigger :global(svg) {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    transition: color var(--transition-fast) var(--ease-smooth);
+  }
+  .practice-audio-trigger:hover {
+    border-color: var(--border-control);
+    background: var(--bg-inset);
+    color: var(--text-primary);
+  }
+  .practice-audio-trigger:hover :global(svg),
+  .practice-audio-trigger[aria-expanded='true'] :global(svg) {
+    color: var(--text-primary);
+  }
+  .practice-audio-trigger:active {
+    border-color: var(--border-control-hover);
+    background: var(--selection-bg);
+  }
+  .practice-audio-trigger[aria-expanded='true'] {
+    border-color: var(--border-control);
+    color: var(--text-primary);
+  }
+  .audio-trigger-readout {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.35rem;
+    min-width: 0;
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .audio-trigger-metric {
+    white-space: nowrap;
+  }
+  .audio-trigger-sep {
+    color: var(--text-muted);
+  }
+  .audio-trigger-vol {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+    color: var(--text-secondary);
+  }
+  @media (max-width: 599px) {
+    .practice-audio-trigger {
+      gap: 0.375rem;
+      padding-inline: 0.625rem;
+    }
+    .audio-trigger-readout {
+      gap: 0.15rem 0.3rem;
+    }
+    .audio-trigger-unit,
+    .audio-trigger-vol {
+      display: none;
+    }
   }
   .practice-page :global(.saved-sessions) {
     padding: var(--space-4) 0;

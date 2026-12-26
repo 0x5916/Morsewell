@@ -17,7 +17,7 @@
     boundCopyInput,
     type CopyAttempt
   } from '../../practice/copy-attempt';
-  import { normalizePlaybackSettings } from '../../practice/playback';
+  import { normalizePlaybackSettings, type PlaybackSettings } from '../../practice/playback';
   import { practiceSessionId } from '../../training/contextual-practice';
   import { practiceKeyIntent } from '../../practice/keyboard';
   import TrainingDock from '../TrainingDock.svelte';
@@ -27,12 +27,15 @@
   import MorsePlayer from '../MorsePlayer.svelte';
   import ResultOverlay from '../ResultOverlay.svelte';
   import ExitSessionDialog from '../learning/ExitSessionDialog.svelte';
+  import AudioSettingsDialog from './AudioSettingsDialog.svelte';
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     initialMode?: PracticeContext;
     onSetup?: (mode: PracticeContext, lesson: number) => void;
     onVolume?: (volume: number) => void;
+    onAudioChange?: (settings: PlaybackSettings) => void;
+    onAudioDialogChange?: (open: boolean) => void;
     lesson?: number;
     resume?: import('../../data/session-checkpoints').CopyCheckpoint | null;
     onCheckpoint?: (attempt: CopyAttempt, draft: string) => void;
@@ -52,6 +55,8 @@
     initialMode = 'groups',
     onSetup,
     onVolume,
+    onAudioChange,
+    onAudioDialogChange,
     lesson = 1,
     resume = null,
     onCheckpoint,
@@ -113,6 +118,8 @@
   let discardOpen = $state(false);
   let discardReturnFocus = $state<HTMLElement | null>(null);
   let resolveDiscard: ((confirmed: boolean) => void) | null = null;
+  let audioDialogOpen = $state(false);
+  let audioReturnFocus = $state<HTMLElement | null>(null);
   let destroyed = false;
 
   let player = $state<{
@@ -120,6 +127,7 @@
     stopNow: () => Promise<void>;
     isStarted: () => boolean;
     focusPlay: () => void;
+    setVolume: (volume: number) => void;
   } | null>(null);
   let savePending = $derived(persistenceStatus === 'saving' || persistenceStatus === 'failed');
 
@@ -143,6 +151,7 @@
         context = mode;
         regenerate(nextLesson);
       }
+      onAudioChange?.({ ...settings });
     });
   });
 
@@ -299,9 +308,46 @@
   export function hasUnfinishedCopy() {
     return unfinished;
   }
+  export function openAudioSettings(trigger?: HTMLElement | null) {
+    audioReturnFocus =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    audioDialogOpen = true;
+    onAudioDialogChange?.(true);
+  }
+
+  function closeAudioSettings() {
+    if (!audioDialogOpen) return;
+    audioDialogOpen = false;
+    onAudioDialogChange?.(false);
+  }
+
+  function handleVolumeChange(nextVolume: number) {
+    const normalized = normalizePlaybackSettings({ volume: nextVolume }).volume;
+    settings.volume = normalized;
+    player?.setVolume(normalized);
+    onVolume?.(normalized);
+    attempt = { ...attempt, settings: { ...attempt.settings, volume: normalized } };
+    onAudioChange?.({ ...settings });
+  }
+
+  async function handleAudioSettingCommit(
+    key: 'charWpm' | 'effWpm' | 'freq' | 'startDelay',
+    value: number
+  ): Promise<boolean> {
+    const current = normalizePlaybackSettings(settings);
+    const next = normalizePlaybackSettings({ ...current, [key]: value });
+    if (next[key] === current[key]) return false;
+    if (!(await confirmReplaceExercise()) || destroyed) return false;
+    settings = next;
+    onAudioChange?.({ ...settings });
+    regenerate();
+    return true;
+  }
+
   export function prepareToLeave() {
     void player?.stopNow();
     showOverlay = false;
+    closeAudioSettings();
     finishDiscardDecision(false);
   }
   async function finishPractice() {
@@ -334,7 +380,7 @@
   }
 
   function onPracticeKeydown(event: KeyboardEvent) {
-    if (showOverlay || discardOpen) return;
+    if (showOverlay || discardOpen || audioDialogOpen) return;
     const intent = practiceKeyIntent(event);
     if (intent === 'check' && sessionStarted) {
       event.preventDefault();
@@ -424,12 +470,18 @@
           </div>
           <div class="scope-chars-readout">
             <span class={['scope-chars-letters', currentLessonChars.length > 10 && 'is-dense']}>
-              {visibleScopeChars.join(' ')}{#if hiddenScopeCount > 0}<span class="scope-chars-more"
-                  >{` · ${m.practice_chars_more({ count: hiddenScopeCount })}`}</span
-                >{/if}
+              {visibleScopeChars.join(' ')}
             </span>
-            <span class="scope-chars-count">
-              {m.practice_character_count({ count: currentLessonChars.length })}
+            <span class="scope-chars-meta">
+              {#if hiddenScopeCount > 0}
+                <span class="scope-chars-more"
+                  >{m.practice_chars_more({ count: hiddenScopeCount })}</span
+                >
+                <span class="scope-chars-sep" aria-hidden="true">·</span>
+              {/if}
+              <span class="scope-chars-count">
+                {m.practice_character_count({ count: currentLessonChars.length })}
+              </span>
             </span>
           </div>
         </div>
@@ -601,13 +653,6 @@
         bind:freq={settings.freq}
         bind:volume={settings.volume}
         bind:startDelay={settings.startDelay}
-        onVolumeChange={(volume) => {
-          onVolume?.(volume);
-          attempt = { ...attempt, settings: { ...attempt.settings, volume } };
-        }}
-        onBeforeSettingsInput={confirmReplaceExercise}
-        onSettingsInput={() => regenerate()}
-        showSettings
         practiceLayout
         readyMeta={narrowViewport.current ? undefined : readyDuration}
         afterTransport={answerControls}
@@ -642,6 +687,19 @@
     />
   {/if}
 </div>
+
+<AudioSettingsDialog
+  isOpen={audioDialogOpen}
+  charWpm={settings.charWpm}
+  effWpm={settings.effWpm}
+  freq={settings.freq}
+  startDelay={settings.startDelay}
+  volume={settings.volume}
+  returnFocusTo={audioReturnFocus}
+  onClose={closeAudioSettings}
+  onCommitSetting={handleAudioSettingCommit}
+  onVolumeChange={handleVolumeChange}
+/>
 
 <ExitSessionDialog
   isOpen={discardOpen}
@@ -907,7 +965,7 @@
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: var(--space-2) var(--space-4);
+    gap: var(--space-1) var(--space-4);
   }
   .scope-chars-letters {
     font-family: var(--font-mono);
@@ -916,24 +974,28 @@
     letter-spacing: 0.24em;
     line-height: 1.45;
     color: var(--text-primary);
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
   }
   .scope-chars-letters.is-dense {
     font-size: 1.05rem;
     letter-spacing: 0.16em;
   }
-  .scope-chars-more {
-    font-size: var(--text-xs);
-    font-weight: 400;
-    letter-spacing: normal;
-    color: var(--text-muted);
-  }
-  .scope-chars-count {
+  .scope-chars-meta {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     color: var(--text-muted);
+  }
+  .scope-chars-more,
+  .scope-chars-count {
     white-space: nowrap;
+  }
+  .scope-chars-sep {
+    opacity: 0.7;
   }
   .scope-passage {
     display: flex;
@@ -990,6 +1052,10 @@
     .scope-head .scope-title-row {
       flex: 1 0 100%;
     }
+    .scope-chars-letters.is-dense {
+      font-size: 0.95rem;
+      letter-spacing: 0.12em;
+    }
     .audio-length {
       margin-inline-start: 0;
       font-size: var(--text-xs);
@@ -1043,11 +1109,6 @@
   .ready :global(.player-media-controls) {
     gap: var(--space-3) var(--space-4);
     margin-bottom: 0;
-  }
-  .ready :global(.player-settings-region) {
-    margin-top: var(--space-8);
-    padding-top: var(--space-4);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
   @media (max-width: 959px) {
     .continuous-copy-practice {

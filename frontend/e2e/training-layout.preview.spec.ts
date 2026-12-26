@@ -70,9 +70,24 @@ test.describe('training disclosures', () => {
       await expect(requirements).toHaveJSProperty('open', false);
       await toggleSummary(requirements.locator(':scope > summary'), tab);
       await page.goto('/en/morse/practice');
-      const audio = page.locator('summary', { hasText: 'Audio settings' });
-      await expect(audio).toHaveCSS('font-size', '14px');
-      await toggleSummary(audio, tab);
+      const audio = page.getByRole('button', { name: /^Audio settings/ });
+      const audioDialog = page.getByRole('dialog', { name: 'Audio settings' });
+      await expect(audio).toHaveAttribute('aria-haspopup', 'dialog');
+      for (const input of ['tap', 'Enter', 'Space'] as const) {
+        if (input === 'tap') {
+          await audio.tap();
+        } else {
+          await audio.focus();
+          await audio.press(input);
+        }
+        await expect(audioDialog).toBeVisible();
+        const dialogBox = (await audioDialog.boundingBox())!;
+        const navBox = (await page.locator('.bottom-nav').boundingBox())!;
+        expect(dialogBox.y + dialogBox.height).toBeLessThanOrEqual(navBox.y + navBox.height);
+        await page.keyboard.press('Escape');
+        await expect(audioDialog).toHaveCount(0);
+        await expect(audio).toBeFocused();
+      }
 
       await page.goto('/en/settings');
       const row = page.locator('.section-links a[href="#preferences"]');

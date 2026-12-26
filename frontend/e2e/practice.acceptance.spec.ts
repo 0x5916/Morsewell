@@ -702,8 +702,10 @@ test('volume saves immediately while unsaved sound defaults guard navigation', a
   await sound.getByRole('button', { name: 'Update' }).click();
   await expect(sound.getByText('Saved!')).toBeVisible();
   await practice.click();
-  await page.getByText('Audio settings', { exact: true }).click();
-  await expect(page.getByRole('slider', { name: /Volume/ })).toHaveValue('0');
+  await page.getByRole('button', { name: /^Audio settings/ }).click();
+  const audioDialog = page.getByRole('dialog', { name: 'Audio settings' });
+  await expect(audioDialog.getByRole('slider', { name: /Volume/ })).toHaveValue('0');
+  await expect(audioDialog.getByRole('spinbutton', { name: 'Tone (Hz)' })).toHaveValue('700');
 });
 
 test('context choices preserve the groups lesson and checked playback stays listen-only', async ({
@@ -816,9 +818,12 @@ test('volume preserves playback and the draft; saved passages can be kept or exp
   const original = (await readCopyCheckpoint(page)) as {
     attempt: { id: string; exercise: { text: string } };
   };
-  await page.getByText('Audio settings', { exact: true }).click();
-  await page.getByRole('slider', { name: /Volume/ }).press('Home');
-  await page.getByRole('slider', { name: /Volume/ }).press('ArrowRight');
+  await page.getByRole('button', { name: /^Audio settings/ }).click();
+  const audioDialog = page.getByRole('dialog', { name: 'Audio settings' });
+  await audioDialog.getByRole('slider', { name: /Volume/ }).press('Home');
+  await audioDialog.getByRole('slider', { name: /Volume/ }).press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(audioDialog).toHaveCount(0);
   await expect(answer).toHaveValue('KM');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
@@ -852,6 +857,66 @@ test('volume preserves playback and the draft; saved passages can be kept or exp
   await dialog.getByRole('button', { name: 'Discard saved session' }).click();
   await expect.poll(() => readCopyCheckpoint(page)).toBeNull();
   await expect(page.getByRole('button', { name: 'Play passage' })).toBeVisible();
+});
+
+test('Practice header Audio button opens dialog, updates settings, persists volume, and restores focus', async ({
+  page
+}) => {
+  await resetToHome(page);
+  await page.goto('/en/morse/practice');
+  const trigger = page.getByRole('button', { name: /^Audio settings/ });
+  const dialog = page.getByRole('dialog', { name: 'Audio settings' });
+
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(trigger).toContainText('20/12');
+  await expect(trigger).toContainText('600');
+
+  // Open via click, update tone & speed & volume, and close via Close button.
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  const charInput = dialog.getByRole('spinbutton', { name: 'Character speed (WPM)' });
+  const freqInput = dialog.getByRole('spinbutton', { name: 'Tone (Hz)' });
+  const volumeSlider = dialog.getByRole('slider', { name: /Volume/ });
+  await charInput.fill('24');
+  await charInput.press('Tab');
+  await freqInput.fill('650');
+  await freqInput.press('Tab');
+  await volumeSlider.press('Home');
+  await volumeSlider.press('ArrowRight');
+  await volumeSlider.press('ArrowRight');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toContainText('24/12');
+  await expect(trigger).toContainText('650');
+  await expect(trigger).toContainText('10%');
+
+  // Open via Enter and close via Escape.
+  await trigger.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Open via Space and close via backdrop click.
+  await trigger.press('Space');
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(4, 4);
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Open via click and close via Done button.
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Volume persists across reload.
+  await page.reload();
+  await trigger.click();
+  await expect(dialog.getByRole('slider', { name: /Volume/ })).toHaveValue('0.1');
 });
 
 test('passage feedback identifies changed letters in the original groups', async ({ page }) => {

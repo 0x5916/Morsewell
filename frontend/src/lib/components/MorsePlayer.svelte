@@ -11,7 +11,6 @@
     normalizePlaybackSettings,
     type PlaybackSettings
   } from '#lib/practice/playback.ts';
-  import { localizedHref } from '#lib/i18n.svelte.ts';
   import { computeSettingsPlacement, type SettingsPlacement } from './player-settings-placement';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -345,6 +344,11 @@
     playButton?.focus();
   }
 
+  export function setVolume(nextVolume: number) {
+    volume = normalizePlaybackSettings({ volume: nextVolume }).volume;
+    transport.setVolume(volume);
+  }
+
   onDestroy(() => {
     disposed = true;
     // `onDestroy` also runs during SSR teardown, where there is no rAF API.
@@ -443,23 +447,9 @@
             bind:this={settingsEl}
             bind:open={settingsOpen}
           >
-            <summary
-              class={practiceLayout
-                ? 'audio-settings-summary training-disclosure'
-                : 'player-settings-trigger'}
-              aria-label={practiceLayout ? m.practice_audio_heading() : m.trainer_label_settings()}
-            >
-              {#if practiceLayout}
-                <span>{m.practice_audio_heading()}</span>
-                <span class="audio-summary-inline" aria-hidden="true">
-                  · {settings.charWpm}/{settings.effWpm} WPM · {freq} Hz<span class="summary-volume"
-                    >{` · ${Math.round(volume * 100)}%`}</span
-                  >
-                </span>
-              {:else}
-                <SlidersHorizontal size={14} aria-hidden="true" />
-                <span>{m.trainer_label_settings()}</span>
-              {/if}
+            <summary class="player-settings-trigger" aria-label={m.trainer_label_settings()}>
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              <span>{m.trainer_label_settings()}</span>
             </summary>
             <div
               class="player-settings-popover card-sm"
@@ -529,14 +519,6 @@
                   <span class="player-volume-value">{Math.round(volume * 100)}%</span>
                 </div>
               </label>
-              {#if practiceLayout}
-                <p class="player-settings-note type-xs text-muted">
-                  {m.practice_audio_visit()}
-                  <a class="link standalone-target" href={localizedHref('/settings#sound-defaults')}
-                    >{m.settings_sound_defaults()}</a
-                  >
-                </p>
-              {/if}
             </div>
           </details>
         </div>
@@ -773,77 +755,6 @@
   .practice-layout .player-top,
   .practice-layout .player-buttons {
     display: contents;
-  }
-  .practice-layout .player-settings-region {
-    display: flex;
-    flex-direction: column;
-    grid-column: 1;
-    grid-row: 7;
-    min-width: 0;
-  }
-  @media (max-width: 599px) {
-    .summary-volume {
-      display: none;
-    }
-  }
-  .audio-summary-inline {
-    margin-inline-start: 0.35rem;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-    font-weight: 400;
-    color: var(--text-muted);
-  }
-  .practice-layout .player-settings-menu[open] .audio-summary-inline {
-    opacity: 0.55;
-  }
-  .practice-layout .player-settings-menu {
-    display: contents;
-    margin-left: 0;
-    position: static;
-  }
-  .audio-settings-summary {
-    width: fit-content;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    hyphens: auto;
-    min-height: var(--answer-target-min);
-    padding: var(--space-2) var(--space-2);
-    margin-inline: calc(-1 * var(--space-2));
-    border-radius: var(--radius-sm);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-    font-weight: 500;
-    line-height: var(--leading-snug);
-    transition: background-color var(--transition-fast);
-  }
-  .audio-settings-summary:hover {
-    background: var(--bg-inset);
-  }
-  .practice-layout .player-settings-popover {
-    order: 1;
-    position: static;
-    width: 100%;
-    max-height: none;
-    margin-top: var(--space-3);
-    padding: var(--space-5);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
-    box-shadow: none;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-4);
-  }
-  .practice-layout .player-settings-field--wide,
-  .practice-layout .player-settings-note {
-    grid-column: 1 / -1;
-    margin: 0;
-  }
-  @media (max-width: 599px) {
-    .practice-layout .player-settings-popover {
-      grid-template-columns: 1fr;
-    }
   }
   .practice-layout .player-playhead {
     grid-column: 1;

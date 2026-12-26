@@ -253,7 +253,7 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-secondary);
-    box-shadow: var(--shadow-menu);
+    box-shadow: var(--shadow-popover);
     font-family: var(--font-ui);
     font-size: var(--text-sm);
     font-weight: 400;
