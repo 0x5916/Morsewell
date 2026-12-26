@@ -9,10 +9,24 @@
     characters: string;
     status: CoursePathItemStatus;
     isCurrent: boolean;
+    isFirst?: boolean;
+    isLast?: boolean;
+    topRailActive?: boolean;
+    bottomRailActive?: boolean;
     onSelect: () => void;
   }
 
-  let { step, characters, status, isCurrent, onSelect }: Props = $props();
+  let {
+    step,
+    characters,
+    status,
+    isCurrent,
+    isFirst = false,
+    isLast = false,
+    topRailActive = false,
+    bottomRailActive = false,
+    onSelect
+  }: Props = $props();
 
   const CHAR_TOKEN = '\u0000';
   let isInteractive = $derived(status !== 'locked');
@@ -61,11 +75,24 @@
   </div>
 {/snippet}
 
+{#snippet track()}
+  <span class="node-track" aria-hidden="true">
+    <span class={['rail-seg', isFirst && 'is-hidden', topRailActive && 'is-active']}></span>
+    <span class={['node-icon', isInteractive ? `status-${status}` : 'text-muted']}>
+      {#if !isInteractive}<LockKeyhole size={15} />{:else if status === 'stable'}<Check
+          size={16}
+        />{:else if isCurrent}<Play size={16} />{:else if status === 'review'}<RotateCcw
+          size={15}
+        />{:else}<ChevronRight size={16} />{/if}
+    </span>
+    <span class={['rail-seg', isLast && 'is-hidden', bottomRailActive && 'is-active']}></span>
+  </span>
+{/snippet}
+
 {#if isInteractive}
   <button
     type="button"
-    class="path-item is-interactive cursor-pointer"
-    class:is-current={isCurrent}
+    class={['path-item', 'is-interactive', 'cursor-pointer', isCurrent && 'is-current']}
     onclick={onSelect}
     aria-label={m.learn_path_lesson_label({
       step,
@@ -74,22 +101,12 @@
     })}
     aria-current={isCurrent ? 'step' : undefined}
   >
-    <div class="node-icon status-{status}" aria-hidden="true">
-      {#if status === 'stable'}<Check size={16} />{:else if isCurrent}<Play
-          size={16}
-        />{:else if status === 'review'}<RotateCcw size={15} />{:else}<ChevronRight
-          size={16}
-        />{/if}
-    </div>
-
+    {@render track()}
     {@render details()}
   </button>
 {:else}
   <div class="path-item is-locked">
-    <div class="node-icon text-muted" aria-hidden="true">
-      <LockKeyhole size={15} />
-    </div>
-
+    {@render track()}
     {@render details()}
   </div>
 {/if}
@@ -102,9 +119,9 @@
     margin-inline: calc(-1 * var(--space-2));
     min-height: var(--answer-target-min);
     text-align: left;
-    align-items: center;
+    align-items: stretch;
     gap: 0.75rem;
-    padding: 0.55rem var(--space-2);
+    padding: 0 var(--space-2);
     background-color: transparent;
     border: 0;
     border-radius: var(--radius-sm);
@@ -119,10 +136,36 @@
     color: var(--text-primary);
   }
 
+  .node-track {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 1.5rem;
+    flex-shrink: 0;
+  }
+
+  .rail-seg {
+    flex: 1 1 auto;
+    width: 1px;
+    min-height: 0.35rem;
+    background-color: var(--border-card);
+  }
+
+  .rail-seg.is-active {
+    background-color: color-mix(in oklab, var(--accent) 55%, var(--border-card));
+  }
+
+  .rail-seg.is-hidden {
+    background-color: transparent;
+  }
+
   .node-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-block: 2px;
     flex-shrink: 0;
   }
 
@@ -144,6 +187,8 @@
   }
 
   .node-details {
+    align-self: center;
+    padding-block: 0.5rem;
     gap: 0.1rem;
   }
 

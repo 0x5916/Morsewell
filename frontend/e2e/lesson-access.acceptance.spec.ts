@@ -3,6 +3,7 @@ import de from '../messages/de.json' with { type: 'json' };
 import en from '../messages/en.json' with { type: 'json' };
 import { readGuidedCheckpoint, resetToHome } from './helpers';
 import { installDeterministicAudioClock } from './audio-clock';
+import { renderedColor } from './rendered-color';
 
 test('a locked direct lesson URL shows recovery and preserves the course gate', async ({
   page
@@ -220,4 +221,161 @@ test('the returning fixture unlocks and starts Lesson 2 directly', async ({ page
     .toBe(true);
   const checkpoint = (await readGuidedCheckpoint(page)) as { record: { step: number } };
   expect(checkpoint.record.step).toBe(2);
+});
+
+function relativeLuminance([r, g, b]: number[]): number {
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrastRatio(fg: number[], bg: number[]): number {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+test('Koch Course Roadmap renders all 39 lessons, inspects locked tiles, and switches unlocked lessons', async ({
+  page,
+  browserName
+}) => {
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  await resetToHome(page, 'Returning learner / populated history');
+  await page.goto('/en/morse/learn');
+
+  await expect(page.locator('.course-browse')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'All 39 lessons', level: 3 })).toBeVisible();
+  const tiles = page.locator('.roadmap-tile');
+  await expect(tiles).toHaveCount(39);
+
+  const lesson1 = page.locator('.roadmap-tile[data-step="1"]');
+  const lesson2 = page.locator('.roadmap-tile[data-step="2"]');
+  const lesson3 = page.locator('.roadmap-tile[data-step="3"]');
+  const lesson14 = page.locator('.roadmap-tile[data-step="14"]');
+  const inspector = page.locator('.roadmap-inspector');
+
+  await expect(lesson1).toHaveAttribute('data-state', 'unlocked');
+  await expect(lesson1).toHaveAccessibleName('Lesson 1: K, M, Guided target met');
+  await expect(lesson1.locator('.roadmap-dot.is-stable')).toHaveCount(1);
+
+  await expect(lesson2).toHaveAttribute('data-state', 'current');
+  await expect(lesson2).toHaveAttribute('aria-current', 'step');
+  await expect(lesson2).toHaveAccessibleName('Lesson 2: Adds R, Current lesson');
+
+  await expect(lesson3).toHaveAttribute('data-state', 'next');
+  await expect(lesson3).toHaveAccessibleName('Lesson 3: Adds S, Locked');
+
+  await expect(lesson14).toHaveAttribute('data-state', 'locked');
+  await expect(lesson14).toHaveAccessibleName('Lesson 14: Adds J, Locked');
+
+  await expect(inspector).toHaveText('Next unlock: Lesson 3 · Adds S');
+
+  // Clicking a locked tile updates the inspector without unlocking or navigating.
+  await lesson14.click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(inspector).toHaveText('Lesson 14 · Adds J · Locked');
+
+  // Keyboard navigation shows focus-visible ring and updates inspector without launching locked tiles.
+  await lesson2.focus();
+  await page.keyboard.press(tab);
+  await expect(lesson3).toBeFocused();
+  await expect(lesson3).toHaveCSS('outline-style', 'solid');
+  await expect(inspector).toHaveText('Lesson 3 · Adds S · Next unlock');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+
+  // Clicking an unlocked tile opens that lesson.
+  await lesson1.click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn\/session\?step=1$/);
+});
+
+test('Koch Course Roadmap preserves layout, mobile touch targets, zoom reflow, and WCAG AA contrast across all 4 palettes', async ({
+  page
+}) => {
+  await resetToHome(page, 'Returning learner / populated history');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/en/morse/learn');
+  await expect(page.locator('.roadmap-tile')).toHaveCount(39);
+
+  // Desktop: 0px horizontal overflow and 8-column matrix.
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+  ).toBe(true);
+  const desktopRowTops = await page
+    .locator('.roadmap-tile')
+    .evaluateAll((nodes) =>
+      nodes.slice(0, 9).map((el) => Math.round(el.getBoundingClientRect().top))
+    );
+  expect(new Set(desktopRowTops.slice(0, 8)).size).toBe(1);
+  expect(desktopRowTops[8]).toBeGreaterThan(desktopRowTops[0]);
+
+  // WCAG AA contrast (>= 4.5:1) for unlocked, current, next, and locked tiles across all 4 palettes.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const palettes = [
+    ['light', 'neutral'],
+    ['dark', 'neutral'],
+    ['dark', 'warm'],
+    ['light', 'cool']
+  ] as const;
+  for (const [theme, palette] of palettes) {
+    await page.evaluate(
+      ([t, p]) => {
+        localStorage.setItem('theme', t);
+        localStorage.setItem('palette', p);
+      },
+      [theme, palette]
+    );
+    await page.reload();
+    await expect(page.locator('.roadmap-tile')).toHaveCount(39);
+    for (const [label, step] of [
+      ['unlocked', 1],
+      ['current', 2],
+      ['next', 3],
+      ['locked', 14]
+    ] as const) {
+      const tile = page.locator(`.roadmap-tile[data-step="${step}"]`);
+      const fg = await renderedColor(tile, 'color');
+      const bg = await renderedColor(tile, 'background-color');
+      expect(
+        contrastRatio(fg, bg),
+        `${theme}/${palette} ${label} tile contrast`
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+
+  // Mobile 375px: 0px overflow and every tile >= 44x44px.
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+  ).toBe(true);
+  const mobileBoxes = await page.locator('.roadmap-tile').evaluateAll((nodes) =>
+    nodes.map((el) => {
+      const { width, height } = el.getBoundingClientRect();
+      return { width, height };
+    })
+  );
+  expect(mobileBoxes).toHaveLength(39);
+  for (const box of mobileBoxes) {
+    expect(box.width).toBeGreaterThanOrEqual(43.99);
+    expect(box.height).toBeGreaterThanOrEqual(43.99);
+  }
+
+  // Mobile 375px at 200% text zoom: 0px overflow.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+  ).toBe(true);
+
+  // Narrow mobile 320px at 100% text zoom: 0px overflow.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '100%';
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+  ).toBe(true);
 });
