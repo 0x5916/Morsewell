@@ -41,6 +41,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
+  import { Play } from '@lucide/svelte';
   import { createAttemptRepository } from '#lib/data/attempt-repository.ts';
   import { migrateLegacyLocalStorage } from '#lib/data/legacy-migration.ts';
   import { createSessionRepository, type SessionRepository } from '#lib/data/session-repository.ts';
@@ -65,10 +66,14 @@
     isOptionalCheck
   } from '#lib/components/learning/recommendation-copy.ts';
   import { recentAnswerCounts, recentConfusionPairs } from '#lib/training/v2/progress-summary.ts';
-  import { deriveCourseGuidance } from '#lib/training/v2/course-guidance.ts';
+  import {
+    deriveCourseGuidance,
+    deriveCoursePathItemStatus
+  } from '#lib/training/v2/course-guidance.ts';
   import { isRecommendationLessonLocked } from '#lib/training/v2/lesson-access.ts';
   import type { CharacterMastery, TrainingSessionRecord } from '#lib/training/v2/types.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
+  import { lessonHasPartialProgress } from '#lib/components/learning/course-trail.ts';
   import CoursePath from '#lib/components/learning/CoursePath.svelte';
   import LearnHero, { type HeroStateKind } from '#lib/components/learning/LearnHero.svelte';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
@@ -77,6 +82,8 @@
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
+
+  const CHAR_TOKEN = '\u0000';
 
   const initialOwner = (() => {
     const resolved = tryGetTrainingOwner();
@@ -100,6 +107,7 @@
   let practiceHint = $state(retained?.practiceHint ?? '');
   let hasAttempts = $state(retained?.hasAttempts ?? false);
   let courseComplete = $state(retained?.courseComplete ?? false);
+  let selectedStep = $state<number | null>(null);
   let mounted = false;
   let loadVersion = 0;
   let activeDb: IDBDatabase | null = null;
@@ -140,12 +148,23 @@
 
   let activeStep = $derived(inProgressSession?.step ?? currentStep);
   let activeIntroduced = $derived(LESSONS[activeStep - 1] ?? 'KM');
+  let activeHasPartialProgress = $derived(
+    lessonHasPartialProgress(activeStep, masteryMap, remainingMasteries)
+  );
   let nextUnlockCharacters = $derived(
     currentStep < LESSONS.length ? LESSONS[currentStep].split('').join(', ') : ''
   );
   let unlockTitle = $derived(
     currentStep < LESSONS.length
       ? m.learn_unlock_next_title({
+          step: currentStep + 1,
+          characters: nextUnlockCharacters
+        })
+      : m.learn_unlock_complete_title()
+  );
+  let unlockHeading = $derived(
+    currentStep < LESSONS.length
+      ? m.learn_unlock_heading({
           step: currentStep + 1,
           characters: nextUnlockCharacters
         })
@@ -159,6 +178,42 @@
         )
       : false
   );
+
+  let selectedStatus = $derived.by(() => {
+    if (selectedStep === null) return null;
+    const chars = LESSONS[selectedStep - 1] ?? '';
+    return deriveCoursePathItemStatus(selectedStep, chars, {
+      currentStep,
+      unlockedStep,
+      masteryMap,
+      suggestedStep
+    });
+  });
+
+  let isInspectingLocked = $derived(selectedStep !== null && selectedStatus === 'locked');
+  let isInspectingPast = $derived(
+    selectedStep !== null && selectedStatus !== 'locked' && selectedStep !== activeStep
+  );
+
+  function lessonTitleParts(lessonStep: number) {
+    const template =
+      lessonStep === 1
+        ? m.home_lesson_title({ step: lessonStep, characters: CHAR_TOKEN })
+        : m.learn_lesson_adds_title({ step: lessonStep, characters: CHAR_TOKEN });
+    const index = template.indexOf(CHAR_TOKEN);
+    if (index === -1) return { before: template, after: '' };
+    return {
+      before: template.slice(0, index),
+      after: template.slice(index + CHAR_TOKEN.length)
+    };
+  }
+
+  function pastStatusCopy(status: typeof selectedStatus): string {
+    if (status === 'stable') return m.learn_status_stable();
+    if (status === 'review') return m.learn_status_review();
+    if (status === 'legacy-unverified') return m.learn_status_unmeasured();
+    return m.learn_status_available();
+  }
 
   async function loadLessons(keepContent = false) {
     const resolved = tryGetTrainingOwner();
@@ -174,6 +229,7 @@
     if (loadedOwner !== owner) {
       loadedOwner = owner;
       savedSessions = [];
+      selectedStep = null;
       sessionActionPending = false;
       sessionActionError = '';
     }
@@ -189,6 +245,7 @@
       currentStep = 1;
       unlockedStep = 1;
       courseComplete = false;
+      selectedStep = null;
       loading = true;
     }
     errorMsg = '';
@@ -296,6 +353,18 @@
     void goto(localizedHref(`/morse/learn/session?step=${step}`));
   }
 
+  function handleSelectTrailStep(step: number) {
+    selectedStep = step === activeStep ? null : step;
+  }
+
+  function handlePreviewLockedStep(step: number) {
+    selectedStep = step;
+  }
+
+  function handleReturnToActive() {
+    selectedStep = null;
+  }
+
   async function handleResumeSession() {
     const s = inProgressSession?.step ?? currentStep;
     if (!(await handleDiscardResume())) return;
@@ -334,6 +403,7 @@
   <LearnHero
     embedded
     {secondary}
+    hasPartialProgress={activeHasPartialProgress}
     hint={answerSummary}
     {recentAnswers}
     kind={heroKind}
@@ -350,37 +420,89 @@
 {/snippet}
 
 {#snippet currentLesson()}
-  <SavedSessions
-    entries={savedSessions}
-    onDiscard={(entry) => void discardSaved(entry)}
-    busy={sessionActionPending}
-  />
-  {#if !loading && !heroError && learningData.snapshot && !isHistoryReady(learningData.historyStatus)}
-    <LearningOverview snapshot={learningData.snapshot} unlockedLesson={unlockedStep} />
-  {:else if !loading && !heroError && learningData.snapshot && learningData.snapshot.knownCharacters.length >= 2 && !inProgressSession && !savedSessions.length && !recommendationLocked && learningData.snapshot.recommendation.primary.reason !== 'new-lesson' && !isOptionalCheck(learningData.snapshot.recommendation.primary)}
-    <LearningOverview snapshot={learningData.snapshot} unlockedLesson={unlockedStep} />
-    {@render lessonHero(true)}
-  {:else if !savedSessions.length || heroError}
-    {@render lessonHero(false)}
+  {#if !loading && !heroError && isInspectingLocked && selectedStep !== null}
+    {@const lockedStep = selectedStep}
+    {@const lockedChars = (LESSONS[lockedStep - 1] ?? '').split('')}
+    {@const titleParts = lessonTitleParts(lockedStep)}
+    <div class="cockpit-preview" role="region" aria-live="polite">
+      <div class="cockpit-preview-heading">
+        <h2 class="cockpit-preview-title">
+          {titleParts.before}{#each lockedChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
+              class="cockpit-char">{ch}</span
+            >{/each}{titleParts.after}
+        </h2>
+        <p class="cockpit-preview-status">
+          {m.learn_locked_prerequisite({ step: Math.max(1, lockedStep - 1) })}
+        </p>
+      </div>
+      <div class="cockpit-preview-actions">
+        <button type="button" class="btn-ghost" onclick={handleReturnToActive}>
+          {m.learn_go_to_lesson({ step: unlockedStep })}
+        </button>
+      </div>
+    </div>
+  {:else if !loading && !heroError && isInspectingPast && selectedStep !== null}
+    {@const pastStep = selectedStep}
+    {@const pastChars = (LESSONS[pastStep - 1] ?? '').split('')}
+    {@const titleParts = lessonTitleParts(pastStep)}
+    <div class="cockpit-preview" role="region" aria-live="polite">
+      <div class="cockpit-preview-heading">
+        <h2 class="cockpit-preview-title">
+          {titleParts.before}{#each pastChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
+              class="cockpit-char">{ch}</span
+            >{/each}{titleParts.after}
+        </h2>
+        <p class="cockpit-preview-status">{pastStatusCopy(selectedStatus)}</p>
+      </div>
+      <div class="cockpit-preview-actions">
+        <button
+          type="button"
+          class="btn-cta training-start"
+          onclick={() => handleStartLesson(pastStep)}
+        >
+          <Play size={18} aria-hidden="true" />
+          <span>{m.learn_practice_action({ step: pastStep })}</span>
+        </button>
+        <button type="button" class="btn-ghost" onclick={handleReturnToActive}>
+          {m.learn_go_to_lesson({ step: unlockedStep })}
+        </button>
+      </div>
+    </div>
+  {:else}
+    <SavedSessions
+      entries={savedSessions}
+      onDiscard={(entry) => void discardSaved(entry)}
+      busy={sessionActionPending}
+    />
+    {#if !loading && !heroError && learningData.snapshot && !isHistoryReady(learningData.historyStatus)}
+      <LearningOverview snapshot={learningData.snapshot} unlockedLesson={unlockedStep} />
+    {:else if !loading && !heroError && learningData.snapshot && learningData.snapshot.knownCharacters.length >= 2 && !inProgressSession && !savedSessions.length && !recommendationLocked && learningData.snapshot.recommendation.primary.reason !== 'new-lesson' && !isOptionalCheck(learningData.snapshot.recommendation.primary)}
+      <LearningOverview snapshot={learningData.snapshot} unlockedLesson={unlockedStep} />
+      {@render lessonHero(true)}
+    {:else if !savedSessions.length || heroError}
+      {@render lessonHero(false)}
+    {/if}
+    {#if heroError}
+      <button
+        type="button"
+        class="btn-primary"
+        onclick={() => {
+          retryLearningData();
+          void loadLessons();
+        }}>{m.progress_retry()}</button
+      >
+    {/if}
+    {#if sessionActionError}<p role="alert">{sessionActionError}</p>{/if}
   {/if}
-  {#if heroError}
-    <button
-      type="button"
-      class="btn-primary"
-      onclick={() => {
-        retryLearningData();
-        void loadLessons();
-      }}>{m.progress_retry()}</button
-    >
-  {/if}
-  {#if sessionActionError}<p role="alert">{sessionActionError}</p>{/if}
 {/snippet}
 
 {#snippet lessonRequirements()}
-  {#if !loading && !heroError && remainingMasteries.length > 0}
+  {#if !loading && !heroError && !isInspectingLocked && !isInspectingPast && remainingMasteries.length > 0}
     {#if practiceHint}<p class="type-sm text-secondary">{practiceHint}</p>{/if}
     <LessonRequirements
+      expandOnDesktop
       {unlockTitle}
+      expandedTitle={unlockHeading}
       unlockCharacters={nextUnlockCharacters}
       {remainingMasteries}
     />
@@ -402,12 +524,16 @@
     <CoursePath
       {currentStep}
       {unlockedStep}
+      {selectedStep}
       {masteryMap}
+      {remainingMasteries}
       {suggestedStep}
+      {courseComplete}
       ready={!loading && !heroError}
       current={currentLesson}
       requirements={lessonRequirements}
-      onSelectStep={handleStartLesson}
+      onSelectStep={handleSelectTrailStep}
+      onPreviewLocked={handlePreviewLockedStep}
     />
   </div>
 </div>
@@ -426,5 +552,58 @@
   }
   .learn-home-container :global(.learning-overview h2) {
     font-size: var(--text-xl);
+  }
+  .cockpit-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .cockpit-preview-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .cockpit-preview-title {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+    line-height: var(--leading-tight);
+  }
+  .cockpit-preview-title:lang(ja),
+  .cockpit-preview-title:lang(zh) {
+    letter-spacing: normal;
+  }
+  .cockpit-char {
+    font-family: var(--font-mono);
+    font-size: 0.94em;
+    font-weight: 700;
+    letter-spacing: normal;
+  }
+  .cockpit-preview-status {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    line-height: var(--leading-normal);
+  }
+  .cockpit-preview-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    width: 100%;
+  }
+  @media (max-width: 599px) {
+    .cockpit-preview-title {
+      font-size: 1.375rem;
+    }
+    .cockpit-preview-actions > .btn-ghost {
+      width: 100%;
+    }
   }
 </style>

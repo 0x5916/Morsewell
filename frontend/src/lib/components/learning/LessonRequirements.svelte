@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
   import { DEFAULT_MASTERY_POLICY as policy, type CharacterMastery } from '../../training/v2/types';
   import { masteryRequirements } from './lesson-requirements';
   import { getLocale } from '#lib/paraglide/runtime.js';
@@ -6,26 +7,37 @@
 
   let {
     unlockTitle,
+    expandedTitle = '',
     unlockCharacters = '',
     remainingMasteries,
-    defaultOpen = false
+    defaultOpen = false,
+    expandOnDesktop = false
   }: {
     unlockTitle: string;
+    expandedTitle?: string;
     unlockCharacters?: string;
     remainingMasteries: CharacterMastery[];
     defaultOpen?: boolean;
+    expandOnDesktop?: boolean;
   } = $props();
 
-  const titleParts = $derived.by(() => {
+  const desktopQuery = new MediaQuery('(min-width: 960px)', false);
+  const showExpanded = $derived(expandOnDesktop && desktopQuery.current);
+
+  function splitTitle(title: string) {
     if (!unlockCharacters) return null;
-    const index = unlockTitle.lastIndexOf(unlockCharacters);
+    const index = title.lastIndexOf(unlockCharacters);
     if (index === -1) return null;
     return {
-      before: unlockTitle.slice(0, index),
+      before: title.slice(0, index),
       chars: unlockCharacters.split(', '),
-      after: unlockTitle.slice(index + unlockCharacters.length)
+      after: title.slice(index + unlockCharacters.length)
     };
-  });
+  }
+
+  const titleParts = $derived(splitTitle(unlockTitle));
+  const headingText = $derived(expandedTitle || unlockTitle);
+  const headingParts = $derived(splitTitle(headingText));
 
   const summaryProgress = $derived(
     remainingMasteries
@@ -37,18 +49,8 @@
   );
 </script>
 
-<details open={defaultOpen} class="unlock-checks text-start">
-  <summary class="training-disclosure">
-    <span class="unlock-summary-title"
-      >{#if titleParts}{titleParts.before}{#each titleParts.chars as ch, i (ch)}{i > 0
-            ? ', '
-            : ''}<span class="unlock-char">{ch}</span
-          >{/each}{titleParts.after}{:else}{unlockTitle}{/if}</span
-    >{#if summaryProgress}<span class="unlock-summary-meta" aria-hidden="true"
-        >{summaryProgress}</span
-      >{/if}
-  </summary>
-  <div class="unlock-checks-body">
+{#snippet requirementsBody(expanded: boolean)}
+  <div class={['unlock-checks-body', expanded && 'is-expanded']}>
     <ul class="grid gap-5 list-none m-0 p-0" role="list">
       {#each remainingMasteries as mastery (mastery.character)}
         <li class="mastery-character">
@@ -85,7 +87,33 @@
       })}
     </p>
   </div>
-</details>
+{/snippet}
+
+{#if showExpanded}
+  <section class="unlock-checks is-expanded text-start" aria-label={headingText}>
+    <h3 class="unlock-expanded-title">
+      {#if headingParts}{headingParts.before}{#each headingParts.chars as ch, i (ch)}{i > 0
+            ? ', '
+            : ''}<span class="unlock-char">{ch}</span
+          >{/each}{headingParts.after}{:else}{headingText}{/if}
+    </h3>
+    {@render requirementsBody(true)}
+  </section>
+{:else}
+  <details open={defaultOpen} class="unlock-checks text-start">
+    <summary class="training-disclosure">
+      <span class="unlock-summary-title"
+        >{#if titleParts}{titleParts.before}{#each titleParts.chars as ch, i (ch)}{i > 0
+              ? ', '
+              : ''}<span class="unlock-char">{ch}</span
+            >{/each}{titleParts.after}{:else}{unlockTitle}{/if}</span
+      >{#if summaryProgress}<span class="unlock-summary-meta" aria-hidden="true"
+          >{summaryProgress}</span
+        >{/if}
+    </summary>
+    {@render requirementsBody(false)}
+  </details>
+{/if}
 
 <style>
   .unlock-checks {
@@ -94,6 +122,20 @@
     background: transparent;
     border: 0;
     border-radius: 0;
+  }
+  .unlock-checks.is-expanded {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .unlock-expanded-title {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: var(--leading-snug);
+    color: var(--text-primary);
   }
   .check-character {
     font-family: var(--font-mono);
@@ -176,6 +218,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+  }
+  .unlock-checks-body.is-expanded {
+    padding: 0;
   }
 
   .unlock-rule {

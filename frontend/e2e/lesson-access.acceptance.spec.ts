@@ -49,10 +49,8 @@ test('guided access requirements stay focused on Learn while first-listen checks
   await expect(page.getByRole('button', { name: 'Start lesson 2', exact: true })).toBeVisible();
   await expect(page.locator('details.optional-check-disclosure')).toHaveCount(0);
   await expect(page.getByRole('link', { name: en.check_begin_explicit })).toHaveCount(0);
-  const requirements = page.locator('details.unlock-checks');
-  await expect(requirements).toHaveJSProperty('open', false);
-  await requirements.locator(':scope > summary').click();
-  await expect(requirements).toHaveJSProperty('open', true);
+  const requirements = page.locator('.unlock-checks');
+  await expect(requirements).toBeVisible();
   await expect(requirements.locator('.check-character')).toHaveText(['R']);
   await expect(requirements.getByText('0/12', { exact: true })).toBeVisible();
   await expect(requirements.getByText('0/2', { exact: true })).toBeVisible();
@@ -97,10 +95,8 @@ test('a first guided introduction keeps the unlock breakdown and directs a one-s
   await page.getByRole('button', { name: 'Listen to K', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
   await page.goto('/en/morse/learn');
-  const requirements = page.locator('details.unlock-checks');
-  await expect(requirements).toHaveJSProperty('open', false);
-  await requirements.locator(':scope > summary').click();
-  await expect(requirements).toHaveJSProperty('open', true);
+  const requirements = page.locator('.unlock-checks');
+  await expect(requirements).toBeVisible();
   await expect(requirements.locator('.check-character')).toHaveText(['K', 'M']);
   await page.goto('/en/morse/progress?view=characters');
   const record = page.locator('.character-evidence');
@@ -237,7 +233,7 @@ function contrastRatio(fg: number[], bg: number[]): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-test('Koch Course Roadmap renders all 39 lessons, inspects locked tiles, and switches unlocked lessons', async ({
+test('Topographic Trail Map renders all 39 waypoints, previews locked nodes in Cockpit, and switches unlocked lessons', async ({
   page,
   browserName
 }) => {
@@ -245,24 +241,25 @@ test('Koch Course Roadmap renders all 39 lessons, inspects locked tiles, and swi
   await resetToHome(page, 'Returning learner / populated history');
   await page.goto('/en/morse/learn');
 
-  await expect(page.locator('.course-browse')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'All 39 lessons', level: 3 })).toBeVisible();
-  const tiles = page.locator('.roadmap-tile');
-  await expect(tiles).toHaveCount(39);
+  await expect(page.locator('.stage-divider')).toHaveCount(7);
+  await expect(page.locator('.spline-segment')).toHaveCount(38);
+  const nodes = page.locator('.trail-node');
+  await expect(nodes).toHaveCount(39);
 
-  const lesson1 = page.locator('.roadmap-tile[data-step="1"]');
-  const lesson2 = page.locator('.roadmap-tile[data-step="2"]');
-  const lesson3 = page.locator('.roadmap-tile[data-step="3"]');
-  const lesson14 = page.locator('.roadmap-tile[data-step="14"]');
-  const inspector = page.locator('.roadmap-inspector');
+  const lesson1 = page.locator('.trail-node[data-step="1"]');
+  const lesson2 = page.locator('.trail-node[data-step="2"]');
+  const lesson3 = page.locator('.trail-node[data-step="3"]');
+  const lesson14 = page.locator('.trail-node[data-step="14"]');
+  const cockpit = page.locator('.lesson-cockpit');
 
   await expect(lesson1).toHaveAttribute('data-state', 'unlocked');
   await expect(lesson1).toHaveAccessibleName('Lesson 1: K, M, Guided target met');
-  await expect(lesson1.locator('.roadmap-dot.is-stable')).toHaveCount(1);
+  await expect(lesson1.locator('.node-rim-badge.is-stable')).toHaveCount(1);
 
   await expect(lesson2).toHaveAttribute('data-state', 'current');
   await expect(lesson2).toHaveAttribute('aria-current', 'step');
   await expect(lesson2).toHaveAccessibleName('Lesson 2: Adds R, Current lesson');
+  await expect(lesson2.locator('.progress-ring')).toHaveCount(1);
 
   await expect(lesson3).toHaveAttribute('data-state', 'next');
   await expect(lesson3).toHaveAccessibleName('Lesson 3: Adds S, Locked');
@@ -270,48 +267,67 @@ test('Koch Course Roadmap renders all 39 lessons, inspects locked tiles, and swi
   await expect(lesson14).toHaveAttribute('data-state', 'locked');
   await expect(lesson14).toHaveAccessibleName('Lesson 14: Adds J, Locked');
 
-  await expect(inspector).toHaveText('Next unlock: Lesson 3 · Adds S');
+  // Desktop Cockpit shows always-expanded unlock requirements and course progress.
+  await expect(
+    cockpit.getByRole('heading', { name: 'Unlock Lesson 3: S', level: 3 })
+  ).toBeVisible();
+  await expect(cockpit.getByText('2 of 39 lessons unlocked')).toBeVisible();
 
-  // Clicking a locked tile updates the inspector without unlocking or navigating.
+  // Clicking a locked waypoint previews it in the Cockpit without unlocking or navigating.
   await lesson14.click();
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
-  await expect(inspector).toHaveText('Lesson 14 · Adds J · Locked');
+  await expect(cockpit.getByRole('heading', { name: 'Lesson 14: Adds J', level: 2 })).toBeVisible();
+  await expect(cockpit.getByText('Locked · Unlock Lesson 13 first')).toBeVisible();
+  const returnBtn = cockpit.getByRole('button', { name: 'Go to Lesson 2', exact: true });
+  await expect(returnBtn).toBeVisible();
+  await returnBtn.click();
+  await expect(cockpit.getByRole('button', { name: 'Start lesson 2', exact: true })).toBeVisible();
 
-  // Keyboard navigation shows focus-visible ring and updates inspector without launching locked tiles.
+  // Keyboard navigation shows focus-visible ring and previews locked node without launching on Enter.
   await lesson2.focus();
   await page.keyboard.press(tab);
   await expect(lesson3).toBeFocused();
   await expect(lesson3).toHaveCSS('outline-style', 'solid');
-  await expect(inspector).toHaveText('Lesson 3 · Adds S · Next unlock');
+  await expect(cockpit.getByRole('heading', { name: 'Lesson 3: Adds S', level: 2 })).toBeVisible();
+  await expect(cockpit.getByText('Locked · Unlock Lesson 2 first')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
 
-  // Clicking an unlocked tile opens that lesson.
+  // Clicking an unlocked past waypoint updates the Cockpit CTA and launches on CTA click.
   await lesson1.click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(cockpit.getByRole('heading', { name: 'Lesson 1: K, M', level: 2 })).toBeVisible();
+  const practiceBtn = cockpit.getByRole('button', { name: 'Practice lesson 1', exact: true });
+  await expect(practiceBtn).toBeVisible();
+  await practiceBtn.click();
   await expect(page).toHaveURL(/\/en\/morse\/learn\/session\?step=1$/);
 });
 
-test('Koch Course Roadmap preserves layout, mobile touch targets, zoom reflow, and WCAG AA contrast across all 4 palettes', async ({
+test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zoom reflow, and WCAG AA contrast across all 4 palettes', async ({
   page
 }) => {
   await resetToHome(page, 'Returning learner / populated history');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/en/morse/learn');
-  await expect(page.locator('.roadmap-tile')).toHaveCount(39);
+  await expect(page.locator('.trail-node')).toHaveCount(39);
 
-  // Desktop: 0px horizontal overflow and 8-column matrix.
+  // Desktop: 0px horizontal overflow, trail left of sticky cockpit, curved S-wave geometry.
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
   ).toBe(true);
-  const desktopRowTops = await page
-    .locator('.roadmap-tile')
-    .evaluateAll((nodes) =>
-      nodes.slice(0, 9).map((el) => Math.round(el.getBoundingClientRect().top))
-    );
-  expect(new Set(desktopRowTops.slice(0, 8)).size).toBe(1);
-  expect(desktopRowTops[8]).toBeGreaterThan(desktopRowTops[0]);
+  const trailBox = (await page.locator('.course-trail-column').boundingBox())!;
+  const cockpitBox = (await page.locator('.lesson-cockpit').boundingBox())!;
+  expect(trailBox.x + trailBox.width).toBeLessThanOrEqual(cockpitBox.x + 1);
+  await expect(page.locator('.lesson-cockpit')).toHaveCSS('position', 'sticky');
 
-  // WCAG AA contrast (>= 4.5:1) for unlocked, current, next, and locked tiles across all 4 palettes.
+  const waveXs = await page
+    .locator('.trail-node')
+    .evaluateAll((nodes) =>
+      nodes.slice(0, 6).map((el) => Math.round(el.getBoundingClientRect().x))
+    );
+  expect(new Set(waveXs).size).toBeGreaterThanOrEqual(4);
+
+  // WCAG AA contrast (>= 4.5:1) for unlocked, current, next, and locked waypoints across all 4 palettes.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const palettes = [
     ['light', 'neutral'],
@@ -328,29 +344,33 @@ test('Koch Course Roadmap preserves layout, mobile touch targets, zoom reflow, a
       [theme, palette]
     );
     await page.reload();
-    await expect(page.locator('.roadmap-tile')).toHaveCount(39);
+    await expect(page.locator('.trail-node')).toHaveCount(39);
     for (const [label, step] of [
       ['unlocked', 1],
       ['current', 2],
       ['next', 3],
       ['locked', 14]
     ] as const) {
-      const tile = page.locator(`.roadmap-tile[data-step="${step}"]`);
-      const fg = await renderedColor(tile, 'color');
-      const bg = await renderedColor(tile, 'background-color');
+      const node = page.locator(`.trail-node[data-step="${step}"]`);
+      const fg = await renderedColor(node, 'color');
+      const bg = await renderedColor(node, 'background-color');
       expect(
         contrastRatio(fg, bg),
-        `${theme}/${palette} ${label} tile contrast`
+        `${theme}/${palette} ${label} waypoint contrast`
       ).toBeGreaterThanOrEqual(4.5);
     }
   }
 
-  // Mobile 375px: 0px overflow and every tile >= 44x44px.
+  // Mobile 375px: Cockpit above trail, collapsible disclosure closed, 0px overflow, every node >= 44x44px.
   await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.locator('details.unlock-checks')).toHaveJSProperty('open', false);
+  const mobileCockpit = (await page.locator('.lesson-cockpit').boundingBox())!;
+  const mobileTrail = (await page.locator('.course-trail-column').boundingBox())!;
+  expect(mobileCockpit.y + mobileCockpit.height).toBeLessThanOrEqual(mobileTrail.y + 1);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
   ).toBe(true);
-  const mobileBoxes = await page.locator('.roadmap-tile').evaluateAll((nodes) =>
+  const mobileBoxes = await page.locator('.trail-node').evaluateAll((nodes) =>
     nodes.map((el) => {
       const { width, height } = el.getBoundingClientRect();
       return { width, height };

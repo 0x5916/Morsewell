@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Play, RotateCcw, AlertCircle } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
-  import { getLessonCharacterSet, LESSONS } from '#lib/training/sequence.ts';
+  import { LESSONS } from '#lib/training/sequence.ts';
 
   export type HeroStateKind =
     'new' | 'next' | 'review-due' | 'resume' | 'complete' | 'loading' | 'error';
@@ -16,6 +16,7 @@
     sessionActionPending?: boolean;
     embedded?: boolean;
     secondary?: boolean;
+    hasPartialProgress?: boolean;
     hint?: string;
     recentAnswers?: { correct: number; total: number } | null;
     onStart: (step: number) => void;
@@ -33,6 +34,7 @@
     sessionActionPending = false,
     embedded = false,
     secondary = false,
+    hasPartialProgress = false,
     hint = '',
     recentAnswers = null,
     onStart = () => {},
@@ -40,7 +42,6 @@
     onDiscardResume = () => {}
   }: Props = $props();
 
-  const MAX_PRACTICED_TILES = 5;
   const CHAR_TOKEN = '\u0000';
 
   const actionClass = $derived([
@@ -49,7 +50,10 @@
   ]);
 
   function lessonTitleParts(lessonStep: number) {
-    const template = m.home_lesson_title({ step: lessonStep, characters: CHAR_TOKEN });
+    const template =
+      lessonStep === 1
+        ? m.home_lesson_title({ step: lessonStep, characters: CHAR_TOKEN })
+        : m.learn_lesson_adds_title({ step: lessonStep, characters: CHAR_TOKEN });
     const index = template.indexOf(CHAR_TOKEN);
     if (index === -1) return { before: template, after: '' };
     return {
@@ -57,14 +61,6 @@
       after: template.slice(index + CHAR_TOKEN.length)
     };
   }
-
-  const stageStep = $derived(kind === 'new' ? 1 : step);
-  const newChars = $derived((kind === 'new' ? LESSONS[0] : introducedChar).split(''));
-  const allPracticedChars = $derived(stageStep > 1 ? getLessonCharacterSet(stageStep - 1) : []);
-  const visiblePracticedChars = $derived(allPracticedChars.slice(-MAX_PRACTICED_TILES));
-  const hiddenPracticedCount = $derived(
-    Math.max(0, allPracticedChars.length - visiblePracticedChars.length)
-  );
 
   const statParts = $derived.by(() => {
     if (!recentAnswers || recentAnswers.total <= 0) return null;
@@ -80,43 +76,9 @@
   });
 </script>
 
-{#snippet specimenStage()}
-  <div class="specimen-stage" aria-label={m.learn_specimen_stage_label({ step: stageStep })}>
-    <div class="specimen-group">
-      <div class="specimen-new-row">
-        {#each newChars as char (char)}
-          <div class="specimen-tile-new" aria-hidden="true">
-            <span class="glyph">{char}</span>
-          </div>
-        {/each}
-      </div>
-      <span class="specimen-caption">{m.learn_specimen_new()}</span>
-    </div>
-
-    {#if visiblePracticedChars.length > 0}
-      <div class="specimen-group">
-        <div class="specimen-context-row">
-          {#each visiblePracticedChars as char (char)}
-            <div class="specimen-tile-known" aria-hidden="true">
-              <span class="glyph">{char}</span>
-            </div>
-          {/each}
-          {#if hiddenPracticedCount > 0}
-            <span class="specimen-overflow" aria-hidden="true">+{hiddenPracticedCount}</span>
-          {/if}
-        </div>
-        <span class="specimen-caption">{m.learn_specimen_practiced()}</span>
-      </div>
-    {/if}
-  </div>
-{/snippet}
-
 {#snippet startLesson(lessonStep: number, characters: string, showInstruction = false)}
   {@const titleParts = lessonTitleParts(lessonStep)}
   {@const titleChars = characters.split('')}
-  {#if embedded}
-    {@render specimenStage()}
-  {/if}
   <div class="learn-lesson-heading">
     <h2 class="hero-title">
       {titleParts.before}{#each titleChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span class="hero-char"
@@ -134,7 +96,11 @@
   <div class="hero-actions">
     <button type="button" class={actionClass} onclick={() => onStart(lessonStep)}>
       <Play size={18} aria-hidden="true" />
-      <span>{m.learn_start_action({ step: lessonStep })}</span>
+      <span
+        >{hasPartialProgress
+          ? m.learn_continue_action({ step: lessonStep })
+          : m.learn_start_action({ step: lessonStep })}</span
+      >
     </button>
   </div>
 {/snippet}
@@ -162,9 +128,6 @@
       </div>
     </div>
   {:else if kind === 'resume' && resumableSessionId}
-    {#if embedded}
-      {@render specimenStage()}
-    {/if}
     <div class="learn-lesson-heading">
       <h2 class="hero-title">{m.learn_restart_title({ step })}</h2>
       <p class="hero-desc">{m.learn_restart_description()}</p>
@@ -189,9 +152,6 @@
       </button>
     </div>
   {:else if kind === 'review-due'}
-    {#if embedded}
-      {@render specimenStage()}
-    {/if}
     <div class="learn-lesson-heading">
       <p class="hero-status is-review">{m.learn_review_eyebrow()}</p>
       <h2 class="hero-title">{m.learn_review_title({ characters: reviewChars.join(', ') })}</h2>
@@ -249,90 +209,13 @@
     border-radius: 0;
     background: transparent;
     max-width: none;
-    gap: var(--space-6);
-  }
-
-  /* Pure sound-first character specimen stage: no neon border, no Morse dots */
-  .specimen-stage {
-    display: flex;
-    align-items: flex-end;
-    flex-wrap: wrap;
-    gap: var(--space-5);
-  }
-
-  .specimen-group {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.45rem;
-  }
-
-  .specimen-new-row,
-  .specimen-context-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .specimen-tile-new {
-    width: 5.5rem;
-    height: 5.5rem;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-control);
-    border-radius: var(--radius-md);
-    display: grid;
-    place-items: center;
-    user-select: none;
-  }
-
-  .specimen-tile-new .glyph {
-    font-family: var(--font-mono);
-    font-size: 2.75rem;
-    font-weight: 700;
-    line-height: 1;
-    color: var(--text-primary);
-  }
-
-  .specimen-tile-known {
-    width: 3.65rem;
-    height: 3.65rem;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-sm);
-    display: grid;
-    place-items: center;
-    user-select: none;
-  }
-
-  .specimen-tile-known .glyph {
-    font-family: var(--font-mono);
-    font-size: 1.5rem;
-    font-weight: 700;
-    line-height: 1;
-    color: var(--text-secondary);
-  }
-
-  .specimen-overflow {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: var(--text-muted);
-    padding-inline: 0.25rem;
-  }
-
-  .specimen-caption {
-    font-size: var(--text-xs);
-    font-weight: 400;
-    color: var(--text-muted);
-    line-height: 1.2;
+    gap: var(--space-4);
   }
 
   .learn-lesson-heading {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: 0.4rem;
     min-width: 0;
   }
 
@@ -354,7 +237,7 @@
   .hero-title {
     margin: 0;
     font-variant-numeric: tabular-nums;
-    font-size: 1.75rem;
+    font-size: 1.5rem;
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--text-primary);
@@ -434,25 +317,8 @@
   }
 
   @media (max-width: 599px) {
-    .learn-hero-card.is-embedded {
-      gap: var(--space-5);
-    }
-    .specimen-tile-new {
-      width: 4.5rem;
-      height: 4.5rem;
-    }
-    .specimen-tile-new .glyph {
-      font-size: 2.25rem;
-    }
-    .specimen-tile-known {
-      width: 3.15rem;
-      height: 3.15rem;
-    }
-    .specimen-tile-known .glyph {
-      font-size: 1.35rem;
-    }
     .hero-title {
-      font-size: 1.5rem;
+      font-size: 1.375rem;
     }
     .hero-actions > .btn-ghost {
       width: 100%;
