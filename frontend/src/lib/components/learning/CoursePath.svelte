@@ -222,14 +222,15 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) calc(16.25rem + var(--space-8));
       gap: 0;
-      align-items: start;
+      align-items: stretch;
     }
 
     .course-path.is-ready .course-trail-column {
       grid-column: 1;
       grid-row: 1;
+      margin-inline-start: calc(-1 * max(24px, (100vw - 70rem) / 2));
       padding-top: 0;
-      padding-inline-end: var(--space-6);
+      padding-inline: 0;
       border-top: 0;
       border-inline-end: 1px solid var(--border-card);
     }
@@ -237,19 +238,16 @@
     .course-path.is-ready .lesson-cockpit {
       grid-column: 2;
       grid-row: 1;
+      align-self: start;
       position: sticky;
-      top: calc(var(--navbar-min-height, 4rem) + var(--space-6));
+      top: var(--navbar-min-height, 4rem);
+      padding-top: var(--space-8);
+      padding-bottom: var(--space-8);
       padding-inline-start: var(--space-8);
     }
 
     .course-path.is-ready .lesson-cockpit :global(.cockpit-preview-actions > .btn-ghost) {
       width: 100%;
-    }
-  }
-
-  @media (min-width: 1120px) {
-    .course-path.is-ready .course-trail-column {
-      padding-inline-end: var(--space-8);
     }
   }
 </style>

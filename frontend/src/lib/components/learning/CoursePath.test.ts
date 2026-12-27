@@ -91,8 +91,8 @@ describe('course-trail geometry and unlock progress', () => {
       for (const node of layout.nodes) {
         expect(node.diameter).toBeGreaterThanOrEqual(44);
         expect(node.labelSide).toBe(node.xPct < 50 ? 'right' : 'left');
-        const outerR = node.diameter / 2 + (node.tier === 'ridge' ? 5 : 0);
-        const gap = compact ? 10 : 12;
+        const outerR = node.diameter / 2;
+        const gap = compact ? 10 : 14;
         if (node.labelSide === 'right') {
           expect(node.x + outerR + gap + node.labelMaxPx).toBeLessThanOrEqual(layout.width);
         } else {
@@ -176,7 +176,7 @@ describe('CoursePath Topographic Trail Map', () => {
     expect(body).toContain('data-tier="breather"');
     expect(body).toContain('data-tier="standard"');
     expect(body).toContain('data-tier="ridge"');
-    expect(body).toContain('ridge-ring');
+    expect(body).not.toContain('ridge-ring');
     expect(body).toContain('data-label-side="left"');
     expect(body).toContain('data-label-side="right"');
     expect(body).toContain('aria-label="Lesson 1: K, M, Current lesson"');
@@ -210,7 +210,7 @@ describe('CoursePath Topographic Trail Map', () => {
     expect(body).toContain('data-step="12" data-state="current"');
     expect(body).toContain('data-step="13" data-state="next"');
     expect(body).toContain('data-step="14" data-state="locked"');
-    expect(body).toContain('ridge-ring is-accent');
+    expect(body).not.toContain('ridge-ring');
     expect(body).toContain('node-rim-badge is-stable');
     expect(body).toContain('spline-segment is-completed');
     expect(body).toContain('spline-segment is-frontier');

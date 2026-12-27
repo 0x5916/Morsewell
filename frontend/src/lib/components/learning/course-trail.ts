@@ -97,21 +97,20 @@ function cubicAt(p0: number, c1: number, c2: number, p3: number, t: number): num
 }
 
 /**
- * Generates deterministic, non-repetitive horizontal anchors (% of canvas width)
- * driven directly by Koch curriculum terrain signals (tier, climbScore, ditDahBalance).
+ * Generates wide, river-bend horizontal anchors (% of canvas width) driven by
+ * Koch curriculum terrain signals (tier, climbScore, ditDahBalance).
  *
- * Produces varied cartographic movement across the full width:
- * - 2–3 node lateral traverses across open terrain,
- * - relaxed gentle straightaways through breather valleys,
- * - wider switchback curves when climbing to ridges or pivoting strongly in rhythm.
+ * Produces wide horizontal sweeps across open terrain (`18%–82%` desktop,
+ * `20%–80%` mobile) with relaxed valley drifts on breathers and generous
+ * switchbacks on ridges, avoiding metronomic left-right zig-zags.
  */
 function buildRouteXPcts(compact: boolean): number[] {
   const minX = compact ? 20 : 18;
   const maxX = compact ? 80 : 82;
   const xPcts: number[] = [];
 
-  let x = compact ? 24 : 22;
-  let dir = 1; // +1 = traversing right, -1 = traversing left
+  let x = compact ? 24 : 20;
+  let dir = 1;
   let stepsInDir = 0;
 
   for (let idx = 0; idx < KOCH_TERRAIN.length; idx++) {
@@ -127,20 +126,21 @@ function buildRouteXPcts(compact: boolean): number[] {
     const strongRhythmPivot = Math.abs(balanceDelta) >= 1.15;
 
     if (curr.tier === 'breather') {
-      // Valley breather: compact gentle drift or calm straightaway.
-      const drift = 7 + curr.climbScore * 20;
+      // Valley breather: gentle lateral glide continuing the river bend without
+      // an abrupt reversal unless close to the far margin.
       const roomAhead = dir > 0 ? maxX - x : x - minX;
       if (roomAhead < 14) {
         dir = -dir;
         stepsInDir = 0;
       }
+      const drift = (compact ? 11 : 14) + curr.climbScore * 16;
       x = clamp(x + dir * drift, minX, maxX);
       stepsInDir++;
     } else if (curr.tier === 'ridge') {
-      // Ridge climb: wider deliberate switchback or traverse across contour slopes.
+      // Ridge pass: generous wide horizontal switchback across contour flanks.
       const roomAhead = dir > 0 ? maxX - x : x - minX;
       const shouldSwitchback =
-        roomAhead < 22 ||
+        roomAhead < (compact ? 24 : 30) ||
         (stepsInDir >= 2 && ((dir > 0 && x > 62) || (dir < 0 && x < 38))) ||
         (strongRhythmPivot && ((dir > 0 && x > 56) || (dir < 0 && x < 44)));
 
@@ -149,32 +149,33 @@ function buildRouteXPcts(compact: boolean): number[] {
         stepsInDir = 0;
       }
 
-      const sweep = 21 + curr.climbScore * 14;
+      const sweep = (compact ? 24 : 32) + curr.climbScore * (compact ? 14 : 20);
       x = clamp(x + dir * sweep, minX, maxX);
       stepsInDir++;
     } else {
-      // Standard terrain: allow 2–3 node traverses before curving back,
-      // with rhythm pivots steering natural meanders.
+      // Standard terrain: sweeping 2-step river meanders across wide width.
       const roomAhead = dir > 0 ? maxX - x : x - minX;
-      const reachedFarSide = (dir > 0 && x >= maxX - 10) || (dir < 0 && x <= minX + 10);
+      const reachedFarSide = (dir > 0 && x >= maxX - 8) || (dir < 0 && x <= minX + 8);
       const rhythmTurn =
         strongRhythmPivot && stepsInDir >= 2 && ((dir > 0 && x > 54) || (dir < 0 && x < 46));
 
-      if (reachedFarSide || roomAhead < 16 || rhythmTurn || stepsInDir >= 2) {
+      if (reachedFarSide || roomAhead < (compact ? 18 : 22) || rhythmTurn || stepsInDir >= 2) {
         dir = -dir;
         stepsInDir = 0;
       }
 
-      // Modulate horizontal pace with dit/dah balance so consecutive standard steps
-      // arc organically rather than falling on a collinear straight diagonal.
-      const balanceArc = (curr.ditDahBalance * dir + 1) * 4;
-      const pace = 14 + curr.climbScore * 15 + balanceArc + (stepsInDir === 0 ? 5 : 0);
+      const balanceArc = (curr.ditDahBalance * dir + 1) * (compact ? 4 : 6);
+      const pace =
+        (compact ? 17 : 22) +
+        curr.climbScore * (compact ? 15 : 22) +
+        balanceArc +
+        (stepsInDir === 0 ? 6 : 0);
       x = clamp(x + dir * pace, minX, maxX);
       stepsInDir++;
     }
 
-    // Keep compact mobile waypoints gently clear of the dead-center 42%..58% band
-    // so flipped left/right inline labels stay single-line and never clip at 320px.
+    // Keep compact mobile waypoints clear of the 42%..58% band so flipped
+    // left/right inline labels stay single-line and never clip at 320px.
     let finalX = x;
     if (compact && finalX > 42 && finalX < 58) {
       finalX = finalX < 50 ? 41 : 59;
@@ -186,47 +187,49 @@ function buildRouteXPcts(compact: boolean): number[] {
 }
 
 /**
- * Vertical stride into a waypoint driven by Koch climb effort:
- * compact valley glides for breathers, moderate pace for standard lessons,
- * stretched climbs for ridge passes.
+ * Organic vertical stride driven by Koch difficulty and horizontal sweep:
+ * gentler vertical drops on wide meanders and breathers, stretched climbs on
+ * ridges — eliminating metronomic fixed vertical spacing.
  */
 function verticalStepFor(
   currTier: KochTerrainTier,
   currClimb: number,
   prevTier: KochTerrainTier,
+  dxPct: number,
   compact: boolean
 ): number {
+  const wideSweepEase = !compact && Math.abs(dxPct) >= 32 ? -10 : 0;
+
   if (currTier === 'breather') {
-    return compact ? 72 : 80;
+    return compact ? 66 : 68;
   }
   if (currTier === 'ridge') {
     const extra = Math.round(currClimb * (compact ? 14 : 18));
-    return (compact ? 104 : 122) + extra;
+    return (compact ? 98 : 108) + extra;
   }
-  const base = compact ? 82 : 94;
-  const climbLift = Math.round(currClimb * (compact ? 18 : 22));
-  // Stepping out of a breather valley eases back into standard cadence.
-  const valleyEase = prevTier === 'breather' ? (compact ? -4 : -4) : 0;
-  return base + climbLift + valleyEase;
+  const base = compact ? 76 : 82;
+  const climbLift = Math.round(currClimb * (compact ? 16 : 20));
+  const valleyEase = prevTier === 'breather' ? -4 : 0;
+  return Math.max(compact ? 70 : 72, base + climbLift + valleyEase + wideSweepEase);
 }
 
 /**
- * Computes exact waypoint coordinates, side-aware label geometry, trail-anchored
- * etched stage markers, and kink-free monotone-Y C1 cubic Bézier spline segments
- * connecting all 39 Koch lessons.
+ * Computes exact waypoint coordinates, side-aware label geometry, whisper-quiet
+ * stage markers, and wide river-bend C1 cubic Bézier segments connecting all 39
+ * Koch lessons.
  */
 export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout {
   const width = Math.max(240, Math.round(widthPx));
   const nodeSize = nodeDiameterForTier('standard', compact);
-  const topDividerY = compact ? 18 : 20;
-  const firstNodeY = compact ? 74 : 84;
-  const stageGap = compact ? 64 : 76;
-  const bottomPad = compact ? 70 : 84;
+  const topDividerY = compact ? 20 : 38;
+  const firstNodeY = compact ? 74 : 108;
+  const stageGap = compact ? 54 : 58;
+  const bottomPad = compact ? 72 : 96;
 
   const xPcts = buildRouteXPcts(compact);
   const nodes: TrailNodeLayout[] = [];
-  const labelGap = compact ? 10 : 12;
-  const edgePad = 4;
+  const labelGap = compact ? 10 : 14;
+  const edgePad = compact ? 4 : 12;
 
   let y = firstNodeY;
   for (let idx = 0; idx < LESSONS.length; idx++) {
@@ -236,7 +239,14 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
     const prevTerrain = idx > 0 ? KOCH_TERRAIN[idx - 1] : terrain;
 
     if (idx > 0) {
-      const stride = verticalStepFor(terrain.tier, terrain.climbScore, prevTerrain.tier, compact);
+      const dxPct = (xPcts[idx] ?? 50) - (xPcts[idx - 1] ?? 50);
+      const stride = verticalStepFor(
+        terrain.tier,
+        terrain.climbScore,
+        prevTerrain.tier,
+        dxPct,
+        compact
+      );
       const dividerPad = step === stage.startStep ? stageGap : 0;
       y = nodes[idx - 1].y + stride + dividerPad;
     }
@@ -244,10 +254,9 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
     const xPct = xPcts[idx] ?? 50;
     const x = (xPct / 100) * width;
     const diameter = nodeDiameterForTier(terrain.tier, compact);
-    const ringPad = terrain.tier === 'ridge' ? 5 : 0;
-    const outerRadius = diameter / 2 + ringPad;
+    const outerRadius = diameter / 2;
     const labelSide: TrailLabelSide = xPct < 50 ? 'right' : 'left';
-    const labelOffsetPx = ringPad + labelGap;
+    const labelOffsetPx = labelGap;
     const availableSpace =
       labelSide === 'right'
         ? width - (x + outerRadius + labelGap) - edgePad
@@ -272,37 +281,39 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
     });
   }
 
-  // Compute monotone-Y C1-continuous slopes (dx/dy) using Fritsch–Carlson harmonic
-  // averaging: zero overshoot, zero pinched S-kinks, vertical apexes at switchbacks,
-  // and gentle sweeping arcs across multi-node traverses (no rigid 45° diagonals).
+  // Compute C1 river-bend tangents:
+  // - Turnaround apexes (direction reversals) use vertical tangents so the path
+  //   wraps around the outside of each bend in a lush, rounded C-curve.
+  // - Mid-traverse waypoints use wider horizontal-flowing slopes so wide lateral
+  //   meanders sweep smoothly across open terrain like a river bend.
   const slopes = nodes.map((node, idx) => {
     const prev = nodes[idx - 1];
     const next = nodes[idx + 1];
 
     if (!prev && next) {
       const sOut = (next.x - node.x) / Math.max(1, next.y - node.y);
-      return clamp(sOut * 0.35, -0.75, 0.75);
+      return clamp(sOut * 0.25, -0.6, 0.6);
     }
     if (prev && !next) {
       const sIn = (node.x - prev.x) / Math.max(1, node.y - prev.y);
-      return clamp(sIn * 0.35, -0.75, 0.75);
+      return clamp(sIn * 0.25, -0.6, 0.6);
     }
     if (!prev || !next) return 0;
 
     const sIn = (node.x - prev.x) / Math.max(1, node.y - prev.y);
     const sOut = (next.x - node.x) / Math.max(1, next.y - node.y);
 
-    // Local horizontal apex (switchback reversal): vertical tangent gives a lush,
-    // rounded cartographic bend with zero kink.
+    // Local horizontal apex (turnaround): vertical tangent gives a generous
+    // rounded outer bend with zero kink.
     if (sIn * sOut <= 0) {
       return 0;
     }
 
-    // Monotonic lateral traverse: damped harmonic mean curves fluidly through
-    // intermediate waypoints while avoiding straight ruler diagonals.
+    // Mid-traverse along a wide meander: flowing horizontal-leaning curve.
     const harmonic = (2 * sIn * sOut) / (sIn + sOut);
-    const collinearDamp = Math.abs(sIn - sOut) < 0.35 ? 0.36 : 0.56;
-    return clamp(harmonic * collinearDamp, -0.85, 0.85);
+    const maxSlope = compact ? 0.95 : 1.45;
+    const damp = Math.abs(sIn - sOut) < 0.35 ? 0.5 : 0.78;
+    return clamp(harmonic * damp, -maxSlope, maxSlope);
   });
 
   const segments: TrailSegment[] = [];
@@ -312,28 +323,31 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
       stage: KOCH_STAGES[0],
       x: Math.max(
         firstDividerSafe,
-        Math.min(width - firstDividerSafe, Math.round(nodes[0].x + (compact ? 40 : 56)))
+        Math.min(width - firstDividerSafe, Math.round(nodes[0].x + (compact ? 40 : 4)))
       ),
       y: topDividerY,
       isFirst: true
     }
   ];
 
-  const splineMargin = compact ? 18 : 26;
+  const splineMargin = compact ? 18 : 30;
 
   for (let idx = 0; idx < nodes.length - 1; idx++) {
     const p1 = nodes[idx];
     const p2 = nodes[idx + 1];
     const dy = p2.y - p1.y;
-    const dx = Math.abs(p2.x - p1.x);
-    // Slightly deeper vertical tension on wide crossings keeps the spline
-    // clear of horizontal inline labels beside each node.
-    const tau = dx > width * 0.22 ? 0.46 : 0.42;
+    const dx = p2.x - p1.x;
+    const absDx = Math.abs(dx);
 
-    const cp1x = clamp(p1.x + slopes[idx] * dy * tau, splineMargin, width - splineMargin);
-    const cp1y = p1.y + dy * tau;
-    const cp2x = clamp(p2.x - slopes[idx + 1] * dy * tau, splineMargin, width - splineMargin);
-    const cp2y = p2.y - dy * tau;
+    // Keep t1, t2 strictly <= 0.48 so cp1y < cp2y always: produces wide, fluid
+    // river-bend arcs with zero pinched corners or flattened horizontal bars.
+    const t1 = absDx > width * 0.28 ? 0.46 : 0.42;
+    const t2 = absDx > width * 0.28 ? 0.46 : 0.42;
+
+    const cp1x = clamp(p1.x + slopes[idx] * dy * t1, splineMargin, width - splineMargin);
+    const cp1y = p1.y + dy * t1;
+    const cp2x = clamp(p2.x - slopes[idx + 1] * dy * t2, splineMargin, width - splineMargin);
+    const cp2y = p2.y - dy * t2;
 
     segments.push({
       fromStep: p1.step,

@@ -2,12 +2,14 @@
  * Deterministic, zero-dependency, SSR-safe Marching Squares topographic contour
  * generator for the Learn trail map.
  *
- * Anchors the continuous 2D elevation field directly to the 39 Koch lesson
- * waypoints and their curriculum difficulty scores:
- * - Tight, steep peaks & ridge shoulders cluster around `'ridge'` lessons so
- *   the trail visibly climbs through dense concentric contour rings.
- * - Broad, calm saddles & valley basins open up around `'breather'` lessons.
- * - Subtle off-trail terrain fills the map corners into one cohesive sheet.
+ * Synthesizes a continuous, domain-warped multi-scale elevation field spanning
+ * edge-to-edge across the entire map sheet, anchored directly to the 39 Koch
+ * lesson waypoints and their curriculum difficulty scores:
+ * - Broad, elongated geological ridge flanks create dense sweeping contour bands
+ *   through `'ridge'` climbs without isolated bullseye rings on single nodes.
+ * - Wide valley saddles soften contour gradients across `'breather'` lessons.
+ * - Edge-bleeding mountain shoulders ensure contours flow seamlessly into and
+ *   out of all four canvas edges like a clipped cartographic map sheet.
  */
 
 import type { KochTerrainTier } from './koch-terrain';
@@ -64,19 +66,19 @@ function buildFallbackFeatures(vMax: number): {
 } {
   const rand = createRng(0x5a7f3c91);
   const features: TerrainFeature[] = [];
-  const bandHeight = 0.52;
-  const bandCount = Math.ceil((vMax + 0.5) / bandHeight);
+  const bandHeight = 0.55;
+  const bandCount = Math.ceil((vMax + 0.6) / bandHeight);
 
   for (let b = -1; b <= bandCount; b++) {
     const baseV = b * bandHeight;
     for (let j = 0; j < 3; j++) {
       const isValley = j === 2;
-      const u = 0.06 + ((j * 0.34 + rand() * 0.26) % 0.9);
+      const u = -0.05 + ((j * 0.38 + rand() * 0.28) % 1.1);
       const v = baseV + rand() * bandHeight;
       const angle = rand() * Math.PI;
-      const sx = 0.14 + rand() * 0.15;
-      const sy = 0.1 + rand() * 0.12;
-      const amp = isValley ? -(0.45 + rand() * 0.45) : 0.75 + rand() * 0.65;
+      const sx = 0.16 + rand() * 0.14;
+      const sy = 0.11 + rand() * 0.11;
+      const amp = isValley ? -(0.5 + rand() * 0.45) : 0.8 + rand() * 0.65;
       features.push({
         u,
         v,
@@ -96,18 +98,16 @@ function buildAnchoredField(
   width: number,
   anchors: readonly TopoTerrainAnchor[]
 ): { features: TerrainFeature[]; valleys: ValleyMask[] } {
-  const rand = createRng(0x31b9e47d);
+  const rand = createRng(0x4d8c2a19);
   const features: TerrainFeature[] = [];
   const valleys: ValleyMask[] = [];
 
-  // Derive characteristic normalized vertical step so peaks/valleys scale cleanly
-  // across both wide desktop canvases and narrow mobile canvases.
   const dys: number[] = [];
   for (let i = 1; i < anchors.length; i++) {
     dys.push(Math.max(40, anchors[i].y - anchors[i - 1].y));
   }
   dys.sort((a, b) => a - b);
-  const medianDy = dys.length > 0 ? dys[Math.floor(dys.length / 2)] : 100;
+  const medianDy = dys.length > 0 ? dys[Math.floor(dys.length / 2)] : 90;
   const stepV = medianDy / width;
 
   const pushFeature = (
@@ -134,69 +134,67 @@ function buildAnchoredField(
     const a = anchors[i];
     const u = a.x / width;
     const v = a.y / width;
-    const sideSign = i % 2 === 0 ? 1 : -1;
+    const flankDir = u < 0.5 ? -1 : 1;
 
     if (a.tier === 'ridge') {
-      // Primary crisp mountain peak positioned right across the ridge approach
-      // so the trail visibly climbs through tightly packed concentric contour rings.
-      const offsetU = sideSign * (0.02 + rand() * 0.03);
-      const uPeak = clamp(u + offsetU, 0.1, 0.9);
-      const vPeak = v - (0.04 + rand() * 0.1) * stepV;
-      const angle = (rand() - 0.5) * 1.1;
-      const sx = 0.115 + rand() * 0.03;
-      const sy = (0.52 + rand() * 0.14) * stepV;
-      const amp = 1.65 + 0.75 * a.climbScore;
-      pushFeature(uPeak, vPeak, amp, sx, sy, angle);
+      // Broad, tilted geological massif offset onto the uphill flank so the trail
+      // climbs across sweeping parallel contour bands rather than sitting inside
+      // a small isolated bullseye target.
+      const uCrest = clamp(u + flankDir * (0.09 + rand() * 0.09), -0.06, 1.06);
+      const vCrest = v + (rand() - 0.55) * 0.4 * stepV;
+      const angle = (rand() - 0.5) * 1.2 + (flankDir > 0 ? 0.35 : -0.35);
+      const sx = 0.21 + rand() * 0.07;
+      const sy = (0.95 + rand() * 0.32) * stepV;
+      const amp = 1.35 + 0.65 * a.climbScore;
+      pushFeature(uCrest, vCrest, amp, sx, sy, angle);
 
-      // Secondary geological ridge spur elongating the summit contour form.
-      const spurDir = uPeak < 0.5 ? 1 : -1;
-      const uSpur = clamp(uPeak + spurDir * (0.1 + rand() * 0.06), 0.08, 0.92);
-      const vSpur = vPeak + (0.22 + rand() * 0.2) * stepV * (i % 3 === 0 ? -1 : 1);
+      // Elongated ridge shoulder blending into adjacent terrain and edges.
+      const uShoulder = clamp(uCrest + flankDir * (0.18 + rand() * 0.1), -0.15, 1.15);
+      const vShoulder = vCrest + (i % 2 === 0 ? 0.45 : -0.45) * stepV;
       pushFeature(
-        uSpur,
-        vSpur,
-        0.65 + 0.3 * a.climbScore,
-        0.15 + rand() * 0.04,
-        (0.75 + rand() * 0.18) * stepV,
-        angle + 0.4
+        uShoulder,
+        vShoulder,
+        0.72 + 0.28 * a.climbScore,
+        0.3 + rand() * 0.08,
+        (1.3 + rand() * 0.35) * stepV,
+        angle + 0.35
       );
     } else if (a.tier === 'standard') {
-      // Moderate rolling foothill scaled gently by climbScore.
-      const uHill = clamp(u + sideSign * (0.07 + rand() * 0.05), 0.08, 0.92);
-      const vHill = v + (rand() - 0.5) * 0.3 * stepV;
-      const sx = 0.2 + rand() * 0.06;
-      const sy = (1.1 + rand() * 0.3) * stepV;
-      const amp = 0.2 + 0.55 * a.climbScore;
+      // Broad gentle hillside slope scaled softly by climbScore.
+      const uHill = clamp(u + (i % 2 === 0 ? -0.15 : 0.15), -0.1, 1.1);
+      const vHill = v + (rand() - 0.5) * 0.45 * stepV;
+      const sx = 0.27 + rand() * 0.1;
+      const sy = (1.3 + rand() * 0.4) * stepV;
+      const amp = 0.38 + 0.45 * a.climbScore;
       pushFeature(uHill, vHill, amp, sx, sy, rand() * Math.PI);
     } else {
-      // Breather valley: calm local basin that opens wide contour spacing around
-      // breather steps without flattening neighboring ridge summits.
-      const sx = 0.22 + rand() * 0.05;
-      const sy = (0.85 + rand() * 0.18) * stepV;
-      pushFeature(u, v, -(0.42 + 0.16 * (1 - a.climbScore)), sx, sy, rand() * Math.PI);
+      // Breather valley: wide open saddle that spreads contour bands apart gently.
+      const sx = 0.28 + rand() * 0.07;
+      const sy = (1.05 + rand() * 0.25) * stepV;
+      pushFeature(u, v, -(0.45 + 0.18 * (1 - a.climbScore)), sx, sy, rand() * Math.PI);
       valleys.push({
         u,
         v,
-        sx: 0.2,
-        sy: 0.65 * stepV,
-        strength: 0.52,
-        cullV: Math.max(0.2, 0.65 * stepV) * 3.0
+        sx: 0.26,
+        sy: 0.85 * stepV,
+        strength: 0.6,
+        cullV: Math.max(0.26, 0.85 * stepV) * 3.0
       });
     }
 
-    // Subtle secondary terrain in off-trail corners so the full canvas reads as
-    // one continuous topographic sheet without competing with ridge density.
+    // Continuous off-trail & edge-bleeding mountain flanks so contour bands flow
+    // uninterrupted across both the left viewport edge and the right divider.
     if (i % 2 === 0) {
-      const offU = u < 0.5 ? 0.78 + rand() * 0.16 : 0.06 + rand() * 0.16;
-      const offV = v + (rand() - 0.5) * 0.7 * stepV;
-      const isOffValley = i % 6 === 4;
-      const offAmp = isOffValley ? -(0.34 + rand() * 0.18) : 0.36 + rand() * 0.24;
+      const farU = u < 0.5 ? 0.86 + rand() * 0.22 : -0.08 + rand() * 0.22;
+      const farV = v + (rand() - 0.5) * 0.8 * stepV;
+      const isSaddle = i % 6 === 4;
+      const farAmp = isSaddle ? -(0.42 + rand() * 0.2) : 0.62 + rand() * 0.36;
       pushFeature(
-        offU,
-        offV,
-        offAmp,
-        0.2 + rand() * 0.08,
-        (1.25 + rand() * 0.45) * stepV,
+        farU,
+        farV,
+        farAmp,
+        0.26 + rand() * 0.12,
+        (1.4 + rand() * 0.55) * stepV,
         rand() * Math.PI
       );
     }
@@ -208,22 +206,27 @@ function buildAnchoredField(
 function sampleElevation(
   u: number,
   v: number,
-  vMax: number,
   features: readonly TerrainFeature[],
   valleys: readonly ValleyMask[]
 ): number {
-  // Subtle undulating base sheet + very mild regional altitude trend.
-  const z =
-    0.09 * Math.sin(u * 2.5 + v * 0.85 + 0.4) +
-    0.07 * Math.cos(u * 1.85 - v * 1.15 + 1.2) +
-    0.16 * (v / Math.max(1, vMax));
+  // Smooth organic domain warping turns regular hills into flowing geological folds.
+  const uw = u + 0.075 * Math.sin(v * 2.3 + 0.6) + 0.045 * Math.cos(u * 3.2 - v * 1.5);
+  const vw = v + 0.055 * Math.cos(u * 2.8 + 0.9) + 0.036 * Math.sin(v * 2.6 + u * 1.9);
+
+  // Continuous multi-scale terrain bed spanning edge to edge with balanced elevation
+  // range from Stage 1 through Stage 7 (no vertical tilt starving upper stages).
+  const base =
+    0.42 * Math.sin(uw * 3.4 + vw * 1.45 + 0.5) +
+    0.34 * Math.cos(uw * 2.4 - vw * 1.75 + 1.1) +
+    0.18 * Math.sin(uw * 5.6 + vw * 2.5 - 0.7) +
+    0.12 * Math.cos(uw * 4.1 + vw * 3.1 + 2.0);
 
   let relief = 0;
   for (let i = 0; i < features.length; i++) {
     const f = features[i];
-    const dv = v - f.v;
+    const dv = vw - f.v;
     if (dv > f.cullV || dv < -f.cullV) continue;
-    const du = u - f.u;
+    const du = uw - f.u;
     const rx = (du * f.cos + dv * f.sin) / f.sx;
     const ry = (-du * f.sin + dv * f.cos) / f.sy;
     const dist2 = rx * rx + ry * ry;
@@ -232,8 +235,7 @@ function sampleElevation(
     }
   }
 
-  // Softly flatten positive ridge skirts inside breather valleys so easy steps
-  // visibly sit in open saddles with wider contour spacing.
+  // Gently soften local relief inside breather valleys so spacing opens up naturally.
   if (valleys.length > 0) {
     let flatten = 1;
     for (let i = 0; i < valleys.length; i++) {
@@ -251,7 +253,7 @@ function sampleElevation(
     relief *= flatten;
   }
 
-  return z + relief;
+  return base + relief;
 }
 
 interface Segment {
@@ -389,19 +391,19 @@ function stitchSegments(
 }
 
 /**
- * Generates smooth organic topographic contour SVG paths for the given map dimensions,
- * optionally anchored directly to the 39 Koch trail waypoints.
+ * Generates smooth edge-to-edge topographic contour SVG paths for the given map
+ * dimensions, optionally anchored directly to the 39 Koch trail waypoints.
  */
 export function generateTopoContours(
   widthPx: number,
   heightPx: number,
-  levelCount = 11,
+  levelCount = 22,
   anchors?: readonly TopoTerrainAnchor[]
 ): TopoContourPath[] {
   const width = Math.max(240, Math.round(widthPx));
   const height = Math.max(300, Math.round(heightPx));
 
-  const cell = width < 460 ? 16 : 20;
+  const cell = width < 460 ? 16 : 22;
   const cols = Math.max(10, Math.ceil(width / cell));
   const rows = Math.max(14, Math.ceil(height / cell));
   const dx = width / cols;
@@ -423,7 +425,7 @@ export function generateTopoContours(
     const rowOff = r * stride;
     for (let c = 0; c <= cols; c++) {
       const u = (c * dx) / width;
-      const val = sampleElevation(u, v, vMax, features, valleys);
+      const val = sampleElevation(u, v, features, valleys);
       field[rowOff + c] = val;
       if (val < minE) minE = val;
       if (val > maxE) maxE = val;
@@ -436,7 +438,7 @@ export function generateTopoContours(
   const paths: TopoContourPath[] = [];
 
   for (let l = 0; l < levelCount; l++) {
-    const t = 0.1 + (l / Math.max(1, levelCount - 1)) * 0.82;
+    const t = 0.08 + (l / Math.max(1, levelCount - 1)) * 0.85;
     const level = minE + t * span;
     const segments: Segment[] = [];
 
@@ -534,7 +536,7 @@ export function generateTopoContours(
     }
 
     const chains = stitchSegments(segments);
-    const isIndex = l % 3 === 1;
+    const isIndex = l % 4 === 1;
     for (const chain of chains) {
       const d = smoothPolyline(chain.pts, chain.closed);
       if (d) paths.push({ d, level: l, isIndex });

@@ -41,13 +41,13 @@
     onActiveVisibilityChange
   }: Props = $props();
 
-  let trailWidth = $state(760);
+  let trailWidth = $state(920);
   let activeNodeEl = $state<HTMLButtonElement | null>(null);
   let scrolledForStep = 0;
 
   let compact = $derived(trailWidth < 460);
   let layout = $derived(buildTrailLayout(trailWidth, compact));
-  let contours = $derived(generateTopoContours(layout.width, layout.totalHeight, 13, layout.nodes));
+  let contours = $derived(generateTopoContours(layout.width, layout.totalHeight, 22, layout.nodes));
   let activeProgress = $derived(
     deriveLessonUnlockProgress(currentStep, masteryMap, remainingMasteries, courseComplete)
   );
@@ -157,31 +157,29 @@
     style:--node-size={`${layout.nodeSize}px`}
     bind:clientWidth={trailWidth}
   >
-    <!-- Koch-coupled Marching Squares topographic contour lines (zero elevation numbers) -->
+    <!-- Edge-to-edge Koch-coupled Marching Squares topographic contours (zero elevation numbers) -->
     <div class="topo-backdrop" aria-hidden="true">
-      <div class="topo-backdrop-inner">
-        <svg
-          class="topo-svg"
-          width={layout.width}
-          height={layout.totalHeight}
-          viewBox={`0 0 ${layout.width} ${layout.totalHeight}`}
-        >
-          {#each contours as contour, idx (idx)}
-            <path
-              d={contour.d}
-              fill="none"
-              stroke="currentColor"
-              stroke-width={contour.isIndex ? 1.15 : 0.9}
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class={['topo-line', contour.isIndex && 'is-index']}
-            />
-          {/each}
-        </svg>
-      </div>
+      <svg
+        class="topo-svg"
+        width={layout.width}
+        height={layout.totalHeight}
+        viewBox={`0 0 ${layout.width} ${layout.totalHeight}`}
+      >
+        {#each contours as contour, idx (idx)}
+          <path
+            d={contour.d}
+            fill="none"
+            stroke="currentColor"
+            stroke-width={contour.isIndex ? 1.2 : 0.9}
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class={['topo-line', contour.isIndex && 'is-index']}
+          />
+        {/each}
+      </svg>
     </div>
 
-    <!-- Kink-free C1-continuous cubic Bézier trail passing through exact waypoint centers -->
+    <!-- Wide river-bend C1 cubic Bézier trail passing cleanly behind matte nodes -->
     <svg
       class="trail-spline"
       width={layout.width}
@@ -200,7 +198,7 @@
       {/each}
     </svg>
 
-    <!-- Compact unboxed trail-etched stage markers (no full-width horizontal rules) -->
+    <!-- Quiet unboxed trail-anchored stage markers (no full-width rules) -->
     {#each layout.dividers as divider (divider.stage.number)}
       <div
         class={['stage-divider', divider.isFirst && 'is-first']}
@@ -208,18 +206,16 @@
         style:top={`${divider.y}px`}
         aria-hidden="true"
       >
-        <span class="stage-tick"></span>
         <span class="stage-label">
           {m.learn_stage_label({
             stage: divider.stage.number,
             count: divider.stage.cumulativeChars
           })}
         </span>
-        <span class="stage-tick"></span>
       </div>
     {/each}
 
-    <!-- All 39 circular waypoint buttons + side-aware cartographic inline labels -->
+    <!-- All 39 solid matte circular waypoints + side-aware cartographic inline labels -->
     <ol class="trail-nodes list-none m-0 p-0" role="list">
       {#each layout.nodes as node (node.step)}
         {@const status = statusFor(node.step, node.chars)}
@@ -230,9 +226,8 @@
         {@const isPair = node.chars.length > 1}
         {@const isSmallPunct = isSmallPunctuation(node.chars)}
         {@const isTallPunct = isTallPunctuation(node.chars)}
-        {@const isRidge = node.tier === 'ridge'}
         {@const formattedChars = isPair ? node.chars.split('').join(' ') : node.chars}
-        {@const ringR = node.diameter / 2 - 2}
+        {@const ringR = node.diameter / 2 - 2.5}
         {@const ringC = 2 * Math.PI * ringR}
         {@const ringDash = ringC * (1 - activeProgress)}
         <li
@@ -242,17 +237,6 @@
           style:--x-pct={node.xPct}
           style:--node-diameter={`${node.diameter}px`}
         >
-          {#if isRidge}
-            <span
-              class={[
-                'ridge-ring',
-                (isCurrent || status === 'stable') && 'is-accent',
-                isLocked && 'is-locked'
-              ]}
-              aria-hidden="true"
-            ></span>
-          {/if}
-
           {#if isCurrent}
             <button
               bind:this={activeNodeEl}
@@ -286,7 +270,7 @@
                   cy={node.diameter / 2}
                   r={ringR}
                   fill="none"
-                  stroke-width="2"
+                  stroke-width="3"
                 />
                 {#if activeProgress > 0}
                   <circle
@@ -295,7 +279,7 @@
                     cy={node.diameter / 2}
                     r={ringR}
                     fill="none"
-                    stroke-width="2.5"
+                    stroke-width="3.5"
                     stroke-linecap="round"
                     stroke-dasharray={ringC}
                     stroke-dashoffset={ringDash}
@@ -332,37 +316,27 @@
               onfocus={() => handleNodeFocus(node.step, isLocked)}
               onclick={() => handleNodeClick(node.step)}
             >
+              <span
+                class={[
+                  'node-glyph',
+                  isPair && 'is-pair',
+                  isSmallPunct && 'is-small-punct',
+                  isTallPunct && 'is-tall-punct'
+                ]}
+                aria-hidden="true">{formattedChars}</span
+              >
               {#if isLocked}
-                <span class="node-locked-stack" aria-hidden="true">
-                  <span
-                    class={[
-                      'node-glyph',
-                      isPair && 'is-pair',
-                      isSmallPunct && 'is-small-punct',
-                      isTallPunct && 'is-tall-punct'
-                    ]}>{formattedChars}</span
-                  >
+                <span class="node-lock-badge" aria-hidden="true">
                   <LockKeyhole size={11} strokeWidth={1.9} />
                 </span>
-              {:else}
-                <span
-                  class={[
-                    'node-glyph',
-                    isPair && 'is-pair',
-                    isSmallPunct && 'is-small-punct',
-                    isTallPunct && 'is-tall-punct'
-                  ]}
-                  aria-hidden="true">{formattedChars}</span
-                >
-                {#if status === 'stable'}
-                  <span class="node-rim-badge is-stable" aria-hidden="true">
-                    <Check size={11} strokeWidth={2.25} />
-                  </span>
-                {:else if status === 'review'}
-                  <span class="node-rim-badge is-review" aria-hidden="true">
-                    <RotateCcw size={10} strokeWidth={2.25} />
-                  </span>
-                {/if}
+              {:else if status === 'stable'}
+                <span class="node-rim-badge is-stable" aria-hidden="true">
+                  <Check size={11} strokeWidth={2.25} />
+                </span>
+              {:else if status === 'review'}
+                <span class="node-rim-badge is-review" aria-hidden="true">
+                  <RotateCcw size={10} strokeWidth={2.25} />
+                </span>
               {/if}
             </button>
           {/if}
@@ -423,56 +397,23 @@
     container-type: inline-size;
   }
 
-  /* Organic Marching Squares topographic contour lines with smooth edge fade */
+  /* Continuous edge-to-edge Marching Squares topographic contour lines */
   .topo-backdrop {
     position: absolute;
     inset: 0;
     pointer-events: none;
     color: var(--text-primary);
-    opacity: 0.085;
-    -webkit-mask-image: linear-gradient(
-      to bottom,
-      transparent 0%,
-      black 56px,
-      black calc(100% - 64px),
-      transparent 100%
-    );
-    mask-image: linear-gradient(
-      to bottom,
-      transparent 0%,
-      black 56px,
-      black calc(100% - 64px),
-      transparent 100%
-    );
+    opacity: 0.095;
   }
 
   :global([data-theme='dark']) .topo-backdrop {
-    opacity: 0.095;
+    opacity: 0.115;
   }
 
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme='light'])) .topo-backdrop {
-      opacity: 0.095;
+      opacity: 0.115;
     }
-  }
-
-  .topo-backdrop-inner {
-    position: absolute;
-    inset: 0;
-    -webkit-mask-image: linear-gradient(
-      to right,
-      transparent 0%,
-      black 24px,
-      black calc(100% - 24px),
-      transparent 100%
-    );
-    mask-image: linear-gradient(
-      to right,
-      transparent 0%,
-      black 24px,
-      black calc(100% - 24px),
-      transparent 100%
-    );
   }
 
   .topo-svg {
@@ -481,7 +422,7 @@
   }
 
   .topo-line {
-    opacity: 0.72;
+    opacity: 0.68;
   }
 
   .topo-line.is-index {
@@ -497,48 +438,39 @@
 
   .spline-segment.is-completed {
     stroke: var(--accent);
-    stroke-width: 2;
+    stroke-width: 2.25;
   }
 
   .spline-segment.is-frontier {
     stroke: var(--accent);
-    stroke-width: 2;
+    stroke-width: 2.25;
     stroke-dasharray: 6 6;
-    opacity: 0.85;
+    opacity: 0.9;
   }
 
   .spline-segment.is-locked {
     stroke: var(--border-control);
-    stroke-width: 1.5;
+    stroke-width: 1.75;
     stroke-dasharray: 6 6;
     opacity: 0.72;
   }
 
-  /* Compact unboxed trail-etched stage markers (never full-width rules) */
+  /* Whisper-quiet unboxed trail-anchored stage markers */
   .stage-divider {
     position: absolute;
     transform: translate(-50%, -50%);
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
     width: max-content;
     max-width: calc(100% - 1rem);
     pointer-events: none;
     z-index: 1;
   }
 
-  .stage-tick {
-    flex-shrink: 0;
-    width: 1rem;
-    height: 1px;
-    background-color: var(--border-control);
-    opacity: 0.6;
-  }
-
   .stage-label {
-    padding: 0.12rem 0.45rem;
+    padding: 0.15rem 0.5rem;
     border-radius: 999px;
-    background-color: var(--bg-base);
+    background-color: color-mix(in oklab, var(--bg-base) 88%, transparent);
     font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
@@ -569,29 +501,6 @@
     transform: translate(-50%, -50%);
   }
 
-  /* Faint concentric outer elevation ring on 'ridge' summit markers (+10px diameter) */
-  .ridge-ring {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: calc(var(--node-diameter, var(--node-size)) + 10px);
-    height: calc(var(--node-diameter, var(--node-size)) + 10px);
-    transform: translate(-50%, -50%);
-    border-radius: 50%;
-    border: 1px solid var(--border-control);
-    opacity: 0.62;
-    pointer-events: none;
-  }
-
-  .ridge-ring.is-locked {
-    opacity: 0.45;
-  }
-
-  .ridge-ring.is-accent {
-    border-color: color-mix(in oklab, var(--accent) 52%, transparent);
-    opacity: 1;
-  }
-
   .trail-node {
     position: relative;
     display: inline-flex;
@@ -603,6 +512,7 @@
     min-height: 44px;
     padding: 0;
     border-radius: 50%;
+    background-color: var(--bg-surface);
     cursor: pointer;
     font-family: var(--font-ui);
     line-height: 1;
@@ -664,7 +574,7 @@
   /* Current active frontier node */
   .trail-node.is-current {
     background-color: var(--bg-surface);
-    border: 1.5px solid var(--accent);
+    border: 2px solid var(--accent);
     color: var(--text-primary);
   }
 
@@ -687,8 +597,8 @@
   }
 
   .progress-ring-track {
-    stroke: var(--border-control);
-    opacity: 0.5;
+    stroke: var(--border-card);
+    opacity: 0.85;
   }
 
   .trail-node.is-current:not(.has-progress) .progress-ring-track {
@@ -742,7 +652,7 @@
     color: var(--learning-review);
   }
 
-  /* Next unlock target */
+  /* Next unlock target (opaque matte fill over contours) */
   .trail-node.is-next {
     background-color: var(--bg-surface);
     border: 1.5px dashed var(--border-control);
@@ -760,10 +670,10 @@
     color: var(--text-primary);
   }
 
-  /* Locked future nodes (meets >= 4.5:1 WCAG AA across all 4 palettes) */
+  /* Locked future nodes: solid matte opaque fill so contours pass cleanly behind */
   .trail-node.is-locked {
-    background-color: var(--bg-base);
-    border: 1px solid var(--border-card);
+    background-color: var(--bg-surface);
+    border: 1.5px solid var(--border-card);
     color: var(--text-secondary);
   }
 
@@ -773,44 +683,32 @@
 
   .trail-node.is-locked:hover,
   .trail-node.is-locked.is-selected {
-    background-color: var(--bg-surface);
-    border: 1.5px solid var(--border-control-hover);
+    background-color: var(--bg-inset);
+    border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
 
-  .node-locked-stack {
+  .node-lock-badge {
+    position: absolute;
+    left: 50%;
+    bottom: -6px;
+    transform: translateX(-50%);
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 50%;
+    background-color: var(--bg-base);
+    color: var(--text-secondary);
     display: inline-flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.1rem;
     pointer-events: none;
   }
 
-  .node-locked-stack .node-glyph {
-    font-size: 0.92rem;
-  }
-
-  .trail-node.tier-breather .node-locked-stack .node-glyph {
-    font-size: 0.84rem;
-  }
-
-  .node-locked-stack .node-glyph.is-small-punct {
-    font-size: 1.45rem;
-    line-height: 0.55;
-    transform: translateY(-0.14em);
-  }
-
-  .is-compact .node-locked-stack .node-glyph {
-    font-size: 0.85rem;
-  }
-
-  .is-compact .trail-node.tier-breather .node-locked-stack .node-glyph {
-    font-size: 0.78rem;
-  }
-
-  .is-compact .node-locked-stack .node-glyph.is-small-punct {
-    font-size: 1.3rem;
+  .trail-node.is-locked:hover .node-lock-badge,
+  .trail-node.is-locked.is-selected .node-lock-badge,
+  .trail-node.is-next:hover .node-lock-badge,
+  .trail-node.is-next.is-selected .node-lock-badge {
+    color: var(--text-primary);
   }
 
   /* Side-aware cartographic inline labels placed on the open side of the canvas */

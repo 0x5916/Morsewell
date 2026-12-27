@@ -540,8 +540,8 @@
 {/snippet}
 
 <div class="lessons-page training-page">
-  <div class="learn-home-container flex flex-col items-stretch gap-4 w-full my-0 mx-auto">
-    <header class="learn-header">
+  <div class="learn-home-container flex flex-col items-stretch w-full my-0 mx-auto">
+    <header class={['learn-header', !page.state.lessonComplete && 'is-sr-desktop']}>
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
       {#if page.state.lessonComplete}<p class="learn-complete-status" role="status">
           {m.lesson_result_title()}
@@ -569,11 +569,43 @@
 </div>
 
 <style>
+  .learn-home-container {
+    position: relative;
+    gap: var(--space-4);
+  }
   .learn-header {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: var(--space-2);
+  }
+  @media (min-width: 960px) {
+    .learn-home-container {
+      gap: 0;
+    }
+    .learn-header.is-sr-desktop {
+      position: absolute;
+      top: 0;
+      left: 0;
+      margin: 0;
+      pointer-events: none;
+    }
+    .learn-header h1.training-title {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .learn-complete-status {
+      padding-top: var(--space-4);
+    }
   }
   .learn-complete-status {
     margin: 0;

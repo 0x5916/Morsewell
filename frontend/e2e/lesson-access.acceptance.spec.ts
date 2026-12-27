@@ -399,12 +399,7 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
   expect(canvasAudit.clippedCount).toBe(0);
   expect(canvasAudit.overlapCount).toBe(0);
   expect(canvasAudit.breatherWidth).toBeLessThan(canvasAudit.ridgeWidth);
-  await expect(
-    page.locator('.trail-node-item:has(.trail-node[data-tier="ridge"]) .ridge-ring')
-  ).toHaveCount(await page.locator('.trail-node[data-tier="ridge"]').count());
-  await expect(
-    page.locator('.trail-node-item:has(.trail-node[data-tier="breather"]) .ridge-ring')
-  ).toHaveCount(0);
+  await expect(page.locator('.ridge-ring')).toHaveCount(0);
 
   // WCAG AA contrast (>= 4.5:1) for unlocked, current, next, and locked waypoints across all 4 palettes.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -442,6 +437,7 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
 
   // Mobile 375px: Cockpit above trail, collapsible disclosure closed, 0px overflow, every node >= 44x44px.
   await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.locator('.trail-canvas')).toHaveClass(/is-compact/);
   await expect(page.locator('details.unlock-checks')).toHaveJSProperty('open', false);
   const mobileCockpit = (await page.locator('.lesson-cockpit').boundingBox())!;
   const mobileTrail = (await page.locator('.course-trail-column').boundingBox())!;

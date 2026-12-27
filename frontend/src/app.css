@@ -1374,3 +1374,11 @@ details[open] > .training-disclosure::before,
 .page-content:has(> .progress-page) {
   --training-width: 60rem;
 }
+
+@media (min-width: 960px) {
+  /* Full-bleed desktop Learn map fills flush from top navbar to bottom footer. */
+  .page-content:has(.lessons-page) {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
