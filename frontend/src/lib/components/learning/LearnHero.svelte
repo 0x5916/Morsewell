@@ -2,6 +2,7 @@
   import { Play, RotateCcw, AlertCircle } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
   import { LESSONS } from '#lib/training/sequence.ts';
+  import { isSmallPunctuation } from './course-trail';
 
   export type HeroStateKind =
     'new' | 'next' | 'review-due' | 'resume' | 'complete' | 'loading' | 'error';
@@ -81,8 +82,8 @@
   {@const titleChars = characters.split('')}
   <div class="learn-lesson-heading">
     <h2 class="hero-title">
-      {titleParts.before}{#each titleChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span class="hero-char"
-          >{ch}</span
+      {titleParts.before}{#each titleChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
+          class={['hero-char', isSmallPunctuation(ch) && 'is-small-punct']}>{ch}</span
         >{/each}{titleParts.after}
     </h2>
     {#if statParts}
@@ -249,6 +250,10 @@
     font-size: 0.94em;
     font-weight: 700;
     letter-spacing: normal;
+  }
+
+  .hero-char.is-small-punct {
+    font-size: 1.15em;
   }
 
   .hero-title:lang(ja),

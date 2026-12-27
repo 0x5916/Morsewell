@@ -2,6 +2,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { DEFAULT_MASTERY_POLICY as policy, type CharacterMastery } from '../../training/v2/types';
   import { masteryRequirements } from './lesson-requirements';
+  import { isSmallPunctuation } from './course-trail';
   import { getLocale } from '#lib/paraglide/runtime.js';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -54,7 +55,14 @@
     <ul class="grid gap-5 list-none m-0 p-0" role="list">
       {#each remainingMasteries as mastery (mastery.character)}
         <li class="mastery-character">
-          <strong class="check-character type-lg text-primary">{mastery.character}</strong>
+          <strong
+            class={[
+              'check-character',
+              'type-lg',
+              'text-primary',
+              isSmallPunctuation(mastery.character) && 'is-small-punct'
+            ]}>{mastery.character}</strong
+          >
           <div class="grid gap-3 min-w-0 type-sm text-secondary">
             {#each masteryRequirements(mastery) as requirement (requirement.id)}
               <div class="mastery-check">
@@ -140,6 +148,10 @@
   .check-character {
     font-family: var(--font-mono);
     font-weight: 700;
+  }
+  .check-character.is-small-punct {
+    font-size: 1.75rem;
+    line-height: 0.72;
   }
   .unlock-checks > summary {
     position: relative;

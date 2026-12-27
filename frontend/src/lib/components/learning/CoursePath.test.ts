@@ -66,11 +66,12 @@ describe('course-trail geometry and unlock progress', () => {
         expect(seg.d.endsWith(`${to.x.toFixed(1)} ${to.y.toFixed(1)}`)).toBe(true);
       }
       if (compact) {
-        expect(layout.nodes.every((node) => node.labelSide === 'right')).toBe(true);
+        expect(layout.nodes.every((node) => node.xPct >= 13.9 && node.xPct <= 35.1)).toBe(true);
       } else {
-        expect(layout.nodes.some((node) => node.labelSide === 'left')).toBe(true);
-        expect(layout.nodes.some((node) => node.labelSide === 'right')).toBe(true);
+        expect(layout.nodes.every((node) => node.xPct >= 17.9 && node.xPct <= 60.1)).toBe(true);
       }
+      expect(layout.nodes.every((node) => node.labelSide === 'right')).toBe(true);
+      expect(layout.dividers.every((div) => div.x > 0 && div.x < layout.width)).toBe(true);
     }
   });
 

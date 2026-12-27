@@ -73,7 +73,10 @@
   import { isRecommendationLessonLocked } from '#lib/training/v2/lesson-access.ts';
   import type { CharacterMastery, TrainingSessionRecord } from '#lib/training/v2/types.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
-  import { lessonHasPartialProgress } from '#lib/components/learning/course-trail.ts';
+  import {
+    isSmallPunctuation,
+    lessonHasPartialProgress
+  } from '#lib/components/learning/course-trail.ts';
   import CoursePath from '#lib/components/learning/CoursePath.svelte';
   import LearnHero, { type HeroStateKind } from '#lib/components/learning/LearnHero.svelte';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
@@ -428,7 +431,7 @@
       <div class="cockpit-preview-heading">
         <h2 class="cockpit-preview-title">
           {titleParts.before}{#each lockedChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
-              class="cockpit-char">{ch}</span
+              class={['cockpit-char', isSmallPunctuation(ch) && 'is-small-punct']}>{ch}</span
             >{/each}{titleParts.after}
         </h2>
         <p class="cockpit-preview-status">
@@ -449,7 +452,7 @@
       <div class="cockpit-preview-heading">
         <h2 class="cockpit-preview-title">
           {titleParts.before}{#each pastChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
-              class="cockpit-char">{ch}</span
+              class={['cockpit-char', isSmallPunctuation(ch) && 'is-small-punct']}>{ch}</span
             >{/each}{titleParts.after}
         </h2>
         <p class="cockpit-preview-status">{pastStatusCopy(selectedStatus)}</p>
@@ -510,7 +513,7 @@
 {/snippet}
 
 <div class="lessons-page training-page">
-  <div class="learn-home-container flex flex-col items-stretch gap-6 w-full my-0 mx-auto">
+  <div class="learn-home-container flex flex-col items-stretch gap-4 w-full my-0 mx-auto">
     <header class="learn-header">
       <h1 class="page-title training-title">{m.nav_learn()}</h1>
       {#if page.state.lessonComplete}<p class="learn-complete-status" role="status">
@@ -584,6 +587,9 @@
     font-size: 0.94em;
     font-weight: 700;
     letter-spacing: normal;
+  }
+  .cockpit-char.is-small-punct {
+    font-size: 1.15em;
   }
   .cockpit-preview-status {
     margin: 0;

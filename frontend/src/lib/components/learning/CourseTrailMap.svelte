@@ -1,12 +1,18 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { Check, RotateCcw, LockKeyhole, ArrowUp, ArrowDown } from '@lucide/svelte';
+  import { Check, RotateCcw, LockKeyhole } from '@lucide/svelte';
   import type { CharacterMastery } from '../../training/v2/types';
   import {
     deriveCoursePathItemStatus,
     type CoursePathItemStatus
   } from '../../training/v2/course-guidance';
-  import { buildTrailLayout, deriveLessonUnlockProgress } from './course-trail';
+  import {
+    buildTrailLayout,
+    deriveLessonUnlockProgress,
+    isSmallPunctuation,
+    isTallPunctuation
+  } from './course-trail';
+  import { generateTopoContours } from './topo-contours';
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
@@ -19,6 +25,7 @@
     courseComplete?: boolean;
     onSelectStep: (step: number) => void;
     onPreviewLocked?: (step: number) => void;
+    onActiveVisibilityChange?: (state: { offscreen: boolean; above: boolean }) => void;
   }
 
   let {
@@ -30,18 +37,17 @@
     suggestedStep,
     courseComplete = false,
     onSelectStep = () => {},
-    onPreviewLocked
+    onPreviewLocked,
+    onActiveVisibilityChange
   }: Props = $props();
 
-  const patternId = $props.id();
-  let trailWidth = $state(640);
+  let trailWidth = $state(760);
   let activeNodeEl = $state<HTMLButtonElement | null>(null);
-  let showJump = $state(false);
-  let activeAboveViewport = $state(false);
   let scrolledForStep = 0;
 
   let compact = $derived(trailWidth < 460);
   let layout = $derived(buildTrailLayout(trailWidth, compact));
+  let contours = $derived(generateTopoContours(layout.width, layout.totalHeight, 10));
   let activeProgress = $derived(
     deriveLessonUnlockProgress(currentStep, masteryMap, remainingMasteries, courseComplete)
   );
@@ -104,7 +110,7 @@
     }
   }
 
-  function scrollToActive(smooth = true) {
+  export function scrollToActive(smooth = true) {
     if (!activeNodeEl) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     activeNodeEl.scrollIntoView({
@@ -113,15 +119,10 @@
     });
   }
 
-  function handleJumpCurrent() {
-    onSelectStep(currentStep);
-    scrollToActive(true);
-  }
-
   $effect(() => {
     const el = activeNodeEl;
     if (!el || typeof IntersectionObserver === 'undefined') {
-      showJump = false;
+      onActiveVisibilityChange?.({ offscreen: false, above: false });
       return;
     }
 
@@ -129,8 +130,10 @@
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        showJump = !entry.isIntersecting;
-        activeAboveViewport = entry.boundingClientRect.top < 0;
+        onActiveVisibilityChange?.({
+          offscreen: !entry.isIntersecting,
+          above: entry.boundingClientRect.top < 0
+        });
       },
       { threshold: 0.1 }
     );
@@ -157,85 +160,31 @@
     style:--node-size={`${layout.nodeSize}px`}
     bind:clientWidth={trailWidth}
   >
-    <!-- Delicate abstract topographic contour pattern (purely decorative, zero elevation numbers) -->
+    <!-- Genuine organic Marching Squares topographic contour lines (zero elevation numbers) -->
     <div class="topo-backdrop" aria-hidden="true">
       <div class="topo-backdrop-inner">
-        <svg class="topo-svg" width="100%" height={layout.totalHeight}>
-          <defs>
-            <pattern
-              id={`topo-${patternId}`}
-              width="540"
-              height="520"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M -20 42 C 74 8, 178 96, 286 54 C 378 18, 456 76, 560 42"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M -20 78 C 82 42, 186 134, 298 92 C 392 56, 464 114, 560 78"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M -20 116 C 94 82, 194 172, 314 134 C 412 102, 474 150, 560 116"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M 48 214 C 36 164, 114 142, 176 166 C 232 188, 246 244, 188 272 C 130 298, 58 262, 48 214 Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M 86 212 C 80 182, 126 170, 162 184 C 194 196, 200 228, 168 244 C 134 260, 92 240, 86 212 Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M -20 318 C 72 356, 174 282, 286 322 C 384 358, 458 294, 560 318"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M -20 356 C 84 394, 188 324, 298 362 C 394 396, 466 334, 560 356"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M 308 424 C 298 378, 368 352, 428 372 C 482 390, 496 442, 444 470 C 388 498, 318 468, 308 424 Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M 346 422 C 342 396, 382 384, 414 396 C 444 408, 448 434, 420 448 C 390 462, 350 446, 346 422 Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-              <path
-                d="M -20 478 C 68 446, 166 508, 266 476 C 356 448, 452 504, 560 478"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-            </pattern>
-          </defs>
-          <rect width="100%" height={layout.totalHeight} fill={`url(#topo-${patternId})`} />
+        <svg
+          class="topo-svg"
+          width={layout.width}
+          height={layout.totalHeight}
+          viewBox={`0 0 ${layout.width} ${layout.totalHeight}`}
+        >
+          {#each contours as contour, idx (idx)}
+            <path
+              d={contour.d}
+              fill="none"
+              stroke="currentColor"
+              stroke-width={contour.isIndex ? 1.15 : 0.9}
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class={['topo-line', contour.isIndex && 'is-index']}
+            />
+          {/each}
         </svg>
       </div>
     </div>
 
-    <!-- Sweeping cursive S-curve trail spline passing through exact waypoint centers -->
+    <!-- Wide sweeping cursive S-curve trail spline passing through exact waypoint centers -->
     <svg
       class="trail-spline"
       width={layout.width}
@@ -254,25 +203,26 @@
       {/each}
     </svg>
 
-    <!-- Unboxed etched stage dividers crossing the trail -->
+    <!-- Compact unboxed trail-etched stage markers (no full-width horizontal rules) -->
     {#each layout.dividers as divider (divider.stage.number)}
       <div
         class={['stage-divider', divider.isFirst && 'is-first']}
+        style:left={`${divider.x}px`}
         style:top={`${divider.y}px`}
         aria-hidden="true"
       >
-        <span class="stage-rule"></span>
+        <span class="stage-tick"></span>
         <span class="stage-label">
           {m.learn_stage_label({
             stage: divider.stage.number,
             count: divider.stage.cumulativeChars
           })}
         </span>
-        <span class="stage-rule"></span>
+        <span class="stage-tick"></span>
       </div>
     {/each}
 
-    <!-- All 39 circular waypoint buttons + inline labels -->
+    <!-- All 39 circular waypoint buttons + consistent right-side inline labels -->
     <ol class="trail-nodes list-none m-0 p-0" role="list">
       {#each layout.nodes as node (node.step)}
         {@const status = statusFor(node.step, node.chars)}
@@ -281,6 +231,8 @@
         {@const isLocked = status === 'locked'}
         {@const isSelected = selectedStep === node.step}
         {@const isPair = node.chars.length > 1}
+        {@const isSmallPunct = isSmallPunctuation(node.chars)}
+        {@const isTallPunct = isTallPunctuation(node.chars)}
         {@const formattedChars = isPair ? node.chars.split('').join(' ') : node.chars}
         <li class="trail-node-item" style:left={`${node.xPct}%`} style:top={`${node.y}px`}>
           {#if isCurrent}
@@ -331,8 +283,14 @@
                   />
                 {/if}
               </svg>
-              <span class={['node-glyph', isPair && 'is-pair']} aria-hidden="true"
-                >{formattedChars}</span
+              <span
+                class={[
+                  'node-glyph',
+                  isPair && 'is-pair',
+                  isSmallPunct && 'is-small-punct',
+                  isTallPunct && 'is-tall-punct'
+                ]}
+                aria-hidden="true">{formattedChars}</span
               >
             </button>
           {:else}
@@ -354,12 +312,25 @@
             >
               {#if isLocked}
                 <span class="node-locked-stack" aria-hidden="true">
-                  <span class={['node-glyph', isPair && 'is-pair']}>{formattedChars}</span>
+                  <span
+                    class={[
+                      'node-glyph',
+                      isPair && 'is-pair',
+                      isSmallPunct && 'is-small-punct',
+                      isTallPunct && 'is-tall-punct'
+                    ]}>{formattedChars}</span
+                  >
                   <LockKeyhole size={11} strokeWidth={1.9} />
                 </span>
               {:else}
-                <span class={['node-glyph', isPair && 'is-pair']} aria-hidden="true"
-                  >{formattedChars}</span
+                <span
+                  class={[
+                    'node-glyph',
+                    isPair && 'is-pair',
+                    isSmallPunct && 'is-small-punct',
+                    isTallPunct && 'is-tall-punct'
+                  ]}
+                  aria-hidden="true">{formattedChars}</span
                 >
                 {#if status === 'stable'}
                   <span class="node-rim-badge is-stable" aria-hidden="true">
@@ -377,14 +348,12 @@
           <span
             class={[
               'trail-label',
-              `side-${node.labelSide}`,
+              'side-right',
               isCurrent && 'is-current',
               isLocked && 'is-locked',
               isSelected && 'is-selected'
             ]}
-            style:--label-max={node.labelSide === 'right'
-              ? `${Math.max(96, Math.floor(layout.width - node.x - layout.nodeSize / 2 - 14))}px`
-              : `${Math.max(96, Math.floor(node.x - layout.nodeSize / 2 - 14))}px`}
+            style:--label-max={`${Math.max(104, Math.floor(layout.width - node.x - layout.nodeSize / 2 - 14))}px`}
             aria-hidden="true"
           >
             <span class="trail-label-main">
@@ -396,7 +365,9 @@
               {:else}
                 <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
                 <span class="trail-label-sep">·</span>
-                <span class="trail-label-char">{formattedChars}</span>
+                <span class={['trail-label-char', isSmallPunct && 'is-small-punct']}
+                  >{formattedChars}</span
+                >
               {/if}
             </span>
             {#if !isCurrent && status === 'stable'}
@@ -411,19 +382,6 @@
       {/each}
     </ol>
   </div>
-
-  {#if showJump}
-    <div class="trail-jump-bar">
-      <button type="button" class="btn-ghost trail-jump-btn" onclick={handleJumpCurrent}>
-        {#if activeAboveViewport}
-          <ArrowUp size={15} aria-hidden="true" />
-        {:else}
-          <ArrowDown size={15} aria-hidden="true" />
-        {/if}
-        <span>{m.learn_status_current()}</span>
-      </button>
-    </div>
-  {/if}
 </section>
 
 <style>
@@ -433,28 +391,6 @@
     width: 100%;
   }
 
-  .trail-jump-bar {
-    position: sticky;
-    bottom: var(--space-5);
-    z-index: 10;
-    display: flex;
-    justify-content: flex-end;
-    margin-top: -2.75rem;
-    pointer-events: none;
-  }
-
-  .trail-jump-btn {
-    pointer-events: auto;
-    min-height: 2.75rem;
-    padding: 0 0.85rem;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    background-color: var(--bg-surface);
-    border: 1px solid var(--border-control);
-    border-radius: 999px;
-    box-shadow: var(--shadow-menu);
-  }
-
   .trail-canvas {
     position: relative;
     width: 100%;
@@ -462,36 +398,36 @@
     overflow: clip;
   }
 
-  /* Abstract topographic contour lines with gentle edge fade */
+  /* Organic Marching Squares topographic contour lines with smooth edge fade */
   .topo-backdrop {
     position: absolute;
     inset: 0;
     pointer-events: none;
     color: var(--text-primary);
-    opacity: 0.068;
+    opacity: 0.085;
     -webkit-mask-image: linear-gradient(
       to bottom,
       transparent 0%,
-      black 48px,
-      black calc(100% - 56px),
+      black 56px,
+      black calc(100% - 64px),
       transparent 100%
     );
     mask-image: linear-gradient(
       to bottom,
       transparent 0%,
-      black 48px,
-      black calc(100% - 56px),
+      black 56px,
+      black calc(100% - 64px),
       transparent 100%
     );
   }
 
   :global([data-theme='dark']) .topo-backdrop {
-    opacity: 0.08;
+    opacity: 0.095;
   }
 
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme='light'])) .topo-backdrop {
-      opacity: 0.08;
+      opacity: 0.095;
     }
   }
 
@@ -501,15 +437,15 @@
     -webkit-mask-image: linear-gradient(
       to right,
       transparent 0%,
-      black 24px,
-      black calc(100% - 24px),
+      black 28px,
+      black calc(100% - 28px),
       transparent 100%
     );
     mask-image: linear-gradient(
       to right,
       transparent 0%,
-      black 24px,
-      black calc(100% - 24px),
+      black 28px,
+      black calc(100% - 28px),
       transparent 100%
     );
   }
@@ -517,6 +453,14 @@
   .topo-svg {
     display: block;
     width: 100%;
+  }
+
+  .topo-line {
+    opacity: 0.72;
+  }
+
+  .topo-line.is-index {
+    opacity: 1;
   }
 
   .trail-spline {
@@ -535,7 +479,7 @@
     stroke: var(--accent);
     stroke-width: 2;
     stroke-dasharray: 6 6;
-    opacity: 0.8;
+    opacity: 0.85;
   }
 
   .spline-segment.is-locked {
@@ -545,37 +489,44 @@
     opacity: 0.72;
   }
 
-  /* Unboxed etched stage dividers crossing the trail */
+  /* Compact unboxed trail-etched stage markers (never full-width rules) */
   .stage-divider {
     position: absolute;
-    inset-inline: 0;
-    transform: translateY(-50%);
-    display: flex;
+    transform: translate(-50%, -50%);
+    display: inline-flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: 0.45rem;
+    max-width: calc(100% - 1rem);
     pointer-events: none;
     z-index: 1;
   }
 
-  .stage-rule {
-    flex: 1 1 0;
+  .stage-tick {
+    flex-shrink: 0;
+    width: 1rem;
     height: 1px;
-    background-color: color-mix(in oklab, var(--border-card) 85%, transparent);
+    background-color: var(--border-control);
+    opacity: 0.6;
   }
 
   .stage-label {
-    flex-shrink: 1;
-    max-width: calc(100% - 2rem);
-    padding-inline: 0.6rem;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
     background-color: var(--bg-base);
     font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     font-weight: 500;
+    letter-spacing: 0.015em;
     line-height: 1.3;
     color: var(--text-muted);
     text-align: center;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+  }
+
+  .is-compact .stage-label {
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 
   /* Positioned waypoint list */
@@ -630,12 +581,27 @@
     letter-spacing: -0.02em;
   }
 
+  /* Optical centering & larger scale so '.' and ',' are unmistakable at a glance */
+  .node-glyph.is-small-punct {
+    font-size: 1.95rem;
+    line-height: 0.6;
+    transform: translateY(-0.18em);
+  }
+
+  .node-glyph.is-tall-punct {
+    font-size: 1.2rem;
+  }
+
   .is-compact .node-glyph {
     font-size: 0.95rem;
   }
 
   .is-compact .node-glyph.is-pair {
     font-size: 0.82rem;
+  }
+
+  .is-compact .node-glyph.is-small-punct {
+    font-size: 1.75rem;
   }
 
   /* Current active frontier node */
@@ -768,11 +734,21 @@
     font-size: 0.92rem;
   }
 
+  .node-locked-stack .node-glyph.is-small-punct {
+    font-size: 1.45rem;
+    line-height: 0.55;
+    transform: translateY(-0.14em);
+  }
+
   .is-compact .node-locked-stack .node-glyph {
     font-size: 0.85rem;
   }
 
-  /* Inline map labels beside each circular node */
+  .is-compact .node-locked-stack .node-glyph.is-small-punct {
+    font-size: 1.3rem;
+  }
+
+  /* Consistent right-side inline map labels beside each circular node */
   .trail-label {
     position: absolute;
     top: 50%;
@@ -789,15 +765,9 @@
   }
 
   .trail-label.side-right {
-    left: calc(100% + 0.75rem);
+    left: calc(100% + 0.8rem);
     text-align: left;
     align-items: flex-start;
-  }
-
-  .trail-label.side-left {
-    right: calc(100% + 0.75rem);
-    text-align: right;
-    align-items: flex-end;
   }
 
   .trail-label-main {
@@ -808,10 +778,6 @@
     font-size: var(--text-sm);
     color: var(--text-primary);
     overflow-wrap: break-word;
-  }
-
-  .trail-label.side-left .trail-label-main {
-    justify-content: flex-end;
   }
 
   .trail-label-step {
@@ -842,6 +808,11 @@
     font-size: 0.94em;
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  .trail-label-char.is-small-punct {
+    font-size: 1.15em;
+    font-weight: 700;
   }
 
   .trail-label.is-locked .trail-label-char {
@@ -879,11 +850,5 @@
 
   .trail-label-sub.is-review {
     color: var(--learning-review);
-  }
-
-  @media (max-width: 959px) {
-    .trail-jump-bar {
-      bottom: calc(var(--bottom-nav-height, 3.75rem) + var(--space-3));
-    }
   }
 </style>
