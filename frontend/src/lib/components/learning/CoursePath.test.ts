@@ -46,16 +46,17 @@ describe('course-trail geometry and unlock progress', () => {
     }
   });
 
-  it('builds 39 waypoints, 7 dividers, and 38 connected Bézier segments with matching coordinates', () => {
+  it('builds full-width, terrain-driven waypoints with side-aware labels and connected Bézier segments', () => {
     for (const [width, compact] of [
-      [680, false],
-      [272, true]
+      [720, false],
+      [288, true]
     ] as const) {
       const layout = buildTrailLayout(width, compact);
       expect(layout.nodes).toHaveLength(39);
       expect(layout.dividers).toHaveLength(7);
       expect(layout.segments).toHaveLength(38);
       expect(layout.nodeSize).toBeGreaterThanOrEqual(44);
+
       for (let i = 0; i < layout.segments.length; i++) {
         const seg = layout.segments[i];
         const from = layout.nodes[i];
@@ -65,12 +66,59 @@ describe('course-trail geometry and unlock progress', () => {
         expect(seg.d.startsWith(`M ${from.x.toFixed(1)} ${from.y.toFixed(1)} C`)).toBe(true);
         expect(seg.d.endsWith(`${to.x.toFixed(1)} ${to.y.toFixed(1)}`)).toBe(true);
       }
+
+      const xPcts = layout.nodes.map((n) => n.xPct);
+      const minX = Math.min(...xPcts);
+      const maxX = Math.max(...xPcts);
       if (compact) {
-        expect(layout.nodes.every((node) => node.xPct >= 13.9 && node.xPct <= 35.1)).toBe(true);
+        expect(minX).toBeGreaterThanOrEqual(19.9);
+        expect(maxX).toBeLessThanOrEqual(80.1);
+        expect(minX).toBeLessThanOrEqual(26);
+        expect(maxX).toBeGreaterThanOrEqual(74);
       } else {
-        expect(layout.nodes.every((node) => node.xPct >= 17.9 && node.xPct <= 60.1)).toBe(true);
+        expect(minX).toBeGreaterThanOrEqual(17.9);
+        expect(maxX).toBeLessThanOrEqual(82.1);
+        expect(minX).toBeLessThanOrEqual(24);
+        expect(maxX).toBeGreaterThanOrEqual(76);
       }
-      expect(layout.nodes.every((node) => node.labelSide === 'right')).toBe(true);
+
+      // Labels flip cleanly onto the open side and never exceed canvas bounds.
+      const leftLabels = layout.nodes.filter((n) => n.labelSide === 'left');
+      const rightLabels = layout.nodes.filter((n) => n.labelSide === 'right');
+      expect(leftLabels.length).toBeGreaterThan(8);
+      expect(rightLabels.length).toBeGreaterThan(8);
+
+      for (const node of layout.nodes) {
+        expect(node.diameter).toBeGreaterThanOrEqual(44);
+        expect(node.labelSide).toBe(node.xPct < 50 ? 'right' : 'left');
+        const outerR = node.diameter / 2 + (node.tier === 'ridge' ? 5 : 0);
+        const gap = compact ? 10 : 12;
+        if (node.labelSide === 'right') {
+          expect(node.x + outerR + gap + node.labelMaxPx).toBeLessThanOrEqual(layout.width);
+        } else {
+          expect(node.x - outerR - gap - node.labelMaxPx).toBeGreaterThanOrEqual(0);
+        }
+      }
+
+      // Cartographic tier sizing & variable stride: breathers are compact, ridges stretch.
+      const breather = layout.nodes.find((n) => n.tier === 'breather')!;
+      const standard = layout.nodes.find((n) => n.tier === 'standard')!;
+      const ridge = layout.nodes.find((n) => n.tier === 'ridge')!;
+      expect(breather.diameter).toBeLessThan(standard.diameter);
+      expect(standard.diameter).toBeLessThan(ridge.diameter);
+
+      const intraStageBreatherDys = layout.nodes
+        .slice(1)
+        .filter(
+          (n, idx) => n.tier === 'breather' && n.stage.number === layout.nodes[idx].stage.number
+        )
+        .map((n) => n.y - layout.nodes[n.step - 2].y);
+      const intraStageRidgeDys = layout.nodes
+        .slice(1)
+        .filter((n, idx) => n.tier === 'ridge' && n.stage.number === layout.nodes[idx].stage.number)
+        .map((n) => n.y - layout.nodes[n.step - 2].y);
+      expect(Math.max(...intraStageBreatherDys)).toBeLessThan(Math.min(...intraStageRidgeDys));
+
       expect(layout.dividers.every((div) => div.x > 0 && div.x < layout.width)).toBe(true);
     }
   });
@@ -93,7 +141,7 @@ describe('course-trail geometry and unlock progress', () => {
 });
 
 describe('CoursePath Topographic Trail Map', () => {
-  it('renders all 39 trail nodes, 7 stage dividers, SVG spline, and Cockpit progress on Lesson 1', () => {
+  it('renders all 39 trail nodes, tier rings, side-aware labels, 7 dividers, and Cockpit progress on Lesson 1', () => {
     const partial = new Map<string, CharacterMastery>([
       ['K', makeMastery('K', { status: 'learning', totalAttempts: 5, sessionCount: 1 })],
       ['M', makeMastery('M', { status: 'learning', totalAttempts: 4, sessionCount: 1 })]
@@ -125,6 +173,12 @@ describe('CoursePath Topographic Trail Map', () => {
     expect(body).toContain('K M');
     expect(body).toContain('data-step="2" data-state="next"');
     expect(body).toContain('data-step="14" data-state="locked"');
+    expect(body).toContain('data-tier="breather"');
+    expect(body).toContain('data-tier="standard"');
+    expect(body).toContain('data-tier="ridge"');
+    expect(body).toContain('ridge-ring');
+    expect(body).toContain('data-label-side="left"');
+    expect(body).toContain('data-label-side="right"');
     expect(body).toContain('aria-label="Lesson 1: K, M, Current lesson"');
     expect(body).toContain('aria-label="Lesson 2: Adds R, Locked"');
     expect(body).toContain('aria-label="Lesson 14: Adds J, Locked"');
@@ -156,6 +210,7 @@ describe('CoursePath Topographic Trail Map', () => {
     expect(body).toContain('data-step="12" data-state="current"');
     expect(body).toContain('data-step="13" data-state="next"');
     expect(body).toContain('data-step="14" data-state="locked"');
+    expect(body).toContain('ridge-ring is-accent');
     expect(body).toContain('node-rim-badge is-stable');
     expect(body).toContain('spline-segment is-completed');
     expect(body).toContain('spline-segment is-frontier');

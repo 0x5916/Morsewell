@@ -1013,5 +1013,9 @@
   "learn_unlock_heading": "レッスン{step}を解放：{characters}",
   "learn_locked_prerequisite": "未解放・先にレッスン{step}を解放してください",
   "learn_go_to_lesson": "レッスン{step}へ戻る",
-  "learn_course_progress": "コースの進捗"
+  "learn_course_progress": "コースの進捗",
+  "learn_terrain_first_punctuation": "急な登り・最初の記号",
+  "learn_terrain_first_digit": "急な登り・最初の数字",
+  "learn_terrain_longer_rhythm": "急な登り・長めのリズム",
+  "learn_terrain_similar_rhythm": "急な登り・{character} に似たリズム"
 }

@@ -1013,5 +1013,9 @@
   "learn_unlock_heading": "Lektion {step} freischalten: {characters}",
   "learn_locked_prerequisite": "Gesperrt · Zuerst Lektion {step} freischalten",
   "learn_go_to_lesson": "Zu Lektion {step}",
-  "learn_course_progress": "Kursfortschritt"
+  "learn_course_progress": "Kursfortschritt",
+  "learn_terrain_first_punctuation": "Steiler Anstieg · Erstes Satzzeichen",
+  "learn_terrain_first_digit": "Steiler Anstieg · Erste Ziffer",
+  "learn_terrain_longer_rhythm": "Steiler Anstieg · Längerer Rhythmus",
+  "learn_terrain_similar_rhythm": "Steiler Anstieg · Ähnlicher Rhythmus wie {character}"
 }

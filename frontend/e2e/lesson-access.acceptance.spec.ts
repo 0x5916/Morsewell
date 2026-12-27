@@ -278,6 +278,28 @@ test('Topographic Trail Map renders all 39 waypoints, previews locked nodes in C
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
   await expect(cockpit.getByRole('heading', { name: 'Lesson 14: Adds J', level: 2 })).toBeVisible();
   await expect(cockpit.getByText('Locked · Unlock Lesson 13 first')).toBeVisible();
+  await expect(cockpit.locator('.cockpit-terrain-note')).toHaveCount(0);
+
+  // Clicking locked ridge milestones renders the quiet audio-first Cockpit terrain context line.
+  const lesson12 = page.locator('.trail-node[data-step="12"]');
+  await lesson12.click();
+  await expect(cockpit.getByRole('heading', { name: 'Lesson 12: Adds .', level: 2 })).toBeVisible();
+  await expect(cockpit.locator('.cockpit-terrain-note')).toHaveText(
+    'Steep climb · First punctuation'
+  );
+
+  const lesson17 = page.locator('.trail-node[data-step="17"]');
+  await lesson17.click();
+  await expect(cockpit.getByRole('heading', { name: 'Lesson 17: Adds 0', level: 2 })).toBeVisible();
+  await expect(cockpit.locator('.cockpit-terrain-note')).toHaveText('Steep climb · First digit');
+
+  const lesson27 = page.locator('.trail-node[data-step="27"]');
+  await lesson27.click();
+  await expect(cockpit.getByRole('heading', { name: 'Lesson 27: Adds H', level: 2 })).toBeVisible();
+  await expect(cockpit.locator('.cockpit-terrain-note')).toContainText(
+    /^Steep climb · Similar cadence to [5S]$/
+  );
+
   const returnBtn = cockpit.getByRole('button', { name: 'Go to Lesson 2', exact: true });
   await expect(returnBtn).toBeVisible();
   await returnBtn.click();
@@ -320,12 +342,69 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
   expect(trailBox.x + trailBox.width).toBeLessThanOrEqual(cockpitBox.x + 1);
   await expect(page.locator('.lesson-cockpit')).toHaveCSS('position', 'sticky');
 
-  const waveXs = await page
-    .locator('.trail-node')
-    .evaluateAll((nodes) =>
-      nodes.slice(0, 6).map((el) => Math.round(el.getBoundingClientRect().x))
+  const canvasAudit = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLElement>('.trail-canvas')!;
+    const canvasRect = canvas.getBoundingClientRect();
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('.trail-node')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        step: Number(el.dataset.step),
+        tier: el.dataset.tier,
+        cxPct: ((r.left + r.width / 2 - canvasRect.left) / canvasRect.width) * 100,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height
+      };
+    });
+    const labels = Array.from(document.querySelectorAll<HTMLElement>('.trail-label')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        side: el.dataset.labelSide,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom
+      };
+    });
+    const clipped = labels.filter(
+      (l) => l.left < canvasRect.left - 1 || l.right > canvasRect.right + 1
     );
-  expect(new Set(waveXs).size).toBeGreaterThanOrEqual(4);
+    const overlaps = labels.filter((l) =>
+      nodes.some(
+        (n) =>
+          l.left < n.right - 1 &&
+          l.right > n.left + 1 &&
+          l.top < n.bottom - 1 &&
+          l.bottom > n.top + 1
+      )
+    );
+    return {
+      minPct: Math.min(...nodes.map((n) => n.cxPct)),
+      maxPct: Math.max(...nodes.map((n) => n.cxPct)),
+      leftCount: labels.filter((l) => l.side === 'left').length,
+      rightCount: labels.filter((l) => l.side === 'right').length,
+      clippedCount: clipped.length,
+      overlapCount: overlaps.length,
+      breatherWidth: nodes.find((n) => n.tier === 'breather')!.width,
+      ridgeWidth: nodes.find((n) => n.tier === 'ridge')!.width
+    };
+  });
+  expect(canvasAudit.minPct).toBeLessThanOrEqual(24);
+  expect(canvasAudit.maxPct).toBeGreaterThanOrEqual(76);
+  expect(canvasAudit.leftCount).toBeGreaterThan(8);
+  expect(canvasAudit.rightCount).toBeGreaterThan(8);
+  expect(canvasAudit.clippedCount).toBe(0);
+  expect(canvasAudit.overlapCount).toBe(0);
+  expect(canvasAudit.breatherWidth).toBeLessThan(canvasAudit.ridgeWidth);
+  await expect(
+    page.locator('.trail-node-item:has(.trail-node[data-tier="ridge"]) .ridge-ring')
+  ).toHaveCount(await page.locator('.trail-node[data-tier="ridge"]').count());
+  await expect(
+    page.locator('.trail-node-item:has(.trail-node[data-tier="breather"]) .ridge-ring')
+  ).toHaveCount(0);
 
   // WCAG AA contrast (>= 4.5:1) for unlocked, current, next, and locked waypoints across all 4 palettes.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -381,20 +460,84 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
     expect(box.width).toBeGreaterThanOrEqual(43.99);
     expect(box.height).toBeGreaterThanOrEqual(43.99);
   }
-
-  // Mobile 375px at 200% text zoom: 0px overflow.
-  await page.evaluate(() => {
-    document.documentElement.style.fontSize = '200%';
+  const mobileAudit = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLElement>('.trail-canvas')!;
+    const canvasRect = canvas.getBoundingClientRect();
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('.trail-node')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        cxPct: ((r.left + r.width / 2 - canvasRect.left) / canvasRect.width) * 100,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom
+      };
+    });
+    const labels = Array.from(document.querySelectorAll<HTMLElement>('.trail-label')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        side: el.dataset.labelSide,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom
+      };
+    });
+    return {
+      minPct: Math.min(...nodes.map((n) => n.cxPct)),
+      maxPct: Math.max(...nodes.map((n) => n.cxPct)),
+      leftCount: labels.filter((l) => l.side === 'left').length,
+      rightCount: labels.filter((l) => l.side === 'right').length,
+      clippedCount: labels.filter(
+        (l) => l.left < canvasRect.left - 1 || l.right > canvasRect.right + 1
+      ).length,
+      overlapCount: labels.filter((l) =>
+        nodes.some(
+          (n) =>
+            l.left < n.right - 1 &&
+            l.right > n.left + 1 &&
+            l.top < n.bottom - 1 &&
+            l.bottom > n.top + 1
+        )
+      ).length
+    };
   });
+  expect(mobileAudit.minPct).toBeLessThanOrEqual(26);
+  expect(mobileAudit.maxPct).toBeGreaterThanOrEqual(74);
+  expect(mobileAudit.leftCount).toBeGreaterThan(8);
+  expect(mobileAudit.rightCount).toBeGreaterThan(8);
+  expect(mobileAudit.clippedCount).toBe(0);
+  expect(mobileAudit.overlapCount).toBe(0);
+
+  // Narrow mobile 320px at 100% text zoom: 0px overflow and zero label clipping.
+  await page.setViewportSize({ width: 320, height: 844 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
   ).toBe(true);
-
-  // Narrow mobile 320px at 100% text zoom: 0px overflow.
-  await page.evaluate(() => {
-    document.documentElement.style.fontSize = '100%';
+  const narrowClipped = await page.evaluate(() => {
+    const canvasRect = document
+      .querySelector<HTMLElement>('.trail-canvas')!
+      .getBoundingClientRect();
+    return Array.from(document.querySelectorAll<HTMLElement>('.trail-label'))
+      .map((el, idx) => {
+        const r = el.getBoundingClientRect();
+        return {
+          step: idx + 1,
+          side: el.dataset.labelSide,
+          text: el.textContent?.trim().replace(/\s+/g, ' '),
+          overL: +(canvasRect.left - r.left).toFixed(1),
+          overR: +(r.right - canvasRect.right).toFixed(1)
+        };
+      })
+      .filter((item) => item.overL > 1 || item.overR > 1);
   });
-  await page.setViewportSize({ width: 320, height: 844 });
+  expect(narrowClipped).toEqual([]);
+
+  // Mobile 375px at 200% text zoom: 0px overflow.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
   ).toBe(true);

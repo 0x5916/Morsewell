@@ -1013,5 +1013,9 @@
   "learn_unlock_heading": "解锁第 {step} 课：{characters}",
   "learn_locked_prerequisite": "未解锁 · 请先解锁第 {step} 课",
   "learn_go_to_lesson": "前往第 {step} 课",
-  "learn_course_progress": "课程进度"
+  "learn_course_progress": "课程进度",
+  "learn_terrain_first_punctuation": "陡坡 · 首个标点",
+  "learn_terrain_first_digit": "陡坡 · 首个数字",
+  "learn_terrain_longer_rhythm": "陡坡 · 更长节奏",
+  "learn_terrain_similar_rhythm": "陡坡 · 节奏与 {character} 相近"
 }

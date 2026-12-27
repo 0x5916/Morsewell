@@ -77,6 +77,8 @@
     isSmallPunctuation,
     lessonHasPartialProgress
   } from '#lib/components/learning/course-trail.ts';
+  import { getKochLessonTerrain } from '#lib/components/learning/koch-terrain.ts';
+  import { formatTerrainHint } from '#lib/components/learning/terrain-copy.ts';
   import CoursePath from '#lib/components/learning/CoursePath.svelte';
   import LearnHero, { type HeroStateKind } from '#lib/components/learning/LearnHero.svelte';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
@@ -151,6 +153,7 @@
 
   let activeStep = $derived(inProgressSession?.step ?? currentStep);
   let activeIntroduced = $derived(LESSONS[activeStep - 1] ?? 'KM');
+  let activeTerrainHint = $derived(getKochLessonTerrain(activeStep).terrainHint);
   let activeHasPartialProgress = $derived(
     lessonHasPartialProgress(activeStep, masteryMap, remainingMasteries)
   );
@@ -196,6 +199,9 @@
   let isInspectingLocked = $derived(selectedStep !== null && selectedStatus === 'locked');
   let isInspectingPast = $derived(
     selectedStep !== null && selectedStatus !== 'locked' && selectedStep !== activeStep
+  );
+  let selectedTerrainNote = $derived(
+    selectedStep !== null ? formatTerrainHint(getKochLessonTerrain(selectedStep).terrainHint) : null
   );
 
   function lessonTitleParts(lessonStep: number) {
@@ -408,6 +414,7 @@
     {secondary}
     hasPartialProgress={activeHasPartialProgress}
     hint={answerSummary}
+    terrainHint={activeTerrainHint}
     {recentAnswers}
     kind={heroKind}
     step={activeStep}
@@ -437,6 +444,16 @@
         <p class="cockpit-preview-status">
           {m.learn_locked_prerequisite({ step: Math.max(1, lockedStep - 1) })}
         </p>
+        {#if selectedTerrainNote}
+          <p class="cockpit-terrain-note">
+            {selectedTerrainNote.before}{#if selectedTerrainNote.character}<span
+                class={[
+                  'cockpit-terrain-char',
+                  isSmallPunctuation(selectedTerrainNote.character) && 'is-small-punct'
+                ]}>{selectedTerrainNote.character}</span
+              >{/if}{selectedTerrainNote.after}
+          </p>
+        {/if}
       </div>
       <div class="cockpit-preview-actions">
         <button type="button" class="btn-ghost" onclick={handleReturnToActive}>
@@ -456,6 +473,16 @@
             >{/each}{titleParts.after}
         </h2>
         <p class="cockpit-preview-status">{pastStatusCopy(selectedStatus)}</p>
+        {#if selectedTerrainNote}
+          <p class="cockpit-terrain-note">
+            {selectedTerrainNote.before}{#if selectedTerrainNote.character}<span
+                class={[
+                  'cockpit-terrain-char',
+                  isSmallPunctuation(selectedTerrainNote.character) && 'is-small-punct'
+                ]}>{selectedTerrainNote.character}</span
+              >{/if}{selectedTerrainNote.after}
+          </p>
+        {/if}
       </div>
       <div class="cockpit-preview-actions">
         <button
@@ -596,6 +623,24 @@
     font-size: var(--text-sm);
     color: var(--text-muted);
     line-height: var(--leading-normal);
+  }
+  .cockpit-terrain-note {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+    line-height: var(--leading-normal);
+  }
+  .cockpit-terrain-char {
+    font-family: var(--font-mono);
+    font-size: 0.94em;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .cockpit-terrain-char.is-small-punct {
+    font-size: 1.15em;
   }
   .cockpit-preview-actions {
     display: flex;

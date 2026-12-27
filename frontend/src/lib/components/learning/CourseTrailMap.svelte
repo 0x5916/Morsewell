@@ -47,13 +47,10 @@
 
   let compact = $derived(trailWidth < 460);
   let layout = $derived(buildTrailLayout(trailWidth, compact));
-  let contours = $derived(generateTopoContours(layout.width, layout.totalHeight, 10));
+  let contours = $derived(generateTopoContours(layout.width, layout.totalHeight, 13, layout.nodes));
   let activeProgress = $derived(
     deriveLessonUnlockProgress(currentStep, masteryMap, remainingMasteries, courseComplete)
   );
-  let ringRadius = $derived(layout.nodeSize / 2 - 2);
-  let ringCircumference = $derived(2 * Math.PI * ringRadius);
-  let ringDashOffset = $derived(ringCircumference * (1 - activeProgress));
 
   function statusFor(stepNum: number, chars: string): CoursePathItemStatus {
     return deriveCoursePathItemStatus(stepNum, chars, {
@@ -160,7 +157,7 @@
     style:--node-size={`${layout.nodeSize}px`}
     bind:clientWidth={trailWidth}
   >
-    <!-- Genuine organic Marching Squares topographic contour lines (zero elevation numbers) -->
+    <!-- Koch-coupled Marching Squares topographic contour lines (zero elevation numbers) -->
     <div class="topo-backdrop" aria-hidden="true">
       <div class="topo-backdrop-inner">
         <svg
@@ -184,7 +181,7 @@
       </div>
     </div>
 
-    <!-- Wide sweeping cursive S-curve trail spline passing through exact waypoint centers -->
+    <!-- Kink-free C1-continuous cubic Bézier trail passing through exact waypoint centers -->
     <svg
       class="trail-spline"
       width={layout.width}
@@ -222,7 +219,7 @@
       </div>
     {/each}
 
-    <!-- All 39 circular waypoint buttons + consistent right-side inline labels -->
+    <!-- All 39 circular waypoint buttons + side-aware cartographic inline labels -->
     <ol class="trail-nodes list-none m-0 p-0" role="list">
       {#each layout.nodes as node (node.step)}
         {@const status = statusFor(node.step, node.chars)}
@@ -233,8 +230,29 @@
         {@const isPair = node.chars.length > 1}
         {@const isSmallPunct = isSmallPunctuation(node.chars)}
         {@const isTallPunct = isTallPunctuation(node.chars)}
+        {@const isRidge = node.tier === 'ridge'}
         {@const formattedChars = isPair ? node.chars.split('').join(' ') : node.chars}
-        <li class="trail-node-item" style:left={`${node.xPct}%`} style:top={`${node.y}px`}>
+        {@const ringR = node.diameter / 2 - 2}
+        {@const ringC = 2 * Math.PI * ringR}
+        {@const ringDash = ringC * (1 - activeProgress)}
+        <li
+          class="trail-node-item"
+          style:left={`${node.xPct}%`}
+          style:top={`${node.y}px`}
+          style:--x-pct={node.xPct}
+          style:--node-diameter={`${node.diameter}px`}
+        >
+          {#if isRidge}
+            <span
+              class={[
+                'ridge-ring',
+                (isCurrent || status === 'stable') && 'is-accent',
+                isLocked && 'is-locked'
+              ]}
+              aria-hidden="true"
+            ></span>
+          {/if}
+
           {#if isCurrent}
             <button
               bind:this={activeNodeEl}
@@ -242,11 +260,13 @@
               class={[
                 'trail-node',
                 'is-current',
+                `tier-${node.tier}`,
                 isSelected && 'is-selected',
                 activeProgress > 0 && 'has-progress'
               ]}
               data-step={node.step}
               data-state={state}
+              data-tier={node.tier}
               data-selected={isSelected ? 'true' : undefined}
               data-progress={Math.round(activeProgress * 100)}
               aria-current="step"
@@ -255,31 +275,31 @@
             >
               <svg
                 class="progress-ring"
-                width={layout.nodeSize}
-                height={layout.nodeSize}
-                viewBox={`0 0 ${layout.nodeSize} ${layout.nodeSize}`}
+                width={node.diameter}
+                height={node.diameter}
+                viewBox={`0 0 ${node.diameter} ${node.diameter}`}
                 aria-hidden="true"
               >
                 <circle
                   class="progress-ring-track"
-                  cx={layout.nodeSize / 2}
-                  cy={layout.nodeSize / 2}
-                  r={ringRadius}
+                  cx={node.diameter / 2}
+                  cy={node.diameter / 2}
+                  r={ringR}
                   fill="none"
                   stroke-width="2"
                 />
                 {#if activeProgress > 0}
                   <circle
                     class="progress-ring-arc"
-                    cx={layout.nodeSize / 2}
-                    cy={layout.nodeSize / 2}
-                    r={ringRadius}
+                    cx={node.diameter / 2}
+                    cy={node.diameter / 2}
+                    r={ringR}
                     fill="none"
                     stroke-width="2.5"
                     stroke-linecap="round"
-                    stroke-dasharray={ringCircumference}
-                    stroke-dashoffset={ringDashOffset}
-                    transform={`rotate(-90 ${layout.nodeSize / 2} ${layout.nodeSize / 2})`}
+                    stroke-dasharray={ringC}
+                    stroke-dashoffset={ringDash}
+                    transform={`rotate(-90 ${node.diameter / 2} ${node.diameter / 2})`}
                   />
                 {/if}
               </svg>
@@ -299,12 +319,14 @@
               class={[
                 'trail-node',
                 `is-${state}`,
+                `tier-${node.tier}`,
                 status === 'stable' && 'is-stable',
                 status === 'review' && 'is-review',
                 isSelected && 'is-selected'
               ]}
               data-step={node.step}
               data-state={state}
+              data-tier={node.tier}
               data-selected={isSelected ? 'true' : undefined}
               aria-label={nodeAriaLabel(node.step, node.chars, status)}
               onfocus={() => handleNodeFocus(node.step, isLocked)}
@@ -348,12 +370,14 @@
           <span
             class={[
               'trail-label',
-              'side-right',
+              `side-${node.labelSide}`,
               isCurrent && 'is-current',
               isLocked && 'is-locked',
               isSelected && 'is-selected'
             ]}
-            style:--label-max={`${Math.max(104, Math.floor(layout.width - node.x - layout.nodeSize / 2 - 14))}px`}
+            data-label-side={node.labelSide}
+            style:--label-offset={`${node.labelOffsetPx}px`}
+            style:--label-max={`${node.labelMaxPx}px`}
             aria-hidden="true"
           >
             <span class="trail-label-main">
@@ -396,6 +420,7 @@
     width: 100%;
     min-width: 0;
     overflow: clip;
+    container-type: inline-size;
   }
 
   /* Organic Marching Squares topographic contour lines with smooth edge fade */
@@ -437,15 +462,15 @@
     -webkit-mask-image: linear-gradient(
       to right,
       transparent 0%,
-      black 28px,
-      black calc(100% - 28px),
+      black 24px,
+      black calc(100% - 24px),
       transparent 100%
     );
     mask-image: linear-gradient(
       to right,
       transparent 0%,
-      black 28px,
-      black calc(100% - 28px),
+      black 24px,
+      black calc(100% - 24px),
       transparent 100%
     );
   }
@@ -496,6 +521,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
+    width: max-content;
     max-width: calc(100% - 1rem);
     pointer-events: none;
     z-index: 1;
@@ -538,9 +564,32 @@
 
   .trail-node-item {
     position: absolute;
-    width: var(--node-size);
-    height: var(--node-size);
+    width: var(--node-diameter, var(--node-size));
+    height: var(--node-diameter, var(--node-size));
     transform: translate(-50%, -50%);
+  }
+
+  /* Faint concentric outer elevation ring on 'ridge' summit markers (+10px diameter) */
+  .ridge-ring {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: calc(var(--node-diameter, var(--node-size)) + 10px);
+    height: calc(var(--node-diameter, var(--node-size)) + 10px);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    border: 1px solid var(--border-control);
+    opacity: 0.62;
+    pointer-events: none;
+  }
+
+  .ridge-ring.is-locked {
+    opacity: 0.45;
+  }
+
+  .ridge-ring.is-accent {
+    border-color: color-mix(in oklab, var(--accent) 52%, transparent);
+    opacity: 1;
   }
 
   .trail-node {
@@ -548,8 +597,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--node-size);
-    height: var(--node-size);
+    width: var(--node-diameter, var(--node-size));
+    height: var(--node-diameter, var(--node-size));
     min-width: 44px;
     min-height: 44px;
     padding: 0;
@@ -576,6 +625,10 @@
     white-space: nowrap;
   }
 
+  .trail-node.tier-breather .node-glyph {
+    font-size: 0.96rem;
+  }
+
   .node-glyph.is-pair {
     font-size: 0.9rem;
     letter-spacing: -0.02em;
@@ -594,6 +647,10 @@
 
   .is-compact .node-glyph {
     font-size: 0.95rem;
+  }
+
+  .is-compact .trail-node.tier-breather .node-glyph {
+    font-size: 0.88rem;
   }
 
   .is-compact .node-glyph.is-pair {
@@ -726,12 +783,16 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.12rem;
+    gap: 0.1rem;
     pointer-events: none;
   }
 
   .node-locked-stack .node-glyph {
     font-size: 0.92rem;
+  }
+
+  .trail-node.tier-breather .node-locked-stack .node-glyph {
+    font-size: 0.84rem;
   }
 
   .node-locked-stack .node-glyph.is-small-punct {
@@ -744,11 +805,15 @@
     font-size: 0.85rem;
   }
 
+  .is-compact .trail-node.tier-breather .node-locked-stack .node-glyph {
+    font-size: 0.78rem;
+  }
+
   .is-compact .node-locked-stack .node-glyph.is-small-punct {
     font-size: 1.3rem;
   }
 
-  /* Consistent right-side inline map labels beside each circular node */
+  /* Side-aware cartographic inline labels placed on the open side of the canvas */
   .trail-label {
     position: absolute;
     top: 50%;
@@ -765,9 +830,23 @@
   }
 
   .trail-label.side-right {
-    left: calc(100% + 0.8rem);
+    left: calc(100% + var(--label-offset, 12px));
+    max-width: calc(
+      (100 - var(--x-pct, 50)) * 1cqi - var(--node-diameter, var(--node-size)) / 2 -
+        var(--label-offset, 12px) - 4px
+    );
     text-align: left;
     align-items: flex-start;
+  }
+
+  .trail-label.side-left {
+    right: calc(100% + var(--label-offset, 12px));
+    max-width: calc(
+      var(--x-pct, 50) * 1cqi - var(--node-diameter, var(--node-size)) / 2 -
+        var(--label-offset, 12px) - 4px
+    );
+    text-align: right;
+    align-items: flex-end;
   }
 
   .trail-label-main {
@@ -778,6 +857,15 @@
     font-size: var(--text-sm);
     color: var(--text-primary);
     overflow-wrap: break-word;
+  }
+
+  .is-compact .trail-label-main {
+    font-size: var(--text-xs);
+    gap: 0.22rem;
+  }
+
+  .trail-label.side-left .trail-label-main {
+    justify-content: flex-end;
   }
 
   .trail-label-step {

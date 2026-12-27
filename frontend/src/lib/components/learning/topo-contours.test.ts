@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { buildTrailLayout } from './course-trail';
 import { generateTopoContours } from './topo-contours';
+
+function extractPoints(d: string): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  for (const [, rawX, rawY] of d.matchAll(/(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g)) {
+    pts.push([Number(rawX), Number(rawY)]);
+  }
+  return pts;
+}
 
 describe('generateTopoContours (Marching Squares)', () => {
   it('generates deterministic, smooth quadratic SVG isoline paths within bounds', () => {
@@ -16,11 +25,9 @@ describe('generateTopoContours (Marching Squares)', () => {
     for (const contour of first) {
       expect(contour.d.startsWith('M ')).toBe(true);
       expect(contour.d).toContain(' Q ');
-      const coords = [...contour.d.matchAll(/(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g)];
+      const coords = extractPoints(contour.d);
       expect(coords.length).toBeGreaterThan(2);
-      for (const [, rawX, rawY] of coords) {
-        const x = Number(rawX);
-        const y = Number(rawY);
+      for (const [x, y] of coords) {
         expect(x).toBeGreaterThanOrEqual(-0.5);
         expect(x).toBeLessThanOrEqual(width + 0.5);
         expect(y).toBeGreaterThanOrEqual(-0.5);
@@ -41,5 +48,39 @@ describe('generateTopoContours (Marching Squares)', () => {
     });
     expect(upper.length).toBeGreaterThan(5);
     expect(lower.length).toBeGreaterThan(5);
+  });
+
+  it('couples contour density directly to Koch terrain anchors (denser around ridges than breather valleys)', () => {
+    const layout = buildTrailLayout(760, false);
+    const first = generateTopoContours(layout.width, layout.totalHeight, 11, layout.nodes);
+    const second = generateTopoContours(layout.width, layout.totalHeight, 11, layout.nodes);
+
+    expect(first).toEqual(second);
+    expect(first.length).toBeGreaterThan(40);
+    expect(first.some((p) => p.d.endsWith('Z'))).toBe(true);
+
+    const allPoints = first.flatMap((c) => extractPoints(c.d));
+    const countNear = (cx: number, cy: number, radius: number) => {
+      const r2 = radius * radius;
+      let count = 0;
+      for (let i = 0; i < allPoints.length; i++) {
+        const dx = allPoints[i][0] - cx;
+        const dy = allPoints[i][1] - cy;
+        if (dx * dx + dy * dy <= r2) count++;
+      }
+      return count;
+    };
+
+    const ridges = layout.nodes.filter((n) => n.tier === 'ridge');
+    const breathers = layout.nodes.filter((n) => n.tier === 'breather');
+    expect(ridges.length).toBeGreaterThanOrEqual(10);
+    expect(breathers.length).toBeGreaterThanOrEqual(5);
+
+    const avgRidgeDensity =
+      ridges.reduce((sum, n) => sum + countNear(n.x, n.y, 95), 0) / ridges.length;
+    const avgBreatherDensity =
+      breathers.reduce((sum, n) => sum + countNear(n.x, n.y, 95), 0) / breathers.length;
+
+    expect(avgRidgeDensity).toBeGreaterThan(avgBreatherDensity * 1.4);
   });
 });

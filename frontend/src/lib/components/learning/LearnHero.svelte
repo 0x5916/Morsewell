@@ -3,6 +3,8 @@
   import * as m from '#lib/paraglide/messages.js';
   import { LESSONS } from '#lib/training/sequence.ts';
   import { isSmallPunctuation } from './course-trail';
+  import type { KochTerrainHint } from './koch-terrain';
+  import { formatTerrainHint } from './terrain-copy';
 
   export type HeroStateKind =
     'new' | 'next' | 'review-due' | 'resume' | 'complete' | 'loading' | 'error';
@@ -19,6 +21,7 @@
     secondary?: boolean;
     hasPartialProgress?: boolean;
     hint?: string;
+    terrainHint?: KochTerrainHint;
     recentAnswers?: { correct: number; total: number } | null;
     onStart: (step: number) => void;
     onResume?: (sessionId: string) => void;
@@ -37,6 +40,7 @@
     secondary = false,
     hasPartialProgress = false,
     hint = '',
+    terrainHint,
     recentAnswers = null,
     onStart = () => {},
     onResume = () => {},
@@ -62,6 +66,8 @@
       after: template.slice(index + CHAR_TOKEN.length)
     };
   }
+
+  const terrainNote = $derived(formatTerrainHint(terrainHint));
 
   const statParts = $derived.by(() => {
     if (!recentAnswers || recentAnswers.total <= 0) return null;
@@ -92,6 +98,16 @@
       </p>
     {:else if hint || showInstruction}
       <p class="hero-desc">{hint || m.learn_new_description()}</p>
+    {/if}
+    {#if terrainNote}
+      <p class="hero-terrain-note">
+        {terrainNote.before}{#if terrainNote.character}<span
+            class={[
+              'hero-terrain-char',
+              isSmallPunctuation(terrainNote.character) && 'is-small-punct'
+            ]}>{terrainNote.character}</span
+          >{/if}{terrainNote.after}
+      </p>
     {/if}
   </div>
   <div class="hero-actions">
@@ -276,6 +292,27 @@
     font-size: 0.94em;
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  .hero-terrain-note {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+    line-height: var(--leading-normal);
+  }
+
+  .hero-terrain-char {
+    font-family: var(--font-mono);
+    font-size: 0.94em;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .hero-terrain-char.is-small-punct {
+    font-size: 1.15em;
   }
 
   .hero-actions {

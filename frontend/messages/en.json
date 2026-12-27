@@ -1013,5 +1013,9 @@
   "learn_unlock_heading": "Unlock Lesson {step}: {characters}",
   "learn_locked_prerequisite": "Locked · Unlock Lesson {step} first",
   "learn_go_to_lesson": "Go to Lesson {step}",
-  "learn_course_progress": "Course progress"
+  "learn_course_progress": "Course progress",
+  "learn_terrain_first_punctuation": "Steep climb · First punctuation",
+  "learn_terrain_first_digit": "Steep climb · First digit",
+  "learn_terrain_longer_rhythm": "Steep climb · Longer rhythm",
+  "learn_terrain_similar_rhythm": "Steep climb · Similar cadence to {character}"
 }
