@@ -624,7 +624,11 @@ test('New route regenerates the comfort trail deterministically, preserves selec
   await newRouteBtn.focus();
   await expect(newRouteBtn).toBeFocused();
 
-  // WCAG AA contrast (>= 4.5:1) on New route button across all 4 palettes.
+  // New route is borderless and transparent at rest (quiet inline text+icon action).
+  await expect(newRouteBtn).toHaveCSS('border-top-width', '0px');
+  await expect(newRouteBtn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  // WCAG AA contrast (>= 4.5:1) on borderless New route action against Cockpit canvas across all 4 palettes.
   for (const [theme, palette] of [
     ['light', 'neutral'],
     ['dark', 'neutral'],
@@ -640,7 +644,7 @@ test('New route regenerates the comfort trail deterministically, preserves selec
     );
     await page.reload();
     const fg = await renderedColor(newRouteBtn, 'color');
-    const bg = await renderedColor(newRouteBtn, 'background-color');
+    const bg = await renderedColor(page.locator('body'), 'background-color');
     expect(
       contrastRatio(fg, bg),
       `${theme}/${palette} New route button contrast`

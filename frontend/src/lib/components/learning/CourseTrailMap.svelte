@@ -274,6 +274,8 @@
         )}
         {@const isPair = node.chars.length > 1}
         {@const isSmallPunct = isSmallPunctuation(node.chars)}
+        {@const isPunctDot = node.chars === '.'}
+        {@const isPunctComma = node.chars === ','}
         {@const isTallPunct = isTallPunctuation(node.chars)}
         {@const formattedChars = isPair ? node.chars.split('').join(' ') : node.chars}
         {@const ringR = discDiameter / 2 - 2.5}
@@ -350,6 +352,8 @@
                     'node-glyph',
                     isPair && 'is-pair',
                     isSmallPunct && 'is-small-punct',
+                    isPunctDot && 'is-punct-dot',
+                    isPunctComma && 'is-punct-comma',
                     isTallPunct && 'is-tall-punct'
                   ]}
                   aria-hidden="true">{formattedChars}</span
@@ -381,6 +385,8 @@
                     'node-glyph',
                     isPair && 'is-pair',
                     isSmallPunct && 'is-small-punct',
+                    isPunctDot && 'is-punct-dot',
+                    isPunctComma && 'is-punct-comma',
                     isTallPunct && 'is-tall-punct'
                   ]}
                   aria-hidden="true">{formattedChars}</span
@@ -648,25 +654,38 @@
     font-size: 0.92rem;
   }
 
-  /* Optical centering & larger scale so '.' and ',' are unmistakable at a glance */
-  .node-glyph.is-small-punct {
-    font-size: 1.55rem;
-    line-height: 0.6;
-    transform: translateY(-0.18em);
+  /* Optical centering & larger scale so '.', ',', '/', and '?' are unmistakable at a glance */
+  .trail-node .node-glyph.is-small-punct {
+    font-size: 2.05rem;
+    font-weight: 700;
+    line-height: 0.55;
+    transform: translateY(-0.21em);
+  }
+
+  .trail-node .node-glyph.is-punct-comma {
+    font-size: 1.85rem;
+    transform: translateY(-0.13em);
   }
 
   .trail-node.is-current .node-glyph.is-small-punct,
   .trail-node.is-selected .node-glyph.is-small-punct {
-    font-size: 1.9rem;
+    font-size: 2.35rem;
   }
 
-  .node-glyph.is-tall-punct {
-    font-size: 1.02rem;
+  .trail-node.is-current .node-glyph.is-punct-comma,
+  .trail-node.is-selected .node-glyph.is-punct-comma {
+    font-size: 2.1rem;
+  }
+
+  .trail-node .node-glyph.is-tall-punct {
+    font-size: 1.12rem;
+    font-weight: 600;
   }
 
   .trail-node.is-current .node-glyph.is-tall-punct,
   .trail-node.is-selected .node-glyph.is-tall-punct {
-    font-size: 1.18rem;
+    font-size: 1.28rem;
+    font-weight: 700;
   }
 
   .is-compact .node-glyph {
@@ -691,13 +710,31 @@
     font-size: 0.84rem;
   }
 
-  .is-compact .node-glyph.is-small-punct {
-    font-size: 1.45rem;
+  .is-compact .trail-node .node-glyph.is-small-punct {
+    font-size: 1.9rem;
+  }
+
+  .is-compact .trail-node .node-glyph.is-punct-comma {
+    font-size: 1.72rem;
   }
 
   .is-compact .trail-node.is-current .node-glyph.is-small-punct,
   .is-compact .trail-node.is-selected .node-glyph.is-small-punct {
-    font-size: 1.72rem;
+    font-size: 2.15rem;
+  }
+
+  .is-compact .trail-node.is-current .node-glyph.is-punct-comma,
+  .is-compact .trail-node.is-selected .node-glyph.is-punct-comma {
+    font-size: 1.95rem;
+  }
+
+  .is-compact .trail-node .node-glyph.is-tall-punct {
+    font-size: 1.04rem;
+  }
+
+  .is-compact .trail-node.is-current .node-glyph.is-tall-punct,
+  .is-compact .trail-node.is-selected .node-glyph.is-tall-punct {
+    font-size: 1.18rem;
   }
 
   /* Current active frontier node */
@@ -788,6 +825,10 @@
     font-weight: 600;
   }
 
+  .trail-node.is-next .node-glyph.is-small-punct {
+    font-weight: 700;
+  }
+
   .trail-node.is-next:hover .node-disc {
     background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
@@ -811,6 +852,23 @@
 
   .trail-node.is-locked .node-glyph {
     font-weight: 500;
+  }
+
+  .trail-node.is-locked .node-glyph.is-small-punct {
+    font-weight: 700;
+    color: var(--text-label);
+  }
+
+  .trail-node.is-locked .node-glyph.is-tall-punct {
+    font-weight: 600;
+    color: var(--text-label);
+  }
+
+  .trail-node.is-locked.is-selected .node-glyph.is-small-punct,
+  .trail-node.is-locked.is-selected .node-glyph.is-tall-punct,
+  .trail-node.is-locked:hover .node-glyph.is-small-punct,
+  .trail-node.is-locked:hover .node-glyph.is-tall-punct {
+    color: var(--text-primary);
   }
 
   .trail-node.is-locked:hover .node-disc {
@@ -966,7 +1024,7 @@
   }
 
   .trail-label-char.is-small-punct {
-    font-size: 1.15em;
+    font-size: 1.25em;
     font-weight: 700;
   }
 

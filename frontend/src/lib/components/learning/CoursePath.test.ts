@@ -153,9 +153,14 @@ describe('CoursePath Topographic Trail Map', () => {
 
     expect(body).not.toContain('<details');
     expect(body).toContain('Course progress');
+    expect(body).toContain('course-progress-meta');
     expect(body).toContain('1 of 39 lessons unlocked');
     expect(body).toContain('New route');
+    expect(body).toContain('action-quiet course-reroll-btn');
+    expect(body).not.toContain('btn-ghost course-reroll-btn');
     expect(body).toContain('data-route-seed="0"');
+    expect(body).toContain('is-small-punct is-punct-dot');
+    expect(body).toContain('is-small-punct is-punct-comma');
     expect(body).toContain('Stage 1 · 6 characters');
     expect(body).toContain('Stage 2 · 12 characters');
     expect(body).toContain('Stage 7 · 40 characters');

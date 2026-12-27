@@ -133,6 +133,8 @@ export interface TrailStageDivider {
   /** Exact point on the route spline at `arcLength`. */
   anchorX: number;
   anchorY: number;
+  /** Estimated bounding box used for deterministic clearance against lesson labels. */
+  labelRect: LabelRect;
   isFirst: boolean;
 }
 
@@ -475,12 +477,17 @@ function integrateCurvatureTrail(
     const s = step * ds;
     const uCourse = s / totalS;
     const terrainGain = kochTerrainGainAt(uCourse);
+    // Gently enrich meander harmonic engagement across Stages 1–2 (Lessons 1–11),
+    // where there are no ridge climbs yet, so opening routes glide with a cursive
+    // sweep instead of running diagonally or vertically straight.
+    const earlyBoost = 1 + (compact ? 0.24 : 0.22) * Math.exp(-((uCourse / 0.22) ** 2));
     const envelope = 0.86 + 0.14 * Math.sin(wEnv * s + pEnv);
 
     const rawWave =
       waveSign *
       (a1 * Math.sin(w1 * s + p1) + a2 * Math.sin(w2 * s + p2) + a3 * Math.sin(w3 * s + p3));
-    const meanderPhi = effectivePhiMax * Math.tanh(rawWave * terrainGain * envelope * driveScale);
+    const meanderPhi =
+      effectivePhiMax * Math.tanh(rawWave * terrainGain * earlyBoost * envelope * driveScale);
 
     // Exact stopping-distance prediction: how far laterally the trail will travel
     // while turning back to phi = 0 at minimum bend radius plus curvature-ramp lag.
@@ -1111,13 +1118,89 @@ function evaluateCandidate(
     clamp((loopClearance - physics.minLoopClearance) / 80, 0, 0.6) +
     clamp((minNodePairDist - physics.minNodeClearance) / 40, 0, 0.4);
 
+  // 5. Mild early-stage (Stages 1–2 / Lessons 1–11) anti-straightness & cursive sweep term
+  //    so Default Seed 0 and rerolled seeds open with a fluid S-sweep on desktop & mobile
+  //    rather than a straight diagonal or vertical right-edge drop.
+  const earlyEndS = nodeSamples[10]?.s ?? physics.targetArcLength * 0.28;
+  let earlyStraightRun = 0;
+  let maxEarlyStraightRun = 0;
+  let earlyKappaSqSum = 0;
+  let earlyPtCount = 0;
+  let earlyInflections = 0;
+  let earlyPrevSign = 0;
+  let earlyLobeRun = 0;
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    if (pt.s > earlyEndS) break;
+    const absK = Math.abs(pt.kappa);
+    earlyKappaSqSum += absK * absK;
+    earlyPtCount++;
+    if (absK < physics.kappaMax * 0.18) {
+      earlyStraightRun += INTEGRATION_DS;
+      if (earlyStraightRun > maxEarlyStraightRun) maxEarlyStraightRun = earlyStraightRun;
+    } else {
+      earlyStraightRun = 0;
+    }
+    const sign = absK < physics.kappaMax * 0.1 ? 0 : Math.sign(pt.kappa);
+    if (sign !== 0) {
+      if (earlyPrevSign === 0) {
+        earlyPrevSign = sign;
+        earlyLobeRun = INTEGRATION_DS;
+      } else if (sign === earlyPrevSign) {
+        earlyLobeRun += INTEGRATION_DS;
+      } else if (earlyLobeRun >= 60) {
+        earlyInflections++;
+        earlyPrevSign = sign;
+        earlyLobeRun = INTEGRATION_DS;
+      }
+    }
+  }
+  const earlyRmsNorm =
+    Math.sqrt(earlyKappaSqSum / Math.max(1, earlyPtCount)) / Math.max(1e-6, physics.kappaMax);
+  const straightLimit = compact ? 130 : 155;
+  const earlyStraightPenalty =
+    Math.max(0, maxEarlyStraightRun - straightLimit) / 75 + Math.max(0, 0.36 - earlyRmsNorm) * 4.8;
+
+  // Penalize any 4-lesson opening stretch that travels nearly straight diagonally or
+  // hugs one lateral edge vertically across Lessons 1–10.
+  let earlyRunPenalty = 0;
+  const minLateralRun4 = width * (compact ? 0.16 : 0.14);
+  for (let i = 0; i <= 6; i++) {
+    const slice = nodeSamples.slice(i, i + 4);
+    const xs = slice.map((n) => n.x);
+    const xSpan4 = Math.max(...xs) - Math.min(...xs);
+    let totalTurn = 0;
+    for (let k = 0; k < 3; k++) {
+      const a0 = Math.atan2(slice[k].tx, slice[k].ty);
+      const a1 = Math.atan2(slice[k + 1].tx, slice[k + 1].ty);
+      totalTurn += Math.abs(a1 - a0);
+    }
+    if (xSpan4 < minLateralRun4) {
+      earlyRunPenalty += ((minLateralRun4 - xSpan4) / minLateralRun4) * 3.0;
+    }
+    if (totalTurn < 0.62) {
+      earlyRunPenalty += (0.62 - totalTurn) * 3.6;
+    }
+  }
+
+  const earlyNodes = nodeSamples.slice(0, 11);
+  const earlyXPcts = earlyNodes.map((n) => (n.x / width) * 100);
+  const earlyLateralSpan = Math.max(...earlyXPcts) - Math.min(...earlyXPcts);
+  const earlySweepBonus =
+    clamp(earlyLateralSpan / (compact ? 50 : 54), 0, 1.15) * 0.95 +
+    (earlyInflections >= 1 ? 0.6 : -0.8) +
+    (earlyInflections >= 2 ? 0.4 : 0);
+
   const comfortScore =
     10 -
     normalizedJerk * 180 +
     varietyScore +
     stageBalanceScore +
     clearanceBonus -
-    centerBiasPenalty;
+    centerBiasPenalty +
+    earlySweepBonus -
+    earlyStraightPenalty -
+    earlyRunPenalty;
 
   return {
     candidateSeed,
@@ -1141,7 +1224,7 @@ function selectBestComfortCurve(
   physics: TrailPhysics,
   seed: number
 ): CandidateCurve {
-  const maxPrimaryAttempts = 12;
+  const maxPrimaryAttempts = 16;
   let bestValid: CandidateCurve | null = null;
   let bestFallback: CandidateCurve | null = null;
 
@@ -1157,9 +1240,9 @@ function selectBestComfortCurve(
     }
   }
 
-  // Rare fallback scan if all 12 primary attempts tripped a tight constraint
+  // Rare fallback scan if all 16 primary attempts tripped a tight constraint
   if (!bestValid) {
-    for (let attempt = maxPrimaryAttempts; attempt < 28; attempt++) {
+    for (let attempt = maxPrimaryAttempts; attempt < 32; attempt++) {
       const candidateSeed = mixSeed(seed, attempt);
       const cand = evaluateCandidate(width, compact, physics, candidateSeed, seed);
       if (cand.valid) {
@@ -1265,10 +1348,22 @@ function rectsOverlap(a: LabelRect, b: LabelRect, pad = 0): boolean {
   );
 }
 
+function rectGap(a: LabelRect, b: LabelRect): number {
+  const dx = Math.max(0, a.left - b.right, b.left - a.right);
+  const dy = Math.max(0, a.top - b.bottom, b.top - a.bottom);
+  return Math.hypot(dx, dy);
+}
+
 function pointRectDist(px: number, py: number, rect: LabelRect): number {
   const dx = px < rect.left ? rect.left - px : px > rect.right ? px - rect.right : 0;
   const dy = py < rect.top ? rect.top - py : py > rect.bottom ? rect.bottom - py : 0;
   return Math.hypot(dx, dy);
+}
+
+interface StageMidpointHint {
+  prevIdx: number;
+  nextIdx: number;
+  midPt: SplineSample;
 }
 
 const LABEL_ANCHORS: readonly TrailLabelAnchor[] = [
@@ -1301,6 +1396,7 @@ function chooseCollisionFreeLabel(
   nodeRadii: readonly number[],
   polyline: readonly SplineSample[],
   placedLabels: readonly LabelRect[],
+  stageMidpoints: readonly StageMidpointHint[],
   width: number,
   totalHeight: number,
   compact: boolean
@@ -1413,6 +1509,36 @@ function chooseCollisionFreeLabel(
         }
       }
 
+      // 4b. Leave breathing room around Stage 2..7 arc-length transition pockets
+      //     (and Stage 1 header above Lesson 1) so stage markers never get crowded
+      //     by adjacent lesson labels on narrow mobile or desktop switchbacks.
+      if (nodeIdx === 0 && top < (compact ? 48 : 60)) {
+        score += 2200 + ((compact ? 48 : 60) - top) * 80;
+      }
+      for (let mIdx = 0; mIdx < stageMidpoints.length; mIdx++) {
+        const hint = stageMidpoints[mIdx];
+        const isAdjacentToStage = hint.prevIdx === nodeIdx || hint.nextIdx === nodeIdx;
+        if (!isAdjacentToStage && Math.abs(hint.midPt.y - (top + bottom) * 0.5) > 80) continue;
+        const dMid = pointRectDist(hint.midPt.x, hint.midPt.y, rect);
+        const pocketR = compact ? 34 : 38;
+        if (dMid < pocketR) {
+          score +=
+            (isAdjacentToStage ? 3000 : 1200) + (pocketR - dMid) * (isAdjacentToStage ? 105 : 45);
+        }
+        if (isAdjacentToStage) {
+          const prevY = nodeSamples[hint.prevIdx].y;
+          const nextY = nodeSamples[hint.nextIdx].y;
+          const bandTop = Math.min(prevY, nextY);
+          const bandBot = Math.max(prevY, nextY);
+          // Discourage sticking a top/bottom label straight into the narrow vertical gap
+          // between Stage k's last lesson and Stage k+1's first lesson.
+          const labelMidY = (top + bottom) * 0.5;
+          if (!isHorizontal && labelMidY > bandTop + 2 && labelMidY < bandBot - 2) {
+            score += 3200;
+          }
+        }
+      }
+
       // 5. Cartographic aesthetic tie-breakers
       const cx = (left + right) * 0.5 - x;
       const cy = (top + bottom) * 0.5 - y;
@@ -1465,21 +1591,57 @@ function placeStageDividers(
   totalHeight: number,
   compact: boolean
 ): TrailStageDivider[] {
-  const safeMargin = compact ? 92 : 114;
-  const estHalfW = compact ? 84 : 94;
+  const estHalfW = compact ? Math.min(72, Math.floor(width * 0.23)) : 90;
+  const safeMargin = compact ? estHalfW + 6 : 102;
   const estHalfH = 14;
+
+  const makeDividerRect = (cx: number, cy: number): LabelRect => ({
+    left: cx - estHalfW,
+    right: cx + estHalfW,
+    top: cy - estHalfH,
+    bottom: cy + estHalfH
+  });
 
   const dividers: TrailStageDivider[] = [];
 
-  // Stage 1 sits cleanly above Lesson 1 near the trailhead
+  // Stage 1 sits cleanly above Lesson 1 near the trailhead, clear of Lesson 1's label
   const firstNode = nodes[0];
+  let firstX = Math.round(clamp(firstNode.x, safeMargin, width - safeMargin));
+  const firstY = compact ? 22 : 34;
+  let firstBestScore = Infinity;
+  for (const candX of [
+    firstNode.x,
+    width * 0.5,
+    safeMargin,
+    width - safeMargin,
+    firstNode.x - 60,
+    firstNode.x + 60
+  ]) {
+    const cx = Math.round(clamp(candX, safeMargin, width - safeMargin));
+    const r = makeDividerRect(cx, firstY);
+    let score = Math.abs(cx - clamp(firstNode.x, safeMargin, width - safeMargin)) * 0.5;
+    for (let i = 0; i < Math.min(4, nodes.length); i++) {
+      const gap = rectGap(r, nodes[i].labelRect);
+      if (gap <= 0) score += 60000;
+      else if (gap < 12) score += 16000 + (12 - gap) * 1000;
+      const dNode = pointRectDist(nodes[i].x, nodes[i].y, r);
+      const nodeR = Math.max(compact ? 25 : 28, nodes[i].diameter / 2);
+      if (dNode < nodeR + 12) score += 8000 + (nodeR + 12 - dNode) * 120;
+    }
+    if (score < firstBestScore) {
+      firstBestScore = score;
+      firstX = cx;
+    }
+  }
+
   dividers.push({
     stage: KOCH_STAGES[0],
-    x: Math.round(clamp(firstNode.x, safeMargin, width - safeMargin)),
-    y: compact ? 22 : 34,
+    x: firstX,
+    y: firstY,
     arcLength: 0,
     anchorX: firstNode.x,
     anchorY: firstNode.y,
+    labelRect: makeDividerRect(firstX, firstY),
     isFirst: true
   });
 
@@ -1508,7 +1670,8 @@ function placeStageDividers(
     if (!prevNode || !nextNode) continue;
 
     // Exact arc-length midpoint between last lesson of Stage k and first of Stage k+1
-    const midS = (prevNode.arcLength + nextNode.arcLength) * 0.5;
+    const spanS = nextNode.arcLength - prevNode.arcLength;
+    const midS = prevNode.arcLength + spanS * 0.5;
     const midPt = sampleLutAtLength(lut, pieces, midS);
 
     const minPairY = Math.min(prevNode.y, nextNode.y);
@@ -1519,104 +1682,121 @@ function placeStageDividers(
     let bestY = Math.round(midPt.y);
     let bestScore = Infinity;
 
-    // Candidate offsets strictly around the exact midpoint:
-    // Normal off-curve pockets first (left/right side of curve), plus pure lateral/vertical tweaks
+    // Candidate pockets anchored around the exact midpoint:
+    // 1) Normal off-curve pockets at midPt and nearby transition points strictly inside [0.3, 0.7]
     const candidates: Array<{ cx: number; cy: number; baseCost: number }> = [];
 
-    for (const distOff of [24, 32, 42, 54, 68]) {
-      for (const sign of [1, -1]) {
-        candidates.push({
-          cx: clamp(midPt.x + midPt.nx * sign * distOff, safeMargin, width - safeMargin),
-          cy: midPt.y + midPt.ny * sign * distOff,
-          baseCost: distOff * 0.35
-        });
+    for (const frac of [0.5, 0.4, 0.6, 0.32, 0.68]) {
+      const pt =
+        frac === 0.5 ? midPt : sampleLutAtLength(lut, pieces, prevNode.arcLength + spanS * frac);
+      const fracPenalty = Math.abs(frac - 0.5) * 140;
+      for (const distOff of [24, 34, 46, 60, 76, 94]) {
+        for (const sign of [1, -1]) {
+          candidates.push({
+            cx: clamp(pt.x + pt.nx * sign * distOff, safeMargin, width - safeMargin),
+            cy: pt.y + pt.ny * sign * distOff,
+            baseCost: distOff * 0.35 + fracPenalty
+          });
+        }
       }
     }
 
-    // Also evaluate pure horizontal offsets from midPt (especially helpful on vertical segments)
-    const clampedMidY = verticalSpan >= 36 ? clamp(midPt.y, minPairY + 12, maxPairY - 12) : midPt.y;
-    for (const dxOff of [42, -42, 68, -68, 96, -96, 128, -128]) {
-      candidates.push({
-        cx: clamp(midPt.x + dxOff, safeMargin, width - safeMargin),
-        cy: clampedMidY,
-        baseCost: Math.abs(dxOff) * 0.28 + 4
-      });
-    }
+    // 2) Horizontal corridor search at midPt.y and gentle vertical nudges strictly inside the
+    //    Stage k -> Stage k+1 vertical span so tight mobile pockets always find open space.
+    const yLo = verticalSpan >= 42 ? minPairY + 6 : midPt.y - 36;
+    const yHi = verticalSpan >= 42 ? maxPairY - 6 : midPt.y + 36;
+    const clampedMidY = clamp(midPt.y, yLo, yHi);
+    const dyOffsets = [0, -8, 8, -16, 16, -24, 24, -34, 34, -44, 44];
+    const dxOffsets = [0, 28, -28, 56, -56, 84, -84, 114, -114, 148, -148, 184, -184];
 
-    // And gentle pure vertical offsets when the trail runs nearly horizontally through the midpoint
-    for (const dyOff of [22, -22, 34, -34]) {
-      candidates.push({
-        cx: clamp(midPt.x, safeMargin, width - safeMargin),
-        cy: midPt.y + dyOff,
-        baseCost: Math.abs(dyOff) * 0.45 + 6
-      });
+    for (const dyOff of dyOffsets) {
+      const cy = clamp(clampedMidY + dyOff, yLo, yHi);
+      const yCost = Math.abs(cy - midPt.y) * 0.9;
+      for (const dxOff of dxOffsets) {
+        const cx = clamp(midPt.x + dxOff, safeMargin, width - safeMargin);
+        candidates.push({
+          cx,
+          cy,
+          baseCost: Math.abs(cx - midPt.x) * 0.28 + yCost + 4
+        });
+      }
+      // Also probe evenly spaced safe corridor anchors across the full horizontal width
+      for (let t = 0; t <= 4; t++) {
+        const anchorX = safeMargin + ((width - 2 * safeMargin) * t) / 4;
+        candidates.push({
+          cx: clamp(anchorX, safeMargin, width - safeMargin),
+          cy,
+          baseCost: Math.abs(anchorX - midPt.x) * 0.3 + yCost + 8
+        });
+      }
     }
 
     for (const cand of candidates) {
       const cx = cand.cx;
       const cy = clamp(cand.cy, 52, totalHeight - 24);
-      const rect: LabelRect = {
-        left: cx - estHalfW,
-        right: cx + estHalfW,
-        top: cy - estHalfH,
-        bottom: cy + estHalfH
-      };
+      const rect = makeDividerRect(cx, cy);
 
       let score = cand.baseCost;
 
-      // Stay strictly ordered between Stage k's last lesson and Stage k+1's first lesson
+      // Prefer staying visually tethered near the transition arc between prevNode and nextNode
       const nearestS = nearestArcLength(cx, cy, prevNode.arcLength, nextNode.arcLength);
       if (nearestS <= prevNode.arcLength + 4 || nearestS >= nextNode.arcLength - 4) {
-        score += 14000;
+        score += 2400;
       } else {
-        // Prefer staying visually tethered near the midpoint along the transition arc
-        const relOffset =
-          Math.abs(nearestS - midS) / Math.max(1, (nextNode.arcLength - prevNode.arcLength) * 0.5);
+        const relOffset = Math.abs(nearestS - midS) / Math.max(1, spanS * 0.5);
         score += relOffset * 80;
       }
 
       // Never drift vertically above the earlier lesson or below the later lesson
       // when the transition spans vertical space
       if (verticalSpan >= 36) {
-        if (cy < minPairY + 4) score += 28000 + (minPairY + 4 - cy) * 260;
-        if (cy > maxPairY - 4) score += 28000 + (cy - (maxPairY - 4)) * 260;
+        if (cy < minPairY + 2) score += 90000 + (minPairY + 2 - cy) * 320;
+        if (cy > maxPairY - 2) score += 90000 + (cy - (maxPairY - 2)) * 320;
       }
 
       // Hard guard: keep trail spline cleanly outside the stage label text box
+      let minSpDist = Infinity;
       for (let k = 0; k < collisionPolyline.length; k++) {
         const sp = collisionPolyline[k];
         if (Math.abs(sp.y - cy) > estHalfH + 18) continue;
         const dSp = pointRectDist(sp.x, sp.y, rect);
-        if (dSp < 3) {
-          score += 5400;
-        } else if (dSp < 10) {
-          score += (10 - dSp) * 240;
-        }
+        if (dSp < minSpDist) minSpDist = dSp;
+      }
+      if (minSpDist < 3) {
+        score += 18000 + (3 - minSpDist) * 1200;
+      } else if (minSpDist < 10) {
+        score += (10 - minSpDist) * 420;
       }
 
-      // Avoid all 39 node circles and their labels with generous breathing room
+      // Hard guard: avoid all 39 node circles AND all placed lesson label bounding boxes
+      // with generous vertical & horizontal breathing room
       for (const n of nodes) {
-        if (Math.abs(n.y - cy) > 120) continue;
+        if (Math.abs(n.y - cy) > 150) continue;
         const nodeR = Math.max(compact ? 25 : 28, n.diameter / 2);
         const dNode = pointRectDist(n.x, n.y, rect);
-        if (dNode < nodeR + 16) {
-          score += 5600 + (nodeR + 16 - dNode) * 90;
+        if (dNode < nodeR + 8) {
+          score += 24000 + (nodeR + 8 - dNode) * 380;
+        } else if (dNode < nodeR + 16) {
+          score += (nodeR + 16 - dNode) * 140;
         }
-        if (rectsOverlap(rect, n.labelRect, 12)) {
-          score += 4600;
+
+        const labelGap = rectGap(rect, n.labelRect);
+        if (labelGap <= 0) {
+          score += 75000;
+        } else if (labelGap < 10) {
+          score += 32000 + (10 - labelGap) * 1600;
+        } else if (labelGap < 20) {
+          score += (20 - labelGap) * 200;
         }
       }
 
       // Avoid overlapping previously placed stage dividers
       for (const prevDiv of dividers) {
-        const prevRect: LabelRect = {
-          left: prevDiv.x - estHalfW,
-          right: prevDiv.x + estHalfW,
-          top: prevDiv.y - estHalfH,
-          bottom: prevDiv.y + estHalfH
-        };
-        if (rectsOverlap(rect, prevRect, 8)) {
-          score += 6000;
+        const divGap = rectGap(rect, prevDiv.labelRect);
+        if (divGap <= 0) {
+          score += 24000;
+        } else if (divGap < 12) {
+          score += 6000 + (12 - divGap) * 400;
         }
       }
 
@@ -1634,6 +1814,7 @@ function placeStageDividers(
       arcLength: midS,
       anchorX: midPt.x,
       anchorY: midPt.y,
+      labelRect: makeDividerRect(bestX, bestY),
       isFirst: false
     });
   }
@@ -1681,6 +1862,24 @@ export function buildTrailLayout(
     }
   }
 
+  // Precompute exact Stage 2..7 transition midpoints so lesson labels gently avoid
+  // sitting directly inside a stage boundary pocket.
+  const stageMidpoints: StageMidpointHint[] = [];
+  for (let sIdx = 1; sIdx < KOCH_STAGES.length; sIdx++) {
+    const stage = KOCH_STAGES[sIdx];
+    const prevIdx = stage.startStep - 2;
+    const nextIdx = stage.startStep - 1;
+    const prevSample = nodeSamples[prevIdx];
+    const nextSample = nodeSamples[nextIdx];
+    if (!prevSample || !nextSample) continue;
+    const midS = (prevSample.s + nextSample.s) * 0.5;
+    stageMidpoints.push({
+      prevIdx,
+      nextIdx,
+      midPt: sampleLutAtLength(lut, pieces, midS)
+    });
+  }
+
   // Step B: Collision-free 6-anchor cartographic label placement (with mutual relaxation)
   const labelResults: LabelPlacementResult[] = [];
   const placedLabels: LabelRect[] = [];
@@ -1692,6 +1891,7 @@ export function buildTrailLayout(
       nodeRadii,
       collisionPolyline,
       placedLabels,
+      stageMidpoints,
       width,
       totalHeight,
       compact
@@ -1709,6 +1909,7 @@ export function buildTrailLayout(
         nodeRadii,
         collisionPolyline,
         placedLabels,
+        stageMidpoints,
         width,
         totalHeight,
         compact

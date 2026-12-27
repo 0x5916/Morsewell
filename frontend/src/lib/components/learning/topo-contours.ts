@@ -160,13 +160,30 @@ function buildAnchoredField(
         angle + 0.35
       );
     } else if (a.tier === 'standard') {
-      // Broad gentle hillside slope scaled softly by climbScore.
+      // Broad gentle hillside slope scaled softly by climbScore, with slightly richer
+      // cohesive foothill relief across Stages 1–2 (before the first ridge climb at L12)
+      // so the first viewport above the fold carries balanced topographic texture.
+      const isEarlyStage = i < 11;
       const uHill = clamp(u + (i % 2 === 0 ? -0.15 : 0.15), -0.1, 1.1);
       const vHill = v + (rand() - 0.5) * 0.45 * stepV;
-      const sx = 0.27 + rand() * 0.1;
-      const sy = (1.3 + rand() * 0.4) * stepV;
-      const amp = 0.38 + 0.45 * a.climbScore;
+      const sx = (isEarlyStage ? 0.24 : 0.27) + rand() * 0.09;
+      const sy = ((isEarlyStage ? 1.15 : 1.3) + rand() * 0.36) * stepV;
+      const amp = (isEarlyStage ? 0.66 : 0.38) + 0.45 * a.climbScore;
       pushFeature(uHill, vHill, amp, sx, sy, rand() * Math.PI);
+
+      // Broad off-trail edge-bleeding foothills across Stages 1–2 so upper bands match
+      // late-course cartographic depth while keeping breather valleys open.
+      if (isEarlyStage && i % 2 === 1) {
+        const edgeU = u < 0.5 ? 0.92 + rand() * 0.14 : -0.06 + rand() * 0.14;
+        pushFeature(
+          edgeU,
+          v + (rand() - 0.5) * 0.6 * stepV,
+          0.78 + rand() * 0.24,
+          0.25 + rand() * 0.08,
+          (1.25 + rand() * 0.35) * stepV,
+          rand() * Math.PI
+        );
+      }
     } else {
       // Breather valley: wide open saddle that spreads contour bands apart gently.
       const sx = 0.28 + rand() * 0.07;
@@ -188,13 +205,14 @@ function buildAnchoredField(
       const farU = u < 0.5 ? 0.86 + rand() * 0.22 : -0.08 + rand() * 0.22;
       const farV = v + (rand() - 0.5) * 0.8 * stepV;
       const isSaddle = i % 6 === 4;
-      const farAmp = isSaddle ? -(0.42 + rand() * 0.2) : 0.62 + rand() * 0.36;
+      const earlyLift = i < 11 ? 0.24 : 0;
+      const farAmp = isSaddle ? -(0.46 + rand() * 0.2) : 0.66 + earlyLift + rand() * 0.34;
       pushFeature(
         farU,
         farV,
         farAmp,
-        0.26 + rand() * 0.12,
-        (1.4 + rand() * 0.55) * stepV,
+        0.25 + rand() * 0.11,
+        (1.35 + rand() * 0.5) * stepV,
         rand() * Math.PI
       );
     }
@@ -267,10 +285,10 @@ function sampleElevation(
   // Continuous multi-scale terrain bed spanning edge to edge with balanced elevation
   // range from Stage 1 through Stage 7 (no vertical tilt starving upper stages).
   const base =
-    0.42 * Math.sin(uw * 3.4 + vw * 1.45 + 0.5 + phaseOffset) +
-    0.34 * Math.cos(uw * 2.4 - vw * 1.75 + 1.1 - phaseOffset * 0.5) +
-    0.18 * Math.sin(uw * 5.6 + vw * 2.5 - 0.7 + phaseOffset * 0.9) +
-    0.12 * Math.cos(uw * 4.1 + vw * 3.1 + 2.0 - phaseOffset * 0.4);
+    0.54 * Math.sin(uw * 3.4 + vw * 1.45 + 0.5 + phaseOffset) +
+    0.42 * Math.cos(uw * 2.4 - vw * 1.75 + 1.1 - phaseOffset * 0.5) +
+    0.24 * Math.sin(uw * 5.6 + vw * 2.5 - 0.7 + phaseOffset * 0.9) +
+    0.16 * Math.cos(uw * 4.1 + vw * 3.1 + 2.0 - phaseOffset * 0.4);
 
   let relief = 0;
   for (let i = 0; i < features.length; i++) {

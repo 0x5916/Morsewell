@@ -17,6 +17,12 @@ function pointRectDist(px: number, py: number, rect: LabelRect): number {
   return Math.hypot(dx, dy);
 }
 
+function rectGap(a: LabelRect, b: LabelRect): number {
+  const dx = Math.max(0, a.left - b.right, b.left - a.right);
+  const dy = Math.max(0, a.top - b.bottom, b.top - a.bottom);
+  return Math.hypot(dx, dy);
+}
+
 describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
   it('normalizes and cycles route seeds deterministically', () => {
     expect(normalizeRouteSeed(undefined)).toBe(DEFAULT_ROUTE_SEED);
@@ -132,10 +138,13 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
     }
   });
 
-  it('anchors every Stage 2..7 marker strictly at the exact arc-length midpoint between Stage k and Stage k+1 across seeds 0..19', () => {
+  it('anchors every Stage 2..7 marker strictly at the exact arc-length midpoint between Stage k and Stage k+1 and clears all lesson labels across seeds 0..19', () => {
     for (const [width, compact] of [
       [920, false],
-      [375, true]
+      [720, false],
+      [375, true],
+      [343, true],
+      [320, true]
     ] as const) {
       for (let seed = 0; seed < 20; seed++) {
         const layout = buildTrailLayout(width, compact, seed);
@@ -143,6 +152,18 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
         expect(layout.dividers[0].isFirst).toBe(true);
         expect(layout.dividers[0].stage.number).toBe(1);
         expect(layout.dividers[0].y).toBeLessThan(layout.nodes[0].y);
+
+        // Every stage marker box (Stage 1..7) must stay strictly clear of every lesson label box
+        const minLabelGap = compact ? 0.4 : 8;
+        for (const div of layout.dividers) {
+          for (const node of layout.nodes) {
+            const gap = rectGap(div.labelRect, node.labelRect);
+            expect(
+              gap,
+              `width=${width} seed=${seed} stage ${div.stage.number} vs lesson ${node.step} label`
+            ).toBeGreaterThanOrEqual(minLabelGap);
+          }
+        }
 
         for (let i = 1; i < layout.dividers.length; i++) {
           const div = layout.dividers[i];

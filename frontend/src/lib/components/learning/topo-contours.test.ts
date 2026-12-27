@@ -94,6 +94,17 @@ describe('generateTopoContours (Marching Squares)', () => {
       breathers.reduce((sum, n) => sum + countNear(n.x, n.y, 95), 0) / breathers.length;
 
     expect(avgRidgeDensity).toBeGreaterThan(avgBreatherDensity * 1.4);
+
+    // Stage 1–2 above the fold maintains cohesive ambient contour texture comparable to Stage 6–7
+    const stage12MaxY = layout.nodes[10].y;
+    const stage67MinY = layout.nodes[29].y;
+    const stage67MaxY = layout.nodes[38].y;
+    const stage12Per1k =
+      allPoints.filter(([, y]) => y <= stage12MaxY).length / (stage12MaxY / 1000);
+    const stage67Per1k =
+      allPoints.filter(([, y]) => y >= stage67MinY && y <= stage67MaxY).length /
+      ((stage67MaxY - stage67MinY) / 1000);
+    expect(stage12Per1k).toBeGreaterThan(stage67Per1k * 0.55);
   });
 
   it('generates distinct matching contours for different route seeds while staying deterministic per seed', () => {

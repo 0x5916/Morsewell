@@ -83,24 +83,26 @@
             </button>
           {/if}
         </div>
-        <p class="course-progress-count">
-          {m.learn_path_unlocked({ count: unlockedStep, total: LESSONS.length })}
-        </p>
+        <div class="course-progress-meta">
+          <p class="course-progress-count">
+            {m.learn_path_unlocked({ count: unlockedStep, total: LESSONS.length })}
+          </p>
+          {#if onNewRoute}
+            <button
+              type="button"
+              class="action-quiet course-reroll-btn"
+              aria-label={m.learn_new_route_aria()}
+              onclick={handleNewRouteClick}
+            >
+              <Compass size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>{m.learn_new_route()}</span>
+            </button>
+          {/if}
+        </div>
         <div class="course-progress-track" aria-hidden="true">
           <div class="course-progress-fill" style:width={`${coursePercent}%`}></div>
         </div>
         {#if onNewRoute}
-          <div class="course-progress-actions">
-            <button
-              type="button"
-              class="btn-ghost course-reroll-btn"
-              aria-label={m.learn_new_route_aria()}
-              onclick={handleNewRouteClick}
-            >
-              <Compass size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>{m.learn_new_route()}</span>
-            </button>
-          </div>
           <p class="sr-only" role="status" aria-live="polite">
             {#if routeChangedCount > 0}
               {m.learn_new_route_announced()}
@@ -214,6 +216,15 @@
     color: var(--text-primary);
   }
 
+  .course-progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-2);
+    row-gap: 0.15rem;
+    flex-wrap: wrap;
+  }
+
   .course-progress-count {
     margin: 0;
     font-family: var(--font-ui);
@@ -239,23 +250,31 @@
     transition: width var(--transition-base) var(--ease-smooth);
   }
 
-  .course-progress-actions {
-    display: flex;
-    align-items: center;
-    margin-top: var(--space-2);
-  }
-
   .course-reroll-btn {
     min-height: 2.75rem;
-    padding: 0 0.85rem;
+    margin-block: -0.65rem;
+    margin-inline-start: auto;
+    padding-inline: 0.45rem;
+    margin-inline-end: -0.45rem;
+    border: 0;
+    background: transparent;
+    font-family: var(--font-ui);
     font-size: var(--text-xs);
     font-weight: 500;
-    color: var(--text-secondary);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
 
   .course-reroll-btn:hover:not(:disabled),
   .course-reroll-btn:focus-visible {
     color: var(--text-primary);
+    background-color: transparent;
+  }
+
+  .course-reroll-btn:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: -4px;
+    border-radius: var(--radius-xs);
   }
 
   .course-trail-column {
