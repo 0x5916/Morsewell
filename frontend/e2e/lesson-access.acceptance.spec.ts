@@ -346,7 +346,8 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
     const canvas = document.querySelector<HTMLElement>('.trail-canvas')!;
     const canvasRect = canvas.getBoundingClientRect();
     const nodes = Array.from(document.querySelectorAll<HTMLElement>('.trail-node')).map((el) => {
-      const r = el.getBoundingClientRect();
+      const disc = el.querySelector<HTMLElement>('.node-disc') ?? el;
+      const r = disc.getBoundingClientRect();
       return {
         step: Number(el.dataset.step),
         tier: el.dataset.tier,
@@ -425,9 +426,9 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
       ['next', 3],
       ['locked', 14]
     ] as const) {
-      const node = page.locator(`.trail-node[data-step="${step}"]`);
-      const fg = await renderedColor(node, 'color');
-      const bg = await renderedColor(node, 'background-color');
+      const disc = page.locator(`.trail-node[data-step="${step}"] .node-disc`);
+      const fg = await renderedColor(disc, 'color');
+      const bg = await renderedColor(disc, 'background-color');
       expect(
         contrastRatio(fg, bg),
         `${theme}/${palette} ${label} waypoint contrast`
@@ -460,7 +461,8 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
     const canvas = document.querySelector<HTMLElement>('.trail-canvas')!;
     const canvasRect = canvas.getBoundingClientRect();
     const nodes = Array.from(document.querySelectorAll<HTMLElement>('.trail-node')).map((el) => {
-      const r = el.getBoundingClientRect();
+      const disc = el.querySelector<HTMLElement>('.node-disc') ?? el;
+      const r = disc.getBoundingClientRect();
       return {
         cxPct: ((r.left + r.width / 2 - canvasRect.left) / canvasRect.width) * 100,
         left: r.left,
@@ -510,24 +512,27 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
   ).toBe(true);
-  const narrowClipped = await page.evaluate(() => {
-    const canvasRect = document
-      .querySelector<HTMLElement>('.trail-canvas')!
-      .getBoundingClientRect();
-    return Array.from(document.querySelectorAll<HTMLElement>('.trail-label'))
-      .map((el, idx) => {
-        const r = el.getBoundingClientRect();
-        return {
-          step: idx + 1,
-          side: el.dataset.labelSide,
-          text: el.textContent?.trim().replace(/\s+/g, ' '),
-          overL: +(canvasRect.left - r.left).toFixed(1),
-          overR: +(r.right - canvasRect.right).toFixed(1)
-        };
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const canvasRect = document
+          .querySelector<HTMLElement>('.trail-canvas')!
+          .getBoundingClientRect();
+        return Array.from(document.querySelectorAll<HTMLElement>('.trail-label'))
+          .map((el, idx) => {
+            const r = el.getBoundingClientRect();
+            return {
+              step: idx + 1,
+              side: el.dataset.labelSide,
+              text: el.textContent?.trim().replace(/\s+/g, ' '),
+              overL: +(canvasRect.left - r.left).toFixed(1),
+              overR: +(r.right - canvasRect.right).toFixed(1)
+            };
+          })
+          .filter((item) => item.overL > 1 || item.overR > 1);
       })
-      .filter((item) => item.overL > 1 || item.overR > 1);
-  });
-  expect(narrowClipped).toEqual([]);
+    )
+    .toEqual([]);
 
   // Mobile 375px at 200% text zoom: 0px overflow.
   await page.setViewportSize({ width: 375, height: 812 });

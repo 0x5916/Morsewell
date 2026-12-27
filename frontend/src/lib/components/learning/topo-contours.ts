@@ -13,6 +13,7 @@
  */
 
 import type { KochTerrainTier } from './koch-terrain';
+import type { SplineTerrainFeature } from './trail-geometry';
 
 export interface TopoContourPath {
   d: string;
@@ -96,18 +97,16 @@ function buildFallbackFeatures(vMax: number): {
 
 function buildAnchoredField(
   width: number,
-  anchors: readonly TopoTerrainAnchor[]
+  anchors: readonly TopoTerrainAnchor[],
+  splineFeatures?: readonly SplineTerrainFeature[]
 ): { features: TerrainFeature[]; valleys: ValleyMask[] } {
   const rand = createRng(0x4d8c2a19);
   const features: TerrainFeature[] = [];
   const valleys: ValleyMask[] = [];
 
-  const dys: number[] = [];
-  for (let i = 1; i < anchors.length; i++) {
-    dys.push(Math.max(40, anchors[i].y - anchors[i - 1].y));
-  }
-  dys.sort((a, b) => a - b);
-  const medianDy = dys.length > 0 ? dys[Math.floor(dys.length / 2)] : 90;
+  const ys = anchors.map((a) => a.y).sort((a, b) => a - b);
+  const totalSpanY = ys.length >= 2 ? Math.max(400, ys[ys.length - 1] - ys[0]) : 3600;
+  const medianDy = Math.max(70, totalSpanY / Math.max(1, anchors.length - 1));
   const stepV = medianDy / width;
 
   const pushFeature = (
@@ -171,14 +170,14 @@ function buildAnchoredField(
       // Breather valley: wide open saddle that spreads contour bands apart gently.
       const sx = 0.28 + rand() * 0.07;
       const sy = (1.05 + rand() * 0.25) * stepV;
-      pushFeature(u, v, -(0.45 + 0.18 * (1 - a.climbScore)), sx, sy, rand() * Math.PI);
+      pushFeature(u, v, -(0.52 + 0.2 * (1 - a.climbScore)), sx, sy, rand() * Math.PI);
       valleys.push({
         u,
         v,
-        sx: 0.26,
-        sy: 0.85 * stepV,
-        strength: 0.6,
-        cullV: Math.max(0.26, 0.85 * stepV) * 3.0
+        sx: 0.3,
+        sy: 1.05 * stepV,
+        strength: 0.74,
+        cullV: Math.max(0.3, 1.05 * stepV) * 3.0
       });
     }
 
@@ -197,6 +196,50 @@ function buildAnchoredField(
         (1.4 + rand() * 0.55) * stepV,
         rand() * Math.PI
       );
+    }
+  }
+
+  // Align contours directly with unoccupied hill crests, valley dips, and outer
+  // switchback spurs extracted from the free-flowing route spline so the trail
+  // visibly wraps around real topographic hills and glides through open valleys.
+  if (splineFeatures) {
+    const breatherAnchors = anchors.filter((a) => a.tier === 'breather');
+    for (let i = 0; i < splineFeatures.length; i++) {
+      const sf = splineFeatures[i];
+      const u = sf.x / width;
+      const v = sf.y / width;
+      const nearBreather = breatherAnchors.some(
+        (b) => Math.hypot(b.x - sf.x, b.y - sf.y) < Math.max(130, width * 0.2)
+      );
+      if (sf.kind === 'crest' && !nearBreather) {
+        pushFeature(
+          clamp(u, 0.04, 0.96),
+          v,
+          0.74 * sf.strength,
+          0.22 + rand() * 0.07,
+          (0.95 + rand() * 0.3) * stepV,
+          (rand() - 0.5) * 0.9
+        );
+      } else if (sf.kind === 'switchback' && !nearBreather) {
+        pushFeature(
+          clamp(u, 0.02, 0.98),
+          v,
+          0.64 * sf.strength,
+          0.24 + rand() * 0.08,
+          (1.0 + rand() * 0.3) * stepV,
+          (rand() - 0.5) * 1.1
+        );
+      } else if (sf.kind === 'valley') {
+        // Valley floor: gentle wide basin opening contours before an ascent
+        pushFeature(
+          clamp(u, 0.05, 0.95),
+          v,
+          -0.46 * sf.strength,
+          0.26 + rand() * 0.06,
+          (0.95 + rand() * 0.25) * stepV,
+          rand() * Math.PI
+        );
+      }
     }
   }
 
@@ -398,7 +441,8 @@ export function generateTopoContours(
   widthPx: number,
   heightPx: number,
   levelCount = 22,
-  anchors?: readonly TopoTerrainAnchor[]
+  anchors?: readonly TopoTerrainAnchor[],
+  splineFeatures?: readonly SplineTerrainFeature[]
 ): TopoContourPath[] {
   const width = Math.max(240, Math.round(widthPx));
   const height = Math.max(300, Math.round(heightPx));
@@ -412,7 +456,7 @@ export function generateTopoContours(
   const vMax = height / width;
   const { features, valleys } =
     anchors && anchors.length > 0
-      ? buildAnchoredField(width, anchors)
+      ? buildAnchoredField(width, anchors, splineFeatures)
       : buildFallbackFeatures(vMax);
 
   const stride = cols + 1;

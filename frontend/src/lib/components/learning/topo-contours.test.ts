@@ -50,10 +50,22 @@ describe('generateTopoContours (Marching Squares)', () => {
     expect(lower.length).toBeGreaterThan(5);
   });
 
-  it('couples contour density directly to Koch terrain anchors (denser around ridges than breather valleys)', () => {
+  it('couples contour density directly to Koch terrain anchors and unoccupied spline crests', () => {
     const layout = buildTrailLayout(760, false);
-    const first = generateTopoContours(layout.width, layout.totalHeight, 11, layout.nodes);
-    const second = generateTopoContours(layout.width, layout.totalHeight, 11, layout.nodes);
+    const first = generateTopoContours(
+      layout.width,
+      layout.totalHeight,
+      11,
+      layout.nodes,
+      layout.terrainFeatures
+    );
+    const second = generateTopoContours(
+      layout.width,
+      layout.totalHeight,
+      11,
+      layout.nodes,
+      layout.terrainFeatures
+    );
 
     expect(first).toEqual(second);
     expect(first.length).toBeGreaterThan(40);

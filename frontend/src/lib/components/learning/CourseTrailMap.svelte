@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { flushSync, untrack } from 'svelte';
   import { Check, RotateCcw, LockKeyhole } from '@lucide/svelte';
   import type { CharacterMastery } from '../../training/v2/types';
   import {
@@ -42,12 +42,23 @@
   }: Props = $props();
 
   let trailWidth = $state(920);
+  let canvasEl = $state<HTMLDivElement | null>(null);
   let activeNodeEl = $state<HTMLButtonElement | null>(null);
   let scrolledForStep = 0;
 
+  function syncTrailWidth() {
+    if (canvasEl && canvasEl.clientWidth > 0 && canvasEl.clientWidth !== trailWidth) {
+      flushSync(() => {
+        trailWidth = canvasEl!.clientWidth;
+      });
+    }
+  }
+
   let compact = $derived(trailWidth < 460);
   let layout = $derived(buildTrailLayout(trailWidth, compact));
-  let contours = $derived(generateTopoContours(layout.width, layout.totalHeight, 22, layout.nodes));
+  let contours = $derived(
+    generateTopoContours(layout.width, layout.totalHeight, 22, layout.nodes, layout.terrainFeatures)
+  );
   let activeProgress = $derived(
     deriveLessonUnlockProgress(currentStep, masteryMap, remainingMasteries, courseComplete)
   );
@@ -89,6 +100,17 @@
     if (status !== 'locked') return 'unlocked';
     if (stepNum === unlockedStep + 1) return 'next';
     return 'locked';
+  }
+
+  function visualDiscDiameter(
+    state: 'current' | 'unlocked' | 'next' | 'locked',
+    tierDiameter: number,
+    isSelected: boolean,
+    isCompact: boolean
+  ): number {
+    if (state === 'current' || isSelected) return isCompact ? 50 : 56;
+    if (state === 'unlocked') return isCompact ? 40 : 42;
+    return tierDiameter;
   }
 
   function segmentKind(fromStep: number): 'completed' | 'frontier' | 'locked' {
@@ -150,14 +172,17 @@
   });
 </script>
 
+<svelte:window onresize={syncTrailWidth} />
+
 <section class="trail-map" aria-label={m.lessons_course_heading()}>
   <div
+    bind:this={canvasEl}
     class={['trail-canvas', compact && 'is-compact']}
     style:height={`${layout.totalHeight}px`}
     style:--node-size={`${layout.nodeSize}px`}
     bind:clientWidth={trailWidth}
   >
-    <!-- Edge-to-edge Koch-coupled Marching Squares topographic contours (zero elevation numbers) -->
+    <!-- Edge-to-edge Koch- & spline-coupled Marching Squares topographic contours -->
     <div class="topo-backdrop" aria-hidden="true">
       <svg
         class="topo-svg"
@@ -179,7 +204,7 @@
       </svg>
     </div>
 
-    <!-- Wide river-bend C1 cubic Bézier trail passing cleanly behind matte nodes -->
+    <!-- Free-flowing C1 cubic Bézier route passing cleanly behind opaque matte discs -->
     <svg
       class="trail-spline"
       width={layout.width}
@@ -194,6 +219,7 @@
           fill="none"
           class={['spline-segment', `is-${kind}`]}
           stroke-linecap="round"
+          stroke-linejoin="round"
         />
       {/each}
     </svg>
@@ -215,7 +241,7 @@
       </div>
     {/each}
 
-    <!-- All 39 solid matte circular waypoints + side-aware cartographic inline labels -->
+    <!-- All 39 arc-length circular waypoints + collision-free cartographic labels -->
     <ol class="trail-nodes list-none m-0 p-0" role="list">
       {#each layout.nodes as node (node.step)}
         {@const status = statusFor(node.step, node.chars)}
@@ -223,11 +249,23 @@
         {@const isCurrent = state === 'current'}
         {@const isLocked = status === 'locked'}
         {@const isSelected = selectedStep === node.step}
+        {@const discDiameter = visualDiscDiameter(state, node.diameter, isSelected, compact)}
+        {@const hitDiameter = Math.max(44, discDiameter)}
+        {@const isHorizAnchor = node.labelAnchor === 'left' || node.labelAnchor === 'right'}
+        {@const liveDx = isHorizAnchor
+          ? Math.max(node.labelDxPx, discDiameter / 2 + node.labelOffsetPx)
+          : node.labelDxPx}
+        {@const liveMaxPx = Math.max(
+          48,
+          Math.floor(
+            (node.labelSide === 'right' ? layout.width - (node.x + liveDx) : node.x - liveDx) - 6
+          )
+        )}
         {@const isPair = node.chars.length > 1}
         {@const isSmallPunct = isSmallPunctuation(node.chars)}
         {@const isTallPunct = isTallPunctuation(node.chars)}
         {@const formattedChars = isPair ? node.chars.split('').join(' ') : node.chars}
-        {@const ringR = node.diameter / 2 - 2.5}
+        {@const ringR = discDiameter / 2 - 2.5}
         {@const ringC = 2 * Math.PI * ringR}
         {@const ringDash = ringC * (1 - activeProgress)}
         <li
@@ -235,7 +273,8 @@
           style:left={`${node.xPct}%`}
           style:top={`${node.y}px`}
           style:--x-pct={node.xPct}
-          style:--node-diameter={`${node.diameter}px`}
+          style:--hit-diameter={`${hitDiameter}px`}
+          style:--visual-diameter={`${discDiameter}px`}
         >
           {#if isCurrent}
             <button
@@ -257,45 +296,47 @@
               aria-label={nodeAriaLabel(node.step, node.chars, status)}
               onclick={() => handleNodeClick(node.step)}
             >
-              <svg
-                class="progress-ring"
-                width={node.diameter}
-                height={node.diameter}
-                viewBox={`0 0 ${node.diameter} ${node.diameter}`}
-                aria-hidden="true"
-              >
-                <circle
-                  class="progress-ring-track"
-                  cx={node.diameter / 2}
-                  cy={node.diameter / 2}
-                  r={ringR}
-                  fill="none"
-                  stroke-width="3"
-                />
-                {#if activeProgress > 0}
+              <span class="node-disc">
+                <svg
+                  class="progress-ring"
+                  width={discDiameter}
+                  height={discDiameter}
+                  viewBox={`0 0 ${discDiameter} ${discDiameter}`}
+                  aria-hidden="true"
+                >
                   <circle
-                    class="progress-ring-arc"
-                    cx={node.diameter / 2}
-                    cy={node.diameter / 2}
+                    class="progress-ring-track"
+                    cx={discDiameter / 2}
+                    cy={discDiameter / 2}
                     r={ringR}
                     fill="none"
-                    stroke-width="3.5"
-                    stroke-linecap="round"
-                    stroke-dasharray={ringC}
-                    stroke-dashoffset={ringDash}
-                    transform={`rotate(-90 ${node.diameter / 2} ${node.diameter / 2})`}
+                    stroke-width="2.5"
                   />
-                {/if}
-              </svg>
-              <span
-                class={[
-                  'node-glyph',
-                  isPair && 'is-pair',
-                  isSmallPunct && 'is-small-punct',
-                  isTallPunct && 'is-tall-punct'
-                ]}
-                aria-hidden="true">{formattedChars}</span
-              >
+                  {#if activeProgress > 0}
+                    <circle
+                      class="progress-ring-arc"
+                      cx={discDiameter / 2}
+                      cy={discDiameter / 2}
+                      r={ringR}
+                      fill="none"
+                      stroke-width="3"
+                      stroke-linecap="round"
+                      stroke-dasharray={ringC}
+                      stroke-dashoffset={ringDash}
+                      transform={`rotate(-90 ${discDiameter / 2} ${discDiameter / 2})`}
+                    />
+                  {/if}
+                </svg>
+                <span
+                  class={[
+                    'node-glyph',
+                    isPair && 'is-pair',
+                    isSmallPunct && 'is-small-punct',
+                    isTallPunct && 'is-tall-punct'
+                  ]}
+                  aria-hidden="true">{formattedChars}</span
+                >
+              </span>
             </button>
           {:else}
             <button
@@ -316,53 +357,65 @@
               onfocus={() => handleNodeFocus(node.step, isLocked)}
               onclick={() => handleNodeClick(node.step)}
             >
-              <span
-                class={[
-                  'node-glyph',
-                  isPair && 'is-pair',
-                  isSmallPunct && 'is-small-punct',
-                  isTallPunct && 'is-tall-punct'
-                ]}
-                aria-hidden="true">{formattedChars}</span
-              >
-              {#if isLocked}
-                <span class="node-lock-badge" aria-hidden="true">
-                  <LockKeyhole size={11} strokeWidth={1.9} />
-                </span>
-              {:else if status === 'stable'}
-                <span class="node-rim-badge is-stable" aria-hidden="true">
-                  <Check size={11} strokeWidth={2.25} />
-                </span>
-              {:else if status === 'review'}
-                <span class="node-rim-badge is-review" aria-hidden="true">
-                  <RotateCcw size={10} strokeWidth={2.25} />
-                </span>
-              {/if}
+              <span class="node-disc">
+                <span
+                  class={[
+                    'node-glyph',
+                    isPair && 'is-pair',
+                    isSmallPunct && 'is-small-punct',
+                    isTallPunct && 'is-tall-punct'
+                  ]}
+                  aria-hidden="true">{formattedChars}</span
+                >
+                {#if !isLocked && status === 'stable'}
+                  <span class="node-rim-badge is-stable" aria-hidden="true">
+                    <Check size={10} strokeWidth={2.25} />
+                  </span>
+                {:else if !isLocked && status === 'review'}
+                  <span class="node-rim-badge is-review" aria-hidden="true">
+                    <RotateCcw size={9} strokeWidth={2.25} />
+                  </span>
+                {/if}
+              </span>
             </button>
           {/if}
 
           <span
             class={[
               'trail-label',
+              `anchor-${node.labelAnchor}`,
               `side-${node.labelSide}`,
               isCurrent && 'is-current',
               isLocked && 'is-locked',
               isSelected && 'is-selected'
             ]}
+            data-label-anchor={node.labelAnchor}
             data-label-side={node.labelSide}
-            style:--label-offset={`${node.labelOffsetPx}px`}
-            style:--label-max={`${node.labelMaxPx}px`}
+            style:--label-dx={`${node.labelDxPx}px`}
+            style:--label-dy={`${node.labelDyPx}px`}
+            style:--label-gap={`${node.labelOffsetPx}px`}
+            style:--live-dx={`${liveDx}px`}
+            style:max-width={`${liveMaxPx}px`}
             aria-hidden="true"
           >
             <span class="trail-label-main">
               {#if isCurrent}
-                <span class="current-dot"></span>
-                <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
-                <span class="trail-label-sep">·</span>
+                <span class="trail-label-head">
+                  <span class="current-dot"></span>
+                  <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
+                  <span class="trail-label-sep">·</span>
+                </span>
                 <span class="trail-label-current">{m.learn_trail_current()}</span>
               {:else}
-                <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
-                <span class="trail-label-sep">·</span>
+                <span class="trail-label-head">
+                  {#if isLocked}
+                    <span class="trail-label-lock">
+                      <LockKeyhole size={10.5} strokeWidth={1.85} />
+                    </span>
+                  {/if}
+                  <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
+                  <span class="trail-label-sep">·</span>
+                </span>
                 <span class={['trail-label-char', isSmallPunct && 'is-small-punct']}
                   >{formattedChars}</span
                 >
@@ -394,7 +447,6 @@
     width: 100%;
     min-width: 0;
     overflow: clip;
-    container-type: inline-size;
   }
 
   /* Continuous edge-to-edge Marching Squares topographic contour lines */
@@ -403,16 +455,16 @@
     inset: 0;
     pointer-events: none;
     color: var(--text-primary);
-    opacity: 0.095;
+    opacity: 0.09;
   }
 
   :global([data-theme='dark']) .topo-backdrop {
-    opacity: 0.115;
+    opacity: 0.11;
   }
 
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme='light'])) .topo-backdrop {
-      opacity: 0.115;
+      opacity: 0.11;
     }
   }
 
@@ -443,19 +495,18 @@
 
   .spline-segment.is-frontier {
     stroke: var(--accent);
-    stroke-width: 2.25;
-    stroke-dasharray: 6 6;
-    opacity: 0.9;
+    stroke-width: 2;
+    stroke-dasharray: 6 5;
+    opacity: 0.92;
   }
 
   .spline-segment.is-locked {
     stroke: var(--border-control);
     stroke-width: 1.75;
-    stroke-dasharray: 6 6;
-    opacity: 0.72;
+    opacity: 0.86;
   }
 
-  /* Whisper-quiet unboxed trail-anchored stage markers */
+  /* Quiet unboxed trail-anchored stage markers */
   .stage-divider {
     position: absolute;
     transform: translate(-50%, -50%);
@@ -468,7 +519,7 @@
   }
 
   .stage-label {
-    padding: 0.15rem 0.5rem;
+    padding: 0.125rem 0.45rem;
     border-radius: 999px;
     background-color: color-mix(in oklab, var(--bg-base) 88%, transparent);
     font-family: var(--font-ui);
@@ -496,89 +547,145 @@
 
   .trail-node-item {
     position: absolute;
-    width: var(--node-diameter, var(--node-size));
-    height: var(--node-diameter, var(--node-size));
+    width: var(--hit-diameter, 44px);
+    height: var(--hit-diameter, 44px);
     transform: translate(-50%, -50%);
+    transition-property: none;
   }
 
+  /* Interactive hit target stays strictly >= 44x44px while the visible matte disc stays compact */
   .trail-node {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--node-diameter, var(--node-size));
-    height: var(--node-diameter, var(--node-size));
+    width: var(--hit-diameter, 44px);
+    height: var(--hit-diameter, 44px);
     min-width: 44px;
     min-height: 44px;
     padding: 0;
+    border: 0;
     border-radius: 50%;
-    background-color: var(--bg-surface);
+    background: transparent;
     cursor: pointer;
     font-family: var(--font-ui);
     line-height: 1;
+  }
+
+  .trail-node:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 2px;
+    z-index: 4;
+  }
+
+  /* Opaque matte circular disc: trail spline and contours pass cleanly behind */
+  .node-disc {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--visual-diameter, 36px);
+    height: var(--visual-diameter, 36px);
+    border-radius: 50%;
+    background-color: var(--bg-surface);
     transition:
+      width var(--transition-fast) var(--ease-smooth),
+      height var(--transition-fast) var(--ease-smooth),
       background-color var(--transition-fast) var(--ease-smooth),
       border-color var(--transition-fast) var(--ease-smooth),
       color var(--transition-fast) var(--ease-smooth);
   }
 
-  .trail-node:focus-visible {
-    outline: 2px solid var(--focus-color);
-    outline-offset: 3px;
-    z-index: 4;
-  }
-
   .node-glyph {
     font-family: var(--font-mono);
-    font-size: 1.05rem;
+    font-size: 0.92rem;
     line-height: 1;
     white-space: nowrap;
   }
 
   .trail-node.tier-breather .node-glyph {
+    font-size: 0.86rem;
+  }
+
+  .trail-node.is-current .node-glyph,
+  .trail-node.is-selected .node-glyph {
+    font-size: 1.08rem;
+  }
+
+  .trail-node.is-unlocked .node-glyph {
     font-size: 0.96rem;
   }
 
   .node-glyph.is-pair {
-    font-size: 0.9rem;
-    letter-spacing: -0.02em;
+    font-size: 0.82rem;
+    letter-spacing: -0.03em;
+  }
+
+  .trail-node.is-current .node-glyph.is-pair,
+  .trail-node.is-selected .node-glyph.is-pair {
+    font-size: 0.92rem;
   }
 
   /* Optical centering & larger scale so '.' and ',' are unmistakable at a glance */
   .node-glyph.is-small-punct {
-    font-size: 1.95rem;
+    font-size: 1.55rem;
     line-height: 0.6;
     transform: translateY(-0.18em);
   }
 
+  .trail-node.is-current .node-glyph.is-small-punct,
+  .trail-node.is-selected .node-glyph.is-small-punct {
+    font-size: 1.9rem;
+  }
+
   .node-glyph.is-tall-punct {
-    font-size: 1.2rem;
+    font-size: 1.02rem;
+  }
+
+  .trail-node.is-current .node-glyph.is-tall-punct,
+  .trail-node.is-selected .node-glyph.is-tall-punct {
+    font-size: 1.18rem;
   }
 
   .is-compact .node-glyph {
-    font-size: 0.95rem;
+    font-size: 0.86rem;
   }
 
   .is-compact .trail-node.tier-breather .node-glyph {
-    font-size: 0.88rem;
-  }
-
-  .is-compact .node-glyph.is-pair {
     font-size: 0.82rem;
   }
 
+  .is-compact .trail-node.is-current .node-glyph,
+  .is-compact .trail-node.is-selected .node-glyph {
+    font-size: 0.98rem;
+  }
+
+  .is-compact .node-glyph.is-pair {
+    font-size: 0.76rem;
+  }
+
+  .is-compact .trail-node.is-current .node-glyph.is-pair,
+  .is-compact .trail-node.is-selected .node-glyph.is-pair {
+    font-size: 0.84rem;
+  }
+
   .is-compact .node-glyph.is-small-punct {
-    font-size: 1.75rem;
+    font-size: 1.45rem;
+  }
+
+  .is-compact .trail-node.is-current .node-glyph.is-small-punct,
+  .is-compact .trail-node.is-selected .node-glyph.is-small-punct {
+    font-size: 1.72rem;
   }
 
   /* Current active frontier node */
-  .trail-node.is-current {
+  .trail-node.is-current .node-disc {
     background-color: var(--bg-surface);
     border: 2px solid var(--accent);
     color: var(--text-primary);
   }
 
-  .trail-node.is-current.has-progress {
+  .trail-node.is-current.has-progress .node-disc {
     border-color: transparent;
   }
 
@@ -586,7 +693,7 @@
     font-weight: 700;
   }
 
-  .trail-node.is-current:hover {
+  .trail-node.is-current:hover .node-disc {
     background-color: var(--bg-inset);
   }
 
@@ -610,7 +717,7 @@
   }
 
   /* Completed / unlocked past nodes */
-  .trail-node.is-unlocked {
+  .trail-node.is-unlocked .node-disc {
     background-color: var(--bg-surface);
     border: 1.5px solid var(--border-control);
     color: var(--text-primary);
@@ -620,21 +727,21 @@
     font-weight: 700;
   }
 
-  .trail-node.is-unlocked:hover {
+  .trail-node.is-unlocked:hover .node-disc {
     background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
   }
 
-  .trail-node.is-unlocked.is-selected {
+  .trail-node.is-unlocked.is-selected .node-disc {
     border: 2px solid var(--accent);
   }
 
   .node-rim-badge {
     position: absolute;
-    inset-inline-end: -2px;
-    bottom: -2px;
-    width: 1.25rem;
-    height: 1.25rem;
+    inset-inline-end: -3px;
+    bottom: -3px;
+    width: 1.05rem;
+    height: 1.05rem;
     border-radius: 50%;
     background-color: var(--bg-surface);
     border: 1px solid var(--border-card);
@@ -652,8 +759,8 @@
     color: var(--learning-review);
   }
 
-  /* Next unlock target (opaque matte fill over contours) */
-  .trail-node.is-next {
+  /* Next unlock target: compact opaque matte circle with subtle dashed ring */
+  .trail-node.is-next .node-disc {
     background-color: var(--bg-surface);
     border: 1.5px dashed var(--border-control);
     color: var(--text-label);
@@ -663,17 +770,23 @@
     font-weight: 600;
   }
 
-  .trail-node.is-next:hover,
-  .trail-node.is-next.is-selected {
+  .trail-node.is-next:hover .node-disc,
+  .trail-node.is-next.is-selected .node-disc {
     background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
 
-  /* Locked future nodes: solid matte opaque fill so contours pass cleanly behind */
-  .trail-node.is-locked {
+  .trail-node.is-next.is-selected .node-disc {
+    border-style: solid;
+    border-width: 2px;
+    border-color: var(--accent);
+  }
+
+  /* Locked future nodes: sleek compact opaque matte circle showing only the glyph */
+  .trail-node.is-locked .node-disc {
     background-color: var(--bg-surface);
-    border: 1.5px solid var(--border-card);
+    border: 1.5px solid color-mix(in oklab, var(--border-control) 75%, var(--border-card));
     color: var(--text-secondary);
   }
 
@@ -681,68 +794,72 @@
     font-weight: 500;
   }
 
-  .trail-node.is-locked:hover,
-  .trail-node.is-locked.is-selected {
+  .trail-node.is-locked:hover .node-disc,
+  .trail-node.is-locked.is-selected .node-disc {
     background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
 
-  .node-lock-badge {
-    position: absolute;
-    left: 50%;
-    bottom: -6px;
-    transform: translateX(-50%);
-    width: 1.15rem;
-    height: 1.15rem;
-    border-radius: 50%;
-    background-color: var(--bg-base);
-    color: var(--text-secondary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
+  .trail-node.is-locked.is-selected .node-disc {
+    border: 2px solid var(--accent);
   }
 
-  .trail-node.is-locked:hover .node-lock-badge,
-  .trail-node.is-locked.is-selected .node-lock-badge,
-  .trail-node.is-next:hover .node-lock-badge,
-  .trail-node.is-next.is-selected .node-lock-badge {
-    color: var(--text-primary);
-  }
-
-  /* Side-aware cartographic inline labels placed on the open side of the canvas */
+  /* Collision-free 6-anchor cartographic labels with live pixel edge clamping */
   .trail-label {
+    --eff-dy: max(var(--label-dy, 28px), calc(var(--visual-diameter, 36px) / 2 + 7px));
     position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: 0.08rem;
     width: max-content;
-    max-width: var(--label-max, 14rem);
     pointer-events: none;
+    transition-property: none;
     font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
   }
 
-  .trail-label.side-right {
-    left: calc(100% + var(--label-offset, 12px));
-    max-width: calc(
-      (100 - var(--x-pct, 50)) * 1cqi - var(--node-diameter, var(--node-size)) / 2 -
-        var(--label-offset, 12px) - 4px
-    );
+  .trail-label.anchor-right {
+    left: calc(50% + var(--live-dx, 28px));
+    top: 50%;
+    transform: translateY(-50%);
     text-align: left;
     align-items: flex-start;
   }
 
-  .trail-label.side-left {
-    right: calc(100% + var(--label-offset, 12px));
-    max-width: calc(
-      var(--x-pct, 50) * 1cqi - var(--node-diameter, var(--node-size)) / 2 -
-        var(--label-offset, 12px) - 4px
-    );
+  .trail-label.anchor-left {
+    right: calc(50% + var(--live-dx, 28px));
+    top: 50%;
+    transform: translateY(-50%);
+    text-align: right;
+    align-items: flex-end;
+  }
+
+  .trail-label.anchor-top-right {
+    left: calc(50% + var(--live-dx, 4px));
+    bottom: calc(50% + var(--eff-dy));
+    text-align: left;
+    align-items: flex-start;
+  }
+
+  .trail-label.anchor-bottom-right {
+    left: calc(50% + var(--live-dx, 4px));
+    top: calc(50% + var(--eff-dy));
+    text-align: left;
+    align-items: flex-start;
+  }
+
+  .trail-label.anchor-top-left {
+    right: calc(50% + var(--live-dx, 4px));
+    bottom: calc(50% + var(--eff-dy));
+    text-align: right;
+    align-items: flex-end;
+  }
+
+  .trail-label.anchor-bottom-left {
+    right: calc(50% + var(--live-dx, 4px));
+    top: calc(50% + var(--eff-dy));
     text-align: right;
     align-items: flex-end;
   }
@@ -751,7 +868,7 @@
     display: inline-flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: 0.3rem;
+    gap: 0.28rem;
     font-size: var(--text-sm);
     color: var(--text-primary);
     overflow-wrap: break-word;
@@ -759,11 +876,23 @@
 
   .is-compact .trail-label-main {
     font-size: var(--text-xs);
-    gap: 0.22rem;
+    gap: 0.2rem;
   }
 
   .trail-label.side-left .trail-label-main {
     justify-content: flex-end;
+  }
+
+  .trail-label-lock {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .trail-label.is-locked.is-selected .trail-label-lock {
+    color: var(--text-primary);
   }
 
   .trail-label-step {
@@ -783,6 +912,18 @@
   .trail-label.is-locked.is-selected .trail-label-step {
     color: var(--text-primary);
     font-weight: 500;
+  }
+
+  .trail-label-head {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.24rem;
+    max-width: 100%;
+  }
+
+  .trail-label.side-left .trail-label-head {
+    justify-content: flex-end;
   }
 
   .trail-label-sep {
@@ -836,5 +977,11 @@
 
   .trail-label-sub.is-review {
     color: var(--learning-review);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .node-disc {
+      transition: none;
+    }
   }
 </style>

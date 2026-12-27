@@ -55,7 +55,7 @@ describe('course-trail geometry and unlock progress', () => {
       expect(layout.nodes).toHaveLength(39);
       expect(layout.dividers).toHaveLength(7);
       expect(layout.segments).toHaveLength(38);
-      expect(layout.nodeSize).toBeGreaterThanOrEqual(44);
+      expect(layout.nodeSize).toBeGreaterThanOrEqual(32);
 
       for (let i = 0; i < layout.segments.length; i++) {
         const seg = layout.segments[i];
@@ -71,53 +71,46 @@ describe('course-trail geometry and unlock progress', () => {
       const minX = Math.min(...xPcts);
       const maxX = Math.max(...xPcts);
       if (compact) {
-        expect(minX).toBeGreaterThanOrEqual(19.9);
-        expect(maxX).toBeLessThanOrEqual(80.1);
-        expect(minX).toBeLessThanOrEqual(26);
-        expect(maxX).toBeGreaterThanOrEqual(74);
-      } else {
-        expect(minX).toBeGreaterThanOrEqual(17.9);
-        expect(maxX).toBeLessThanOrEqual(82.1);
+        expect(minX).toBeGreaterThanOrEqual(14);
+        expect(maxX).toBeLessThanOrEqual(86);
         expect(minX).toBeLessThanOrEqual(24);
         expect(maxX).toBeGreaterThanOrEqual(76);
+      } else {
+        expect(minX).toBeGreaterThanOrEqual(12);
+        expect(maxX).toBeLessThanOrEqual(88);
+        expect(minX).toBeLessThanOrEqual(22);
+        expect(maxX).toBeGreaterThanOrEqual(78);
       }
 
-      // Labels flip cleanly onto the open side and never exceed canvas bounds.
+      // Labels use both left and right sides and never exceed canvas bounds.
       const leftLabels = layout.nodes.filter((n) => n.labelSide === 'left');
       const rightLabels = layout.nodes.filter((n) => n.labelSide === 'right');
       expect(leftLabels.length).toBeGreaterThan(8);
       expect(rightLabels.length).toBeGreaterThan(8);
 
       for (const node of layout.nodes) {
-        expect(node.diameter).toBeGreaterThanOrEqual(44);
-        expect(node.labelSide).toBe(node.xPct < 50 ? 'right' : 'left');
-        const outerR = node.diameter / 2;
-        const gap = compact ? 10 : 14;
-        if (node.labelSide === 'right') {
-          expect(node.x + outerR + gap + node.labelMaxPx).toBeLessThanOrEqual(layout.width);
-        } else {
-          expect(node.x - outerR - gap - node.labelMaxPx).toBeGreaterThanOrEqual(0);
-        }
+        expect(node.diameter).toBeGreaterThanOrEqual(32);
+        expect(node.diameter).toBeLessThanOrEqual(38);
+        expect(node.labelRect.left).toBeGreaterThanOrEqual(0);
+        expect(node.labelRect.right).toBeLessThanOrEqual(layout.width);
       }
 
-      // Cartographic tier sizing & variable stride: breathers are compact, ridges stretch.
+      // Cartographic tier sizing & arc-length stride: breathers are compact & shorter, ridges stretch.
       const breather = layout.nodes.find((n) => n.tier === 'breather')!;
       const standard = layout.nodes.find((n) => n.tier === 'standard')!;
       const ridge = layout.nodes.find((n) => n.tier === 'ridge')!;
       expect(breather.diameter).toBeLessThan(standard.diameter);
       expect(standard.diameter).toBeLessThan(ridge.diameter);
 
-      const intraStageBreatherDys = layout.nodes
+      const breatherArcs = layout.nodes
         .slice(1)
-        .filter(
-          (n, idx) => n.tier === 'breather' && n.stage.number === layout.nodes[idx].stage.number
-        )
-        .map((n) => n.y - layout.nodes[n.step - 2].y);
-      const intraStageRidgeDys = layout.nodes
+        .filter((n) => n.tier === 'breather')
+        .map((n) => n.incomingArcLength);
+      const ridgeArcs = layout.nodes
         .slice(1)
-        .filter((n, idx) => n.tier === 'ridge' && n.stage.number === layout.nodes[idx].stage.number)
-        .map((n) => n.y - layout.nodes[n.step - 2].y);
-      expect(Math.max(...intraStageBreatherDys)).toBeLessThan(Math.min(...intraStageRidgeDys));
+        .filter((n) => n.tier === 'ridge')
+        .map((n) => n.incomingArcLength);
+      expect(Math.max(...breatherArcs)).toBeLessThan(Math.min(...ridgeArcs));
 
       expect(layout.dividers.every((div) => div.x > 0 && div.x < layout.width)).toBe(true);
     }
