@@ -6,9 +6,15 @@
   import { createSessionScope } from '#lib/session-scope.ts';
   import { AUTH_STORAGE_KEYS, UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
   import { hasPendingTrainingPersistence } from '#lib/pending-training-persistence.ts';
-  import { initializeTrainingSync } from '#lib/training-sync.svelte.ts';
+  import { initializeTrainingSync, subscribeTrainingSync } from '#lib/training-sync.svelte.ts';
   import { initializeLearningSync } from '#lib/learning-sync.svelte.ts';
-  import { initializeLearningData, primeLearningData } from '#lib/learning-data-state.svelte.ts';
+  import {
+    initializeLearningData,
+    learningData,
+    primeLearningData
+  } from '#lib/learning-data-state.svelte.ts';
+  import { hasLocalTrainingProgress } from '#lib/home-redirect.ts';
+  import { writeHomeHistoryHint } from '#lib/home-history-hint.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import { reconcileSettingsWithServer } from '#lib/cwSync.ts';
   import {
@@ -19,14 +25,15 @@
   } from '#lib/seo.ts';
   import { logoutToHome } from '#lib/logout-to-home.ts';
   import { afterNavigate } from '$app/navigation';
+  import { browser } from '$app/env';
   import { page } from '$app/state';
   import {
     Dumbbell,
     Ellipsis,
-    House,
     LogIn,
     LogOut,
     Menu,
+    Radio,
     Settings,
     ShieldUser,
     User,
@@ -49,7 +56,7 @@
   import { subscribeTrainingEpoch, tryGetTrainingOwner } from '#lib/training-owner.ts';
   import LocalDataRecovery from '#lib/components/LocalDataRecovery.svelte';
   import { navigationDestination } from '#lib/navigation.ts';
-  import { noteTrainingRoute } from '#lib/whats-new.ts';
+  import { hasLegacyLearningActivity, noteTrainingRoute } from '#lib/whats-new.ts';
   import { ProfileIcon, ProgressIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -62,12 +69,26 @@
     { path: '/forum', label: m.nav_forum }
   ];
   const TAB_NAV = [
-    { path: '/', label: m.nav_home, icon: House },
+    { path: '/morse/learn', label: m.nav_learn, icon: Radio },
     { path: '/morse/practice', label: m.nav_practice, icon: Dumbbell },
     { path: '/morse/progress', label: m.nav_progress, icon: ProgressIcon },
     { path: '/more', label: m.nav_more, icon: Ellipsis }
   ];
   const isHome = $derived(page.route.id === '/' && page.status < 400);
+  let hasLocalProgress = $state(false);
+  let hasLegacyProgress = $state(false);
+  let localProgressChecked = $state(false);
+  const hasSnapshotProgress = $derived(
+    Boolean(
+      learningData.snapshot?.hasProspectiveEvidence ||
+      learningData.snapshot?.knownCharacters.length ||
+      learningData.snapshot?.history.length
+    )
+  );
+  const isReturningLearner = $derived(
+    browser && Boolean($user || hasSnapshotProgress || hasLocalProgress || hasLegacyProgress)
+  );
+  const brandPath = $derived(isReturningLearner ? '/morse/learn' : '/');
   let mobileSection = $derived(navigationDestination(page.route.id, true));
   let desktopSection = $derived(navigationDestination(page.route.id));
   let bottomNavHeight = $state(0);
@@ -143,27 +164,68 @@
     ownerError = !tryGetTrainingOwner().ok;
   });
 
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    if (!isHome) {
+      delete document.documentElement.dataset.homeHint;
+      clearTimeout(window.__morsewellHomeHintTimer);
+    }
+    if (learningData.ownerKey !== 'unclaimed') {
+      writeHomeHistoryHint(false);
+      return;
+    }
+    if (hasSnapshotProgress || hasLocalProgress || hasLegacyProgress) {
+      writeHomeHistoryHint(true);
+      return;
+    }
+    if (
+      localProgressChecked &&
+      (learningData.snapshot !== null || learningData.phase === 'failed')
+    ) {
+      writeHomeHistoryHint(false);
+    }
+  });
+
   // Begin the learning-data lifecycle during hydration so the first projection
   // starts before route components mount. This reads local storage only and
   // cannot change the prerendered markup.
   primeLearningData();
 
   onMount(() => {
+    hasLegacyProgress = hasLegacyLearningActivity();
     const unsubscribeEpoch = subscribeTrainingEpoch(refreshOwnerError);
     let stopLearningData = () => {};
     let stopTraining = () => {};
     let stopLearning = () => {};
+    let stopLocalProgressCheck = () => {};
+    let alive = true;
+    let progressCheckVersion = 0;
+    let lastRevision = '';
     try {
       stopLearningData = initializeLearningData();
       stopTraining = initializeTrainingSync();
       stopLearning = initializeLearningSync();
+      stopLocalProgressCheck = subscribeTrainingSync(({ owner, version }) => {
+        const next = `${owner}:${version}`;
+        if (lastRevision === next) return;
+        lastRevision = next;
+        const checkId = ++progressCheckVersion;
+        hasLegacyProgress = hasLegacyLearningActivity();
+        void hasLocalTrainingProgress(owner).then((found) => {
+          if (!alive || checkId !== progressCheckVersion) return;
+          hasLocalProgress = found;
+          localProgressChecked = true;
+        });
+      });
     } catch {
       // Blocked storage can throw from the runtimes' owner resolution; render
       // the recovery surface instead of an uncaught error in the layout effect.
       ownerError = true;
     }
     return () => {
+      alive = false;
       unsubscribeEpoch();
+      stopLocalProgressCheck();
       stopLearning();
       stopTraining();
       stopLearningData();
@@ -275,12 +337,12 @@
     <nav class="navbar" aria-label={m.nav_primary()}>
       <div class="navbar-inner">
         <!-- Brand -->
-        <!-- Brand is the home affordance, so "Home" is not duplicated in the links -->
+        <!-- Brand routes returning learners straight to Learn and newcomers to the Welcome page -->
         <a
-          href={href('/')}
+          href={href(brandPath)}
           class="navbar-brand"
-          title={m.nav_home()}
-          aria-current={isHome ? 'page' : undefined}
+          title={isReturningLearner ? m.nav_learn() : m.nav_home()}
+          aria-current={!isReturningLearner && isHome ? 'page' : undefined}
         >
           {SITE_NAME}
         </a>

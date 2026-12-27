@@ -43,11 +43,15 @@ test.describe('Morsewell PWA behavior', () => {
     const manifest = (await response.json()) as {
       name: string;
       short_name: string;
+      start_url: string;
+      scope: string;
       display: string;
       icons: Array<{ src: string; sizes: string; purpose: string }>;
     };
     expect(manifest.name).toBe('Morsewell');
     expect(manifest.short_name).toBe('Morsewell');
+    expect(manifest.start_url).toBe('/morse/learn');
+    expect(manifest.scope).toBe('/');
     expect(manifest.display).toBe('standalone');
     expect(manifest.icons).toEqual([
       { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

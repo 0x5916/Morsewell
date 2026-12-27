@@ -2,13 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { navigationDestination } from './navigation';
 
 describe('navigation destinations', () => {
-  it.each(['/morse/practice', '/morse/progress', '/'])('keeps %s directly reachable', (route) => {
-    expect(navigationDestination(route)).toBe(route);
-    expect(navigationDestination(route, true)).toBe(route);
+  it.each(['/morse/learn', '/morse/practice', '/morse/progress'])(
+    'keeps %s directly reachable on desktop and mobile',
+    (route) => {
+      expect(navigationDestination(route)).toBe(route);
+      expect(navigationDestination(route, true)).toBe(route);
+    }
+  );
+  it('maps guided lesson sessions under Learn on desktop and mobile', () => {
+    expect(navigationDestination('/morse/learn/session')).toBe('/morse/learn');
+    expect(navigationDestination('/morse/learn/session', true)).toBe('/morse/learn');
   });
-  it.each(['/morse/learn', '/morse/learn/session'])('groups %s under mobile Home', (route) => {
-    expect(navigationDestination(route)).toBe('/morse/learn');
-    expect(navigationDestination(route, true)).toBe('/');
+  it('maps the Welcome root only on desktop', () => {
+    expect(navigationDestination('/')).toBe('/');
+    expect(navigationDestination('/', true)).toBeNull();
   });
   it.each([
     '/morse',

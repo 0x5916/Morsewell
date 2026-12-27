@@ -138,13 +138,14 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
     }
   });
 
-  it('anchors every Stage 2..7 marker strictly at the exact arc-length midpoint between Stage k and Stage k+1 and clears all lesson labels across seeds 0..19', () => {
+  it('anchors every Stage 2..7 marker strictly at the exact arc-length midpoint between Stage k and Stage k+1, clears the trail spline, nodes, and lesson labels, and respects vertical ordering across seeds 0..19', () => {
     for (const [width, compact] of [
       [920, false],
       [720, false],
       [375, true],
       [343, true],
-      [320, true]
+      [320, true],
+      [288, true]
     ] as const) {
       for (let seed = 0; seed < 20; seed++) {
         const layout = buildTrailLayout(width, compact, seed);
@@ -154,7 +155,7 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
         expect(layout.dividers[0].y).toBeLessThan(layout.nodes[0].y);
 
         // Every stage marker box (Stage 1..7) must stay strictly clear of every lesson label box
-        const minLabelGap = compact ? 0.4 : 8;
+        const minLabelGap = compact ? 1 : 8;
         for (const div of layout.dividers) {
           for (const node of layout.nodes) {
             const gap = rectGap(div.labelRect, node.labelRect);
@@ -164,6 +165,9 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
             ).toBeGreaterThanOrEqual(minLabelGap);
           }
         }
+
+        const minSplineGap = compact ? (width >= 343 ? 8 : 5) : 12;
+        const minNodeGap = compact ? 6 : 8;
 
         for (let i = 1; i < layout.dividers.length; i++) {
           const div = layout.dividers[i];
@@ -180,22 +184,55 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
           expect(div.arcLength).toBeLessThan(nextNode.arcLength);
 
           // Stay strictly within horizontal canvas margins
-          expect(div.x).toBeGreaterThan(0);
-          expect(div.x).toBeLessThan(width);
+          expect(
+            div.labelRect.left,
+            `width=${width} seed=${seed} stage ${div.stage.number} left`
+          ).toBeGreaterThanOrEqual(0);
+          expect(
+            div.labelRect.right,
+            `width=${width} seed=${seed} stage ${div.stage.number} right`
+          ).toBeLessThanOrEqual(width);
 
-          // When the transition has meaningful vertical span, marker never drifts above prevNode
-          // or below nextNode
-          const minY = Math.min(prevNode.y, nextNode.y);
-          const maxY = Math.max(prevNode.y, nextNode.y);
-          if (maxY - minY >= 48) {
+          // Strict vertical ordering: Stage k+1 marker always sits cleanly below Stage k's last
+          // lesson (both node center and label midpoint) and above Stage k+1's first lesson.
+          const prevLabelMidY = (prevNode.labelRect.top + prevNode.labelRect.bottom) * 0.5;
+          const nextLabelMidY = (nextNode.labelRect.top + nextNode.labelRect.bottom) * 0.5;
+          expect(
+            div.y,
+            `width=${width} seed=${seed} stage ${div.stage.number} below prev node`
+          ).toBeGreaterThan(prevNode.y);
+          expect(
+            div.y,
+            `width=${width} seed=${seed} stage ${div.stage.number} below prev label mid`
+          ).toBeGreaterThan(prevLabelMidY);
+          expect(
+            div.y,
+            `width=${width} seed=${seed} stage ${div.stage.number} above next node`
+          ).toBeLessThan(nextNode.y);
+          expect(
+            div.y,
+            `width=${width} seed=${seed} stage ${div.stage.number} above next label mid`
+          ).toBeLessThan(nextLabelMidY);
+
+          // Strict clearance from the sampled trail spline itself (never grazing/crossing the curve)
+          let minSpDist = Infinity;
+          for (const sp of layout.splineSamples) {
+            const d = pointRectDist(sp.x, sp.y, div.labelRect);
+            if (d < minSpDist) minSpDist = d;
+          }
+          expect(
+            minSpDist,
+            `width=${width} seed=${seed} stage ${div.stage.number} spline clearance`
+          ).toBeGreaterThanOrEqual(minSplineGap);
+
+          // Strict clearance from every neighboring waypoint circle
+          for (const node of layout.nodes) {
+            const nodeR = Math.max(compact ? 25 : 28, node.diameter / 2);
+            const dNode = pointRectDist(node.x, node.y, div.labelRect) - nodeR;
             expect(
-              div.y,
-              `width=${width} seed=${seed} stage ${div.stage.number} y >= minY`
-            ).toBeGreaterThanOrEqual(minY - 4);
-            expect(
-              div.y,
-              `width=${width} seed=${seed} stage ${div.stage.number} y <= maxY`
-            ).toBeLessThanOrEqual(maxY + 4);
+              dNode,
+              `width=${width} seed=${seed} stage ${div.stage.number} vs node ${node.step} circle`
+            ).toBeGreaterThanOrEqual(minNodeGap);
           }
         }
       }

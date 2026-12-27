@@ -47,7 +47,8 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { tick } from 'svelte';
-  import { ChevronDown } from '@lucide/svelte';
+  import { ArrowRight, ChevronDown } from '@lucide/svelte';
+  import { MorseTableIcon } from '#lib/navigation-icons.ts';
   let scrollRegion = $state<HTMLDivElement>();
   let filterControl = $state<HTMLSelectElement>();
   const filter = $derived(
@@ -258,19 +259,26 @@
             {/if}
           </p>
         </div>
-        {#if showFilter}<label class="character-filter">
-            <span class="sr-only">{m.progress_character_filter()}</span>
-            <select
-              class="select"
-              bind:this={filterControl}
-              bind:value={() => filter, (value) => void changeFilter(value)}
-            >
-              <option value="all">{m.history_all()}</option>
-              <option value="not-met">{m.learning_current_notmet()}</option>
-              <option value="met">{m.learning_current_met()}</option>
-              <option value="stale">{m.learning_current_stale()}</option>
-            </select>
-          </label>{/if}
+        <div class="characters-toolbar-actions">
+          <a class="link-quiet morse-table-link" href={localizedHref('/morse')}>
+            <MorseTableIcon size={15} aria-hidden="true" />
+            <span>{m.morse_title()}</span>
+            <ArrowRight size={14} aria-hidden="true" />
+          </a>
+          {#if showFilter}<label class="character-filter">
+              <span class="sr-only">{m.progress_character_filter()}</span>
+              <select
+                class="select"
+                bind:this={filterControl}
+                bind:value={() => filter, (value) => void changeFilter(value)}
+              >
+                <option value="all">{m.history_all()}</option>
+                <option value="not-met">{m.learning_current_notmet()}</option>
+                <option value="met">{m.learning_current_met()}</option>
+                <option value="stale">{m.learning_current_stale()}</option>
+              </select>
+            </label>{/if}
+        </div>
       </div>
       {#if snapshot.confusions.length}
         <section class="characters-confusions">
@@ -486,6 +494,15 @@
     flex-wrap: wrap;
     gap: var(--space-3) var(--space-5);
   }
+  .characters-toolbar-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+  .morse-table-link {
+    white-space: nowrap;
+  }
   .characters-heading-group {
     display: flex;
     flex-direction: column;
@@ -553,6 +570,9 @@
     width: 100%;
   }
   @media (max-width: 639px) {
+    .characters-toolbar-actions {
+      width: 100%;
+    }
     .character-filter {
       flex: 1 1 100%;
     }

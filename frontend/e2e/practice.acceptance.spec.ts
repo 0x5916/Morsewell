@@ -360,7 +360,7 @@ test.describe('saving a passage after switching accounts on a phone', () => {
     await expect.poll(() => readSessionCount(page)).toBe(1);
     await expect.poll(() => readCopyCheckpoint(page)).toBeNull();
     await save.tap();
-    await expect(page).toHaveURL(/\/en$/);
+    await expect(page).toHaveURL(/\/en\/morse\/learn$/);
     await expect
       .poll(() => readCopyCheckpoint(page, EVIDENCE_DB, `account:${accountId}`))
       .toMatchObject({ draft: 'KM RR' });

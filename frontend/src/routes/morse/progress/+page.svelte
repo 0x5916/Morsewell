@@ -44,8 +44,9 @@
 <script lang="ts">
   import { browser } from '$app/env';
   import { page } from '$app/state';
+  let hydrated = $state(false);
   const view = $derived(
-    browser && ['characters', 'history'].includes(page.url.searchParams.get('view') ?? '')
+    hydrated && ['characters', 'history'].includes(page.url.searchParams.get('view') ?? '')
       ? page.url.searchParams.get('view')
       : 'overview'
   );
@@ -57,7 +58,8 @@
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
   import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
   import { onMount } from 'svelte';
-  import { CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
+  import { ArrowRight, CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
+  import { MorseTableIcon } from '#lib/navigation-icons.ts';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import InfoTip from '#lib/components/InfoTip.svelte';
   import { getTrainingOwner, subscribeTrainingSync } from '#lib/training-sync.svelte.ts';
@@ -216,6 +218,7 @@
   }
 
   onMount(() => {
+    hydrated = true;
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync((state) => {
@@ -310,6 +313,13 @@
           <a class="btn-primary" href={localizedHref('/morse/learn')}
             >{m.progress_return_course()}</a
           >
+          {#if view === 'characters'}
+            <a class="link-quiet" href={localizedHref('/morse')}>
+              <MorseTableIcon size={15} aria-hidden="true" />
+              <span>{m.morse_title()}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </a>
+          {/if}
         </section>
       {:else}
         {#if view === 'overview' && resumeAction}
@@ -370,6 +380,13 @@
             <a class={resumeAction ? 'link' : 'btn-primary'} href={localizedHref('/morse/learn')}
               >{m.progress_return_course()}</a
             >
+            {#if view === 'characters'}
+              <a class="link-quiet" href={localizedHref('/morse')}>
+                <MorseTableIcon size={15} aria-hidden="true" />
+                <span>{m.morse_title()}</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </a>
+            {/if}
           </section>
         {/if}
         {#if view === 'overview' && characterRecords.length && learningData.snapshot.hasMixedCheckHistory}

@@ -32,7 +32,12 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     if (invite) await expect(projectLinks.getByRole('link').last()).toHaveAttribute('href', invite);
 
     await page.goto('/en/more', { waitUntil: 'networkidle' });
-    await expect(footer.getByRole('link')).toHaveText(['About', 'GitHub', ...discord]);
+    await expect(footer.getByRole('link')).toHaveText([
+      'Morse table',
+      'About',
+      'GitHub',
+      ...discord
+    ]);
     if (invite) await expect(footer.getByRole('link').last()).toHaveAttribute('href', invite);
 
     await page.setViewportSize({ width: 375, height: 844 });
@@ -201,9 +206,12 @@ test('a previous release auto-opens once and dismissal persists locally', async 
   await expect(modal).toBeVisible();
 });
 
-test('legacy lesson progress identifies an existing learner', async ({ page }) => {
+test('legacy lesson progress identifies an existing learner and redirects to Learn', async ({
+  page
+}) => {
   await page.addInitScript(() => localStorage.setItem('learn.lesson', '4'));
   await page.goto('/en');
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
   await expect(page.getByRole('dialog', { name: 'What’s new' })).toBeVisible();
 });
 
@@ -219,7 +227,7 @@ test('training suppresses automatic announcements until the next Home visit', as
   await expect(modal).toBeVisible();
 });
 
-test('a lesson session suppresses automatic announcements on the following Home visit', async ({
+test('a lesson session suppresses automatic announcements on the following Learn visit', async ({
   page
 }) => {
   await page.addInitScript(() => localStorage.setItem('morsewell.whats-new', 'v0.0.9'));
@@ -230,8 +238,6 @@ test('a lesson session suppresses automatic announcements on the following Home 
   const dialog = page.getByRole('alertdialog');
   await dialog.getByRole('button', { name: 'End session', exact: true }).click();
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
-  await page.locator('.navbar-brand').click();
-  await expect(page).toHaveURL(/\/en$/);
   await expect(modal).toHaveCount(0);
   await page.reload({ waitUntil: 'networkidle' });
   await expect(modal).toBeVisible();

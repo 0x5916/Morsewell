@@ -118,7 +118,7 @@ describe('Morsewell PWA assets', () => {
   it('declares the approved install name and icon set', () => {
     expect(manifest.name).toBe('Morsewell');
     expect(manifest.short_name).toBe('Morsewell');
-    expect(manifest.start_url).toBe('/');
+    expect(manifest.start_url).toBe('/morse/learn');
     expect(manifest.scope).toBe('/');
     expect(manifest.display).toBe('standalone');
     expect(manifest.background_color).toBe('#F5F5F5');

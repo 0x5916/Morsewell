@@ -297,7 +297,7 @@ async function generate() {
     description:
       'Morsewell — Learn the code. Communicate well. Practice Morse by ear with free Koch lessons.',
     id: '/',
-    start_url: '/',
+    start_url: '/morse/learn',
     scope: '/',
     display: 'standalone',
     background_color: SOCIAL_PAPER.toUpperCase(),

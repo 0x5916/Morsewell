@@ -12,7 +12,7 @@ async function login(page: Page, username: string) {
   await page.getByLabel('Username or Email').fill(username);
   await page.locator('[autocomplete="current-password"]').fill(password);
   await page.getByRole('button', { name: 'Login', exact: true }).click();
-  await expect(page).toHaveURL(base + '/en');
+  await expect(page).toHaveURL(base + '/en/morse/learn');
 }
 async function access(page: Page, expected: number) {
   const statuses = await page.evaluate(async (id) => {
@@ -82,11 +82,11 @@ try {
           (key) => key.startsWith('learn.lesson.account:') && localStorage.getItem(key) === '1'
         )
       );
-      const dashboard = page.getByRole('heading', { name: 'Your training', exact: true });
-      await expect(dashboard).toBeVisible();
+      const learnHeading = page.getByRole('heading', { name: 'Learn', level: 1 });
+      await expect(learnHeading).toBeAttached();
       await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
       await page.reload();
-      await expect(dashboard).toBeVisible();
+      await expect(learnHeading).toBeAttached();
       expect(await page.evaluate(() => localStorage.getItem('morsewell.whats-new'))).toBeNull();
       await expect(page.getByRole('dialog', { name: 'What’s new' })).toHaveCount(0);
       if (viewport.width > 800) {

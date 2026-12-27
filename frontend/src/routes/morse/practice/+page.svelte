@@ -109,9 +109,9 @@
       if (owner !== getTrainingOwner()) return;
       if (!(await copyStore.flushForDeparture()) || destroyed || owner !== getTrainingOwner())
         return;
-      // Reopen Home in a fresh document after the checkpoint write succeeds.
+      // Reopen Learn in a fresh document after the checkpoint write succeeds.
       allowUnload = true;
-      window.location.assign(localizedHref('/'));
+      window.location.assign(localizedHref('/morse/learn'));
     } finally {
       confirming = false;
     }
@@ -393,7 +393,7 @@
         onCheckpoint={copyStore.checkpoint}
         bind:this={practice}
         {...defaults}
-        onFinish={() => void goto(localizedHref('/'))}
+        onFinish={() => void goto(localizedHref('/morse/learn'))}
         onStart={() => {
           attemptOwner ??= getTrainingOwner();
         }}

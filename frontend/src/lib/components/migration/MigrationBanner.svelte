@@ -449,13 +449,6 @@
     align-items: center;
   }
 
-  :global(.page-content--home:has(.home-dashboard)) .compact {
-    max-width: var(--max-width-narrow);
-    margin-top: var(--space-5);
-    padding-top: 0;
-    border-top: 0;
-  }
-
   .compact-copy {
     grid-area: 1 / 1;
     display: flex;
@@ -502,10 +495,6 @@
     .compact {
       align-items: start;
       margin-bottom: var(--space-4);
-    }
-
-    :global(.page-content--home:has(.home-dashboard)) .compact {
-      margin-top: var(--space-4);
     }
   }
 

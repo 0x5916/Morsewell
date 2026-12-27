@@ -1041,6 +1041,22 @@ function evaluateCandidate(
     }
   }
 
+  // Hard constraint 5: Comfortable downward vertical drop across every Stage 2..7
+  // boundary so stage markers always sit cleanly below Stage k's last lesson and
+  // above Stage k+1's first lesson with generous clearance from the trail curve.
+  if (valid) {
+    const minStageDrop = compact ? 80 : 52;
+    for (let sIdx = 1; sIdx < KOCH_STAGES.length; sIdx++) {
+      const stage = KOCH_STAGES[sIdx];
+      const prevNode = nodeSamples[stage.startStep - 2];
+      const nextNode = nodeSamples[stage.startStep - 1];
+      if (nextNode.y - prevNode.y < minStageDrop) {
+        valid = false;
+        break;
+      }
+    }
+  }
+
   // Comfort scoring (higher is better):
   // 1. Low integrated curvature jerk sum((dKappa)^2)
   let jerkSqSum = 0;
@@ -1242,7 +1258,7 @@ function selectBestComfortCurve(
 
   // Rare fallback scan if all 16 primary attempts tripped a tight constraint
   if (!bestValid) {
-    for (let attempt = maxPrimaryAttempts; attempt < 32; attempt++) {
+    for (let attempt = maxPrimaryAttempts; attempt < 64; attempt++) {
       const candidateSeed = mixSeed(seed, attempt);
       const cand = evaluateCandidate(width, compact, physics, candidateSeed, seed);
       if (cand.valid) {
@@ -1530,11 +1546,16 @@ function chooseCollisionFreeLabel(
           const nextY = nodeSamples[hint.nextIdx].y;
           const bandTop = Math.min(prevY, nextY);
           const bandBot = Math.max(prevY, nextY);
-          // Discourage sticking a top/bottom label straight into the narrow vertical gap
-          // between Stage k's last lesson and Stage k+1's first lesson.
+          // Keep Stage k's last lesson label out of the bottom transition gap and
+          // Stage k+1's first lesson label out of the top transition gap so the
+          // stage marker sits cleanly in vertical order between them.
           const labelMidY = (top + bottom) * 0.5;
-          if (!isHorizontal && labelMidY > bandTop + 2 && labelMidY < bandBot - 2) {
-            score += 3200;
+          if (hint.prevIdx === nodeIdx && !isHorizontal && !isTop) {
+            score += 20000;
+          } else if (hint.nextIdx === nodeIdx && !isHorizontal && isTop) {
+            score += 20000;
+          } else if (!isHorizontal && labelMidY > bandTop + 2 && labelMidY < bandBot - 2) {
+            score += 4800;
           }
         }
       }
@@ -1591,9 +1612,9 @@ function placeStageDividers(
   totalHeight: number,
   compact: boolean
 ): TrailStageDivider[] {
-  const estHalfW = compact ? Math.min(72, Math.floor(width * 0.23)) : 90;
-  const safeMargin = compact ? estHalfW + 6 : 102;
-  const estHalfH = 14;
+  const estHalfW = compact ? Math.min(76, Math.floor(width * 0.24)) : 94;
+  const safeMargin = compact ? estHalfW + 6 : 104;
+  const estHalfH = compact ? 13 : 15;
 
   const makeDividerRect = (cx: number, cy: number): LabelRect => ({
     left: cx - estHalfW,
@@ -1663,6 +1684,10 @@ function placeStageDividers(
     return bestS;
   };
 
+  const minSplineClear = compact ? 9 : 12;
+  const xSpan = Math.max(0, width - 2 * safeMargin);
+  const xStep = compact ? 8 : 16;
+
   for (let sIdx = 1; sIdx < KOCH_STAGES.length; sIdx++) {
     const stage = KOCH_STAGES[sIdx];
     const prevNode = nodes[stage.startStep - 2];
@@ -1677,56 +1702,67 @@ function placeStageDividers(
     const minPairY = Math.min(prevNode.y, nextNode.y);
     const maxPairY = Math.max(prevNode.y, nextNode.y);
     const verticalSpan = maxPairY - minPairY;
+    const prevLabelMidY = (prevNode.labelRect.top + prevNode.labelRect.bottom) * 0.5;
+    const nextLabelMidY = (nextNode.labelRect.top + nextNode.labelRect.bottom) * 0.5;
+    // Keep every Stage 2..7 marker unmistakably below Stage k's last lesson
+    // and unmistakably above Stage k+1's first lesson (never horizontally level).
+    const verticalPad = verticalSpan >= 72 ? 20 : verticalSpan >= 52 ? 12 : 4;
+    const orderFloorY = Math.max(minPairY + verticalPad, prevLabelMidY + verticalPad);
+    const orderCeilY = Math.min(maxPairY - verticalPad, nextLabelMidY - verticalPad);
+    const idealY =
+      orderFloorY <= orderCeilY
+        ? clamp(midPt.y, orderFloorY, orderCeilY)
+        : (minPairY + maxPairY) * 0.5;
 
     let bestX = Math.round(clamp(midPt.x, safeMargin, width - safeMargin));
-    let bestY = Math.round(midPt.y);
+    let bestY = Math.round(idealY);
     let bestScore = Infinity;
 
-    // Candidate pockets anchored around the exact midpoint:
-    // 1) Normal off-curve pockets at midPt and nearby transition points strictly inside [0.3, 0.7]
     const candidates: Array<{ cx: number; cy: number; baseCost: number }> = [];
 
-    for (const frac of [0.5, 0.4, 0.6, 0.32, 0.68]) {
+    // 1) Normal off-curve pockets anchored around the exact midpoint
+    for (const frac of [0.5, 0.42, 0.58, 0.35, 0.65]) {
       const pt =
         frac === 0.5 ? midPt : sampleLutAtLength(lut, pieces, prevNode.arcLength + spanS * frac);
-      const fracPenalty = Math.abs(frac - 0.5) * 140;
-      for (const distOff of [24, 34, 46, 60, 76, 94]) {
+      const fracPenalty = Math.abs(frac - 0.5) * 120;
+      for (const distOff of [28, 40, 54, 70, 88, 108]) {
         for (const sign of [1, -1]) {
           candidates.push({
             cx: clamp(pt.x + pt.nx * sign * distOff, safeMargin, width - safeMargin),
             cy: pt.y + pt.ny * sign * distOff,
-            baseCost: distOff * 0.35 + fracPenalty
+            baseCost: distOff * 0.3 + fracPenalty
           });
         }
       }
     }
 
-    // 2) Horizontal corridor search at midPt.y and gentle vertical nudges strictly inside the
-    //    Stage k -> Stage k+1 vertical span so tight mobile pockets always find open space.
-    const yLo = verticalSpan >= 42 ? minPairY + 6 : midPt.y - 36;
-    const yHi = verticalSpan >= 42 ? maxPairY - 6 : midPt.y + 36;
-    const clampedMidY = clamp(midPt.y, yLo, yHi);
-    const dyOffsets = [0, -8, 8, -16, 16, -24, 24, -34, 34, -44, 44];
-    const dxOffsets = [0, 28, -28, 56, -56, 84, -84, 114, -114, 148, -148, 184, -184];
+    // 2) Dense 2D corridor sweep across the strictly ordered vertical band between
+    //    Stage k's last lesson and Stage k+1's first lesson so every seed finds a
+    //    collision-free, spline-clear pocket.
+    const bandYLo = Math.max(52, verticalSpan >= 36 ? minPairY + 4 : midPt.y - 36);
+    const bandYHi = Math.min(totalHeight - 24, verticalSpan >= 36 ? maxPairY - 4 : midPt.y + 36);
+    const yStep = 3;
+    const xs: number[] = [];
+    if (xSpan <= 0) {
+      xs.push(width * 0.5);
+    } else {
+      for (let cx = safeMargin; cx <= width - safeMargin + 0.5; cx += xStep) {
+        xs.push(clamp(cx, safeMargin, width - safeMargin));
+      }
+      if (xs[xs.length - 1] < width - safeMargin - 0.5) {
+        xs.push(width - safeMargin);
+      }
+    }
 
-    for (const dyOff of dyOffsets) {
-      const cy = clamp(clampedMidY + dyOff, yLo, yHi);
-      const yCost = Math.abs(cy - midPt.y) * 0.9;
-      for (const dxOff of dxOffsets) {
-        const cx = clamp(midPt.x + dxOff, safeMargin, width - safeMargin);
+    for (let cy = bandYLo; cy <= bandYHi + 0.5; cy += yStep) {
+      const clampedY = clamp(cy, bandYLo, bandYHi);
+      const yCost = Math.abs(clampedY - idealY) * 1.1;
+      for (let xi = 0; xi < xs.length; xi++) {
+        const cx = xs[xi];
         candidates.push({
           cx,
-          cy,
-          baseCost: Math.abs(cx - midPt.x) * 0.28 + yCost + 4
-        });
-      }
-      // Also probe evenly spaced safe corridor anchors across the full horizontal width
-      for (let t = 0; t <= 4; t++) {
-        const anchorX = safeMargin + ((width - 2 * safeMargin) * t) / 4;
-        candidates.push({
-          cx: clamp(anchorX, safeMargin, width - safeMargin),
-          cy,
-          baseCost: Math.abs(anchorX - midPt.x) * 0.3 + yCost + 8
+          cy: clampedY,
+          baseCost: Math.abs(cx - midPt.x) * 0.25 + yCost + 4
         });
       }
     }
@@ -1741,52 +1777,66 @@ function placeStageDividers(
       // Prefer staying visually tethered near the transition arc between prevNode and nextNode
       const nearestS = nearestArcLength(cx, cy, prevNode.arcLength, nextNode.arcLength);
       if (nearestS <= prevNode.arcLength + 4 || nearestS >= nextNode.arcLength - 4) {
-        score += 2400;
+        score += 1800;
       } else {
         const relOffset = Math.abs(nearestS - midS) / Math.max(1, spanS * 0.5);
-        score += relOffset * 80;
+        score += relOffset * 70;
       }
 
-      // Never drift vertically above the earlier lesson or below the later lesson
-      // when the transition spans vertical space
+      // Hard guard 1: Strict vertical ordering — never render above or level with Stage k's
+      // last lesson or its label midpoint, and never below or level with Stage k+1's first lesson.
       if (verticalSpan >= 36) {
-        if (cy < minPairY + 2) score += 90000 + (minPairY + 2 - cy) * 320;
-        if (cy > maxPairY - 2) score += 90000 + (cy - (maxPairY - 2)) * 320;
+        if (cy < minPairY + 6) score += 300000 + (minPairY + 6 - cy) * 1400;
+        if (cy > maxPairY - 6) score += 300000 + (cy - (maxPairY - 6)) * 1400;
+        if (cy < prevLabelMidY + 6) score += 280000 + (prevLabelMidY + 6 - cy) * 1200;
+        if (cy > nextLabelMidY - 6) score += 280000 + (cy - (nextLabelMidY - 6)) * 1200;
+        if (cy < minPairY + verticalPad) score += 60000 + (minPairY + verticalPad - cy) * 600;
+        if (cy > maxPairY - verticalPad) score += 60000 + (cy - (maxPairY - verticalPad)) * 600;
+        if (cy < prevLabelMidY + verticalPad)
+          score += 55000 + (prevLabelMidY + verticalPad - cy) * 500;
+        if (cy > nextLabelMidY - verticalPad)
+          score += 55000 + (cy - (nextLabelMidY - verticalPad)) * 500;
+        // Prefer full vertical separation from prevNode's label bottom & nextNode's label top
+        if (rect.top < prevNode.labelRect.bottom + 2) {
+          score += 2400 + (prevNode.labelRect.bottom + 2 - rect.top) * 110;
+        }
+        if (rect.bottom > nextNode.labelRect.top - 2) {
+          score += 2400 + (rect.bottom - (nextNode.labelRect.top - 2)) * 110;
+        }
       }
 
-      // Hard guard: keep trail spline cleanly outside the stage label text box
+      // Hard guard 2: Keep trail spline strictly clear of the stage label pill
       let minSpDist = Infinity;
       for (let k = 0; k < collisionPolyline.length; k++) {
         const sp = collisionPolyline[k];
-        if (Math.abs(sp.y - cy) > estHalfH + 18) continue;
+        if (Math.abs(sp.y - cy) > estHalfH + 26) continue;
         const dSp = pointRectDist(sp.x, sp.y, rect);
         if (dSp < minSpDist) minSpDist = dSp;
       }
-      if (minSpDist < 3) {
-        score += 18000 + (3 - minSpDist) * 1200;
-      } else if (minSpDist < 10) {
-        score += (10 - minSpDist) * 420;
+      if (minSpDist < minSplineClear) {
+        score += 240000 + (minSplineClear - minSpDist) * 4500;
+      } else if (minSpDist < minSplineClear + 8) {
+        score += (minSplineClear + 8 - minSpDist) * 280;
       }
 
-      // Hard guard: avoid all 39 node circles AND all placed lesson label bounding boxes
-      // with generous vertical & horizontal breathing room
+      // Hard guard 3: Avoid all 39 node circles AND all placed lesson label bounding boxes
       for (const n of nodes) {
         if (Math.abs(n.y - cy) > 150) continue;
         const nodeR = Math.max(compact ? 25 : 28, n.diameter / 2);
         const dNode = pointRectDist(n.x, n.y, rect);
         if (dNode < nodeR + 8) {
-          score += 24000 + (nodeR + 8 - dNode) * 380;
+          score += 220000 + (nodeR + 8 - dNode) * 2400;
         } else if (dNode < nodeR + 16) {
-          score += (nodeR + 16 - dNode) * 140;
+          score += (nodeR + 16 - dNode) * 160;
         }
 
         const labelGap = rectGap(rect, n.labelRect);
         if (labelGap <= 0) {
-          score += 75000;
-        } else if (labelGap < 10) {
-          score += 32000 + (10 - labelGap) * 1600;
-        } else if (labelGap < 20) {
-          score += (20 - labelGap) * 200;
+          score += 260000;
+        } else if (labelGap < 8) {
+          score += 110000 + (8 - labelGap) * 3200;
+        } else if (labelGap < 16) {
+          score += (16 - labelGap) * 200;
         }
       }
 
@@ -1794,9 +1844,9 @@ function placeStageDividers(
       for (const prevDiv of dividers) {
         const divGap = rectGap(rect, prevDiv.labelRect);
         if (divGap <= 0) {
-          score += 24000;
+          score += 140000;
         } else if (divGap < 12) {
-          score += 6000 + (12 - divGap) * 400;
+          score += 20000 + (12 - divGap) * 600;
         }
       }
 

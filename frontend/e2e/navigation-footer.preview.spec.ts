@@ -164,7 +164,7 @@ for (const theme of ['light', 'dark'] as const)
           const bottom = page.locator('.bottom-nav');
           await expect(bottom).toBeVisible();
           await expect(bottom.getByRole('link')).toHaveText([
-            'Home',
+            'Learn',
             'Practice',
             'Progress',
             'More'
@@ -191,7 +191,7 @@ for (const theme of ['light', 'dark'] as const)
         } else {
           await expect(page.locator('.navbar-brand')).toBeVisible();
           await expect(footer).toBeVisible();
-          await expect(footer.getByRole('link')).toHaveText(['About', 'GitHub']);
+          await expect(footer.getByRole('link')).toHaveText(['Morse table', 'About', 'GitHub']);
           await expect(footer).not.toContainText('Learn Morse code the smart way');
           await expect(page.locator('.bottom-nav')).toBeHidden();
           if (path === '/login') {
@@ -218,11 +218,12 @@ test('localized Home routes update the shell during client navigation', async ({
     await expect(page).toHaveURL(new RegExp(`/${locale}/morse/practice$`));
     await expect(page.locator('.navbar-mobile')).toHaveCount(0);
     await expect(page.locator('.site-footer--full')).toHaveCount(0);
-    const home = page.locator(`.bottom-nav a[href="/${locale}"]`);
-    await expect(home).toBeVisible();
-    await home.click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}$`));
-    await expect(page.locator('.navbar-mobile button')).toBeVisible();
+    const learn = page.locator(`.bottom-nav a[href="/${locale}/morse/learn"]`);
+    await expect(learn).toBeVisible();
+    await learn.click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}/morse/learn$`));
+    await expect(learn).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.bottom-nav')).toBeVisible();
     await expect(page.getByRole('contentinfo')).toBeHidden();
   }
   await page.goto('/', { waitUntil: 'networkidle' });
@@ -230,13 +231,17 @@ test('localized Home routes update the shell during client navigation', async ({
   await expect(page.getByRole('contentinfo')).toBeHidden();
 });
 
-test('internal More navigation still reaches Learn, Forum and account settings', async ({
+test('internal More navigation reaches Morse table, Forum and account settings without duplicating Learn', async ({
   page
 }) => {
   await page.setViewportSize({ width: 375, height: 844 });
   await page.goto('/en/morse/practice', { waitUntil: 'networkidle' });
+  await page.locator('.bottom-nav').getByRole('link', { name: 'More', exact: true }).click();
+  await expect(page.locator('main').getByRole('link', { name: 'Learn', exact: true })).toHaveCount(
+    0
+  );
   for (const [label, path] of [
-    ['Learn', '/morse/learn'],
+    ['Morse table', '/morse'],
     ['Forum', '/forum'],
     ['Settings', '/settings']
   ]) {

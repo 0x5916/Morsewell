@@ -90,7 +90,9 @@
   import SavedSessions from '#lib/components/learning/SavedSessions.svelte';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
+  import WhatsNew from '#lib/components/WhatsNew.svelte';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
+  import { consumeTrainingVisit, hasLegacyLearningActivity } from '#lib/whats-new.ts';
 
   const CHAR_TOKEN = '\u0000';
 
@@ -125,6 +127,22 @@
   let sessionActionPending = $state(false);
   let sessionActionError = $state('');
   let loadedOwner: string | null = initialOwner && retained ? initialOwner : null;
+  let legacyActivity = $state(false);
+  let afterTraining = $state(false);
+  const learningSettled = $derived(
+    learningData.snapshot !== null || learningData.phase === 'failed'
+  );
+  const hasExistingActivity = $derived(
+    Boolean(
+      legacyActivity ||
+      hasAttempts ||
+      savedSessions.length > 0 ||
+      inProgressSession ||
+      learningData.snapshot?.hasProspectiveEvidence ||
+      learningData.snapshot?.knownCharacters.length
+    )
+  );
+  const hasActiveTraining = $derived(Boolean(inProgressSession || savedSessions.length > 0));
 
   async function discardSaved(entry: SessionCheckpoint) {
     if (sessionActionPending) return;
@@ -299,7 +317,7 @@
       reviewChars = guidance.reviewChars;
       courseComplete = guidance.courseComplete;
       hasAttempts = attemptCount > 0;
-      savedSessions = checkpoints.filter((c) => c.kind === 'guided');
+      savedSessions = checkpoints;
       inProgressSession =
         unfinished && !savedSessions.some((c) => c.id === unfinished.id) ? unfinished : null;
       suggestedStep =
@@ -347,6 +365,8 @@
 
   onMount(() => {
     mounted = true;
+    legacyActivity = hasLegacyLearningActivity();
+    afterTraining = consumeTrainingVisit();
     try {
       const savedSeed = window.localStorage.getItem(ROUTE_SEED_STORAGE_KEY);
       if (savedSeed !== null) {
@@ -430,6 +450,14 @@
 <svelte:head>
   <title>{m.nav_learn()} · {SITE_NAME}</title>
 </svelte:head>
+
+<WhatsNew
+  automatic
+  ready={!loading && learningSettled}
+  hasActivity={hasExistingActivity}
+  activeTraining={hasActiveTraining}
+  {afterTraining}
+/>
 
 {#snippet lessonHero(secondary: boolean)}
   <LearnHero

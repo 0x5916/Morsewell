@@ -73,6 +73,7 @@
     {:else}
       <div class="project"><span>{SITE_NAME}</span></div>
       <div class="footer-minimal-links">
+        <a href={href('/morse')}>{m.morse_title()}</a>
         <a href={href('/about')}>{m.nav_about()}</a>
         <a href={GITHUB_URL} rel="noopener noreferrer" target="_blank">{m.footer_link_github()}</a>
         <DiscordInvite />

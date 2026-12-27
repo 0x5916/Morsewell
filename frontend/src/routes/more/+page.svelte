@@ -11,8 +11,7 @@
     Settings,
     ShieldUser,
     SlidersHorizontal,
-    UserPlus,
-    Radio
+    UserPlus
   } from '@lucide/svelte';
   import { getAdminMailSession } from '#lib/admin-mail.svelte.ts';
   import { user } from '#lib/auth.ts';
@@ -27,10 +26,7 @@
   const groups = $derived([
     {
       label: m.more_app_section,
-      links: [
-        { path: '/morse/learn', label: m.nav_learn, icon: Radio },
-        { path: '/morse', label: m.morse_title, icon: MorseTableIcon }
-      ]
+      links: [{ path: '/morse', label: m.morse_title, icon: MorseTableIcon }]
     },
     {
       label: m.more_community_section,
