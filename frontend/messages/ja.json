@@ -1017,5 +1017,8 @@
   "learn_terrain_first_punctuation": "急な登り・最初の記号",
   "learn_terrain_first_digit": "急な登り・最初の数字",
   "learn_terrain_longer_rhythm": "急な登り・長めのリズム",
-  "learn_terrain_similar_rhythm": "急な登り・{character} に似たリズム"
+  "learn_terrain_similar_rhythm": "急な登り・{character} に似たリズム",
+  "learn_new_route": "新しいルート",
+  "learn_new_route_aria": "コースマップの新しいルートを作成",
+  "learn_new_route_announced": "コースマップを新しいルートに更新しました。"
 }

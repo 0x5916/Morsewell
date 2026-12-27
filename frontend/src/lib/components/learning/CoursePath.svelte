@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { ArrowUp, ArrowDown } from '@lucide/svelte';
+  import { ArrowUp, ArrowDown, Compass } from '@lucide/svelte';
   import { LESSONS } from '../../training/sequence';
   import type { CharacterMastery } from '../../training/v2/types';
+  import { DEFAULT_ROUTE_SEED } from './course-trail';
   import CourseTrailMap from './CourseTrailMap.svelte';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -18,8 +19,10 @@
     remainingMasteries?: readonly CharacterMastery[];
     suggestedStep?: number;
     courseComplete?: boolean;
+    routeSeed?: number;
     onSelectStep: (step: number) => void;
     onPreviewLocked?: (step: number) => void;
+    onNewRoute?: () => void;
   }
 
   let {
@@ -33,13 +36,16 @@
     remainingMasteries = [],
     suggestedStep,
     courseComplete = false,
+    routeSeed = DEFAULT_ROUTE_SEED,
     onSelectStep = () => {},
-    onPreviewLocked
+    onPreviewLocked,
+    onNewRoute
   }: Props = $props();
 
   let trailMapRef = $state<CourseTrailMap | null>(null);
   let activeOffscreen = $state(false);
   let activeAbove = $state(false);
+  let routeChangedCount = $state(0);
 
   let coursePercent = $derived(
     Math.max(0, Math.min(100, Math.round((unlockedStep / LESSONS.length) * 100)))
@@ -48,6 +54,11 @@
   function handleJumpCurrent() {
     onSelectStep(currentStep);
     trailMapRef?.scrollToActive(true);
+  }
+
+  function handleNewRouteClick() {
+    routeChangedCount += 1;
+    onNewRoute?.();
   }
 </script>
 
@@ -78,6 +89,24 @@
         <div class="course-progress-track" aria-hidden="true">
           <div class="course-progress-fill" style:width={`${coursePercent}%`}></div>
         </div>
+        {#if onNewRoute}
+          <div class="course-progress-actions">
+            <button
+              type="button"
+              class="btn-ghost course-reroll-btn"
+              aria-label={m.learn_new_route_aria()}
+              onclick={handleNewRouteClick}
+            >
+              <Compass size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>{m.learn_new_route()}</span>
+            </button>
+          </div>
+          <p class="sr-only" role="status" aria-live="polite">
+            {#if routeChangedCount > 0}
+              {m.learn_new_route_announced()}
+            {/if}
+          </p>
+        {/if}
       </div>
     {/if}
   </aside>
@@ -93,6 +122,7 @@
         {remainingMasteries}
         {suggestedStep}
         {courseComplete}
+        {routeSeed}
         {onSelectStep}
         {onPreviewLocked}
         onActiveVisibilityChange={({ offscreen, above }) => {
@@ -207,6 +237,25 @@
     background-color: var(--accent);
     border-radius: var(--radius-xs);
     transition: width var(--transition-base) var(--ease-smooth);
+  }
+
+  .course-progress-actions {
+    display: flex;
+    align-items: center;
+    margin-top: var(--space-2);
+  }
+
+  .course-reroll-btn {
+    min-height: 2.75rem;
+    padding: 0 0.85rem;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .course-reroll-btn:hover:not(:disabled),
+  .course-reroll-btn:focus-visible {
+    color: var(--text-primary);
   }
 
   .course-trail-column {

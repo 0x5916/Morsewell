@@ -1017,5 +1017,8 @@
   "learn_terrain_first_punctuation": "陡坡 · 首個標點",
   "learn_terrain_first_digit": "陡坡 · 首個數字",
   "learn_terrain_longer_rhythm": "陡坡 · 更長節奏",
-  "learn_terrain_similar_rhythm": "陡坡 · 節奏與 {character} 相近"
+  "learn_terrain_similar_rhythm": "陡坡 · 節奏與 {character} 相近",
+  "learn_new_route": "換一條路線",
+  "learn_new_route_aria": "產生新的課程地圖路線",
+  "learn_new_route_announced": "課程地圖已更新為新路線。"
 }

@@ -260,6 +260,11 @@ test('Topographic Trail Map renders all 39 waypoints, previews locked nodes in C
   await expect(lesson2).toHaveAttribute('aria-current', 'step');
   await expect(lesson2).toHaveAccessibleName('Lesson 2: Adds R, Current lesson');
   await expect(lesson2.locator('.progress-ring')).toHaveCount(1);
+  // Active lesson at 0/12 shows quiet muted track + start cap, NOT a full jade ring or progress arc.
+  await expect(lesson2).toHaveAttribute('data-progress', '0');
+  await expect(lesson2.locator('.progress-ring-track')).toHaveCount(1);
+  await expect(lesson2.locator('.progress-ring-start-cap')).toHaveCount(1);
+  await expect(lesson2.locator('.progress-ring-arc')).toHaveCount(0);
 
   await expect(lesson3).toHaveAttribute('data-state', 'next');
   await expect(lesson3).toHaveAccessibleName('Lesson 3: Adds S, Locked');
@@ -273,12 +278,31 @@ test('Topographic Trail Map renders all 39 waypoints, previews locked nodes in C
   ).toBeVisible();
   await expect(cockpit.getByText('2 of 39 lessons unlocked')).toBeVisible();
 
-  // Clicking a locked waypoint previews it in the Cockpit without unlocking or navigating.
+  // Clicking a locked waypoint previews it in the Cockpit without unlocking or navigating,
+  // and highlights the locked circle with a neutral outline (not jade --accent).
   await lesson14.click();
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
   await expect(cockpit.getByRole('heading', { name: 'Lesson 14: Adds J', level: 2 })).toBeVisible();
   await expect(cockpit.getByText('Locked · Unlock Lesson 13 first')).toBeVisible();
   await expect(cockpit.locator('.cockpit-terrain-note')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const disc = document.querySelector<HTMLElement>(
+          '.trail-node[data-step="14"].is-selected .node-disc'
+        )!;
+        const probe = document.createElement('div');
+        probe.style.borderColor = 'var(--text-primary)';
+        probe.style.color = 'var(--accent)';
+        document.body.appendChild(probe);
+        const expectedNeutral = getComputedStyle(probe).borderColor;
+        const accent = getComputedStyle(probe).color;
+        probe.remove();
+        const actualBorder = getComputedStyle(disc).borderTopColor;
+        return actualBorder === expectedNeutral && actualBorder !== accent;
+      })
+    )
+    .toBe(true);
 
   // Clicking locked ridge milestones renders the quiet audio-first Cockpit terrain context line.
   const lesson12 = page.locator('.trail-node[data-step="12"]');
@@ -542,4 +566,93 @@ test('Topographic Trail Map preserves desktop sticky cockpit, mobile targets, zo
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
   ).toBe(true);
+});
+
+test('New route regenerates the comfort trail deterministically, preserves selection, persists in localStorage, and keeps contrast & touch targets', async ({
+  page
+}) => {
+  await resetToHome(page, 'Returning learner / populated history');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/en/morse/learn');
+
+  const canvas = page.locator('.trail-canvas');
+  const firstSegment = page.locator('.spline-segment').first();
+  const newRouteBtn = page.getByRole('button', {
+    name: en.learn_new_route_aria,
+    exact: true
+  });
+
+  await expect(canvas).toHaveAttribute('data-route-seed', '0');
+  await expect(newRouteBtn).toBeVisible();
+  await expect(newRouteBtn).toContainText(en.learn_new_route);
+  const btnBox = (await newRouteBtn.boundingBox())!;
+  expect(btnBox.height).toBeGreaterThanOrEqual(43.99);
+
+  // Inspect a locked node first so we verify selection stays intact across route regeneration.
+  await page.locator('.trail-node[data-step="12"]').click();
+  await expect(
+    page.locator('.lesson-cockpit').getByRole('heading', { name: 'Lesson 12: Adds .', level: 2 })
+  ).toBeVisible();
+
+  const seed0Path = await firstSegment.getAttribute('d');
+  await newRouteBtn.click();
+  await expect(canvas).toHaveAttribute('data-route-seed', '1');
+  const seed1Path = await firstSegment.getAttribute('d');
+  expect(seed1Path).not.toBe(seed0Path);
+
+  // Selected lesson remains intact after regenerating the route.
+  await expect(
+    page.locator('.lesson-cockpit').getByRole('heading', { name: 'Lesson 12: Adds .', level: 2 })
+  ).toBeVisible();
+
+  // Persisted seed survives reload and renders identical SVG path deterministically.
+  expect(await page.evaluate(() => localStorage.getItem('morsewell.learn.routeSeed'))).toBe('1');
+  await page.reload();
+  await expect(canvas).toHaveAttribute('data-route-seed', '1');
+  await expect(firstSegment).toHaveAttribute('d', seed1Path!);
+
+  // Clicking New route again rolls deterministically to seed 2 with zero overflow or label clipping.
+  await newRouteBtn.click();
+  await expect(canvas).toHaveAttribute('data-route-seed', '2');
+  const seed2Path = await firstSegment.getAttribute('d');
+  expect(seed2Path).not.toBe(seed1Path);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+  ).toBe(true);
+
+  // Keyboard focus visibility on New route button.
+  await newRouteBtn.focus();
+  await expect(newRouteBtn).toBeFocused();
+
+  // WCAG AA contrast (>= 4.5:1) on New route button across all 4 palettes.
+  for (const [theme, palette] of [
+    ['light', 'neutral'],
+    ['dark', 'neutral'],
+    ['dark', 'warm'],
+    ['light', 'cool']
+  ] as const) {
+    await page.evaluate(
+      ([t, p]) => {
+        localStorage.setItem('theme', t);
+        localStorage.setItem('palette', p);
+      },
+      [theme, palette]
+    );
+    await page.reload();
+    const fg = await renderedColor(newRouteBtn, 'color');
+    const bg = await renderedColor(newRouteBtn, 'background-color');
+    expect(
+      contrastRatio(fg, bg),
+      `${theme}/${palette} New route button contrast`
+    ).toBeGreaterThanOrEqual(4.5);
+  }
+
+  // Mobile 375px with rerolled seed: 0px overflow and >= 44px New route touch target.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(canvas).toHaveClass(/is-compact/);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+  ).toBe(true);
+  const mobileBtnBox = (await newRouteBtn.boundingBox())!;
+  expect(mobileBtnBox.height).toBeGreaterThanOrEqual(43.99);
 });

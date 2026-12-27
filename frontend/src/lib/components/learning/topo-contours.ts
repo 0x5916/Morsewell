@@ -98,9 +98,10 @@ function buildFallbackFeatures(vMax: number): {
 function buildAnchoredField(
   width: number,
   anchors: readonly TopoTerrainAnchor[],
-  splineFeatures?: readonly SplineTerrainFeature[]
+  splineFeatures?: readonly SplineTerrainFeature[],
+  routeSeed = 0
 ): { features: TerrainFeature[]; valleys: ValleyMask[] } {
-  const rand = createRng(0x4d8c2a19);
+  const rand = createRng((0x4d8c2a19 ^ Math.imul((routeSeed >>> 0) + 1, 0x9e3779b1)) >>> 0);
   const features: TerrainFeature[] = [];
   const valleys: ValleyMask[] = [];
 
@@ -250,19 +251,26 @@ function sampleElevation(
   u: number,
   v: number,
   features: readonly TerrainFeature[],
-  valleys: readonly ValleyMask[]
+  valleys: readonly ValleyMask[],
+  phaseOffset = 0
 ): number {
   // Smooth organic domain warping turns regular hills into flowing geological folds.
-  const uw = u + 0.075 * Math.sin(v * 2.3 + 0.6) + 0.045 * Math.cos(u * 3.2 - v * 1.5);
-  const vw = v + 0.055 * Math.cos(u * 2.8 + 0.9) + 0.036 * Math.sin(v * 2.6 + u * 1.9);
+  const uw =
+    u +
+    0.075 * Math.sin(v * 2.3 + 0.6 + phaseOffset) +
+    0.045 * Math.cos(u * 3.2 - v * 1.5 - phaseOffset * 0.7);
+  const vw =
+    v +
+    0.055 * Math.cos(u * 2.8 + 0.9 - phaseOffset * 0.6) +
+    0.036 * Math.sin(v * 2.6 + u * 1.9 + phaseOffset * 0.8);
 
   // Continuous multi-scale terrain bed spanning edge to edge with balanced elevation
   // range from Stage 1 through Stage 7 (no vertical tilt starving upper stages).
   const base =
-    0.42 * Math.sin(uw * 3.4 + vw * 1.45 + 0.5) +
-    0.34 * Math.cos(uw * 2.4 - vw * 1.75 + 1.1) +
-    0.18 * Math.sin(uw * 5.6 + vw * 2.5 - 0.7) +
-    0.12 * Math.cos(uw * 4.1 + vw * 3.1 + 2.0);
+    0.42 * Math.sin(uw * 3.4 + vw * 1.45 + 0.5 + phaseOffset) +
+    0.34 * Math.cos(uw * 2.4 - vw * 1.75 + 1.1 - phaseOffset * 0.5) +
+    0.18 * Math.sin(uw * 5.6 + vw * 2.5 - 0.7 + phaseOffset * 0.9) +
+    0.12 * Math.cos(uw * 4.1 + vw * 3.1 + 2.0 - phaseOffset * 0.4);
 
   let relief = 0;
   for (let i = 0; i < features.length; i++) {
@@ -442,7 +450,8 @@ export function generateTopoContours(
   heightPx: number,
   levelCount = 22,
   anchors?: readonly TopoTerrainAnchor[],
-  splineFeatures?: readonly SplineTerrainFeature[]
+  splineFeatures?: readonly SplineTerrainFeature[],
+  routeSeed = 0
 ): TopoContourPath[] {
   const width = Math.max(240, Math.round(widthPx));
   const height = Math.max(300, Math.round(heightPx));
@@ -454,9 +463,12 @@ export function generateTopoContours(
   const dy = height / rows;
 
   const vMax = height / width;
+  const normalizedSeed = routeSeed >>> 0;
+  const phaseOffset =
+    normalizedSeed === 0 ? 0 : ((normalizedSeed * 1.6180339887) % 1) * Math.PI * 2;
   const { features, valleys } =
     anchors && anchors.length > 0
-      ? buildAnchoredField(width, anchors, splineFeatures)
+      ? buildAnchoredField(width, anchors, splineFeatures, normalizedSeed)
       : buildFallbackFeatures(vMax);
 
   const stride = cols + 1;
@@ -469,7 +481,7 @@ export function generateTopoContours(
     const rowOff = r * stride;
     for (let c = 0; c <= cols; c++) {
       const u = (c * dx) / width;
-      const val = sampleElevation(u, v, features, valleys);
+      const val = sampleElevation(u, v, features, valleys, phaseOffset);
       field[rowOff + c] = val;
       if (val < minE) minE = val;
       if (val > maxE) maxE = val;

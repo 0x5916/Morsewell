@@ -1017,5 +1017,8 @@
   "learn_terrain_first_punctuation": "Steep climb · First punctuation",
   "learn_terrain_first_digit": "Steep climb · First digit",
   "learn_terrain_longer_rhythm": "Steep climb · Longer rhythm",
-  "learn_terrain_similar_rhythm": "Steep climb · Similar cadence to {character}"
+  "learn_terrain_similar_rhythm": "Steep climb · Similar cadence to {character}",
+  "learn_new_route": "New route",
+  "learn_new_route_aria": "Generate a new course map route",
+  "learn_new_route_announced": "Course map updated to a new route."
 }

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_ROUTE_SEED,
   buildTrailLayout,
   hasPolylineSelfIntersection,
+  minNonAdjacentSplineClearance,
+  nextRouteSeed,
+  normalizeRouteSeed,
+  trailPhysicsForViewport,
   type LabelRect,
   type Point2D
 } from './trail-geometry';
@@ -12,210 +17,275 @@ function pointRectDist(px: number, py: number, rect: LabelRect): number {
   return Math.hypot(dx, dy);
 }
 
-describe('trail-geometry (free-flowing trail first -> arc-length waypoints)', () => {
-  it('generates a decoupled ~120-160 anchor C1 spline with zero self-intersections across desktop and mobile widths', () => {
+describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
+  it('normalizes and cycles route seeds deterministically', () => {
+    expect(normalizeRouteSeed(undefined)).toBe(DEFAULT_ROUTE_SEED);
+    expect(normalizeRouteSeed(-5)).toBe(DEFAULT_ROUTE_SEED);
+    expect(normalizeRouteSeed('abc')).toBe(DEFAULT_ROUTE_SEED);
+    expect(normalizeRouteSeed('42')).toBe(42);
+    expect(normalizeRouteSeed(7.9)).toBe(7);
+    expect(nextRouteSeed(0)).toBe(1);
+    expect(nextRouteSeed(9999)).toBe(0);
+  });
+
+  it('enforces peak curvature <= kappaMax, zero self-intersections, and strict loop & node clearance across seeds 0..19 on desktop and mobile', () => {
+    const viewports = [
+      [920, false],
+      [720, false],
+      [375, true],
+      [320, true]
+    ] as const;
+
+    for (const [width, compact] of viewports) {
+      const physics = trailPhysicsForViewport(compact, width);
+      const signatures = new Set<string>();
+
+      for (let seed = 0; seed < 20; seed++) {
+        const layout = buildTrailLayout(width, compact, seed);
+
+        expect(layout.seed).toBe(seed);
+        expect(layout.nodes).toHaveLength(39);
+        expect(layout.segments).toHaveLength(38);
+        expect(layout.dividers).toHaveLength(7);
+
+        // Peak analytical curvature on emitted Hermite cubic Bézier curve obeys <= kappaMax
+        expect(layout.maxCurvature, `width=${width} seed=${seed} maxCurvature`).toBeLessThanOrEqual(
+          physics.kappaMax + 1e-6
+        );
+        expect(
+          layout.minBendRadius,
+          `width=${width} seed=${seed} minBendRadius`
+        ).toBeGreaterThanOrEqual(physics.minBendRadius - 0.1);
+
+        // Zero self-intersections along the dense sampled route
+        expect(
+          hasPolylineSelfIntersection(layout.splineSamples),
+          `width=${width} seed=${seed} self-intersection`
+        ).toBe(false);
+
+        // Strict non-adjacent loop-to-loop clearance (>= 96px desktop, >= 76px mobile)
+        const loopClearance = minNonAdjacentSplineClearance(
+          layout.splineSamples,
+          2.5 * physics.minBendRadius
+        );
+        expect(loopClearance, `width=${width} seed=${seed} loopClearance`).toBeGreaterThanOrEqual(
+          physics.minLoopClearance - 1
+        );
+
+        // Strict minimum Euclidean node-to-node clearance across all 39 lessons
+        let minPairDist = Infinity;
+        for (let i = 0; i < layout.nodes.length; i++) {
+          for (let j = i + 1; j < layout.nodes.length; j++) {
+            const a: Point2D = layout.nodes[i];
+            const b: Point2D = layout.nodes[j];
+            const d = Math.hypot(b.x - a.x, b.y - a.y);
+            if (d < minPairDist) minPairDist = d;
+          }
+        }
+        expect(minPairDist, `width=${width} seed=${seed} minPairDist`).toBeGreaterThanOrEqual(
+          physics.minNodeClearance - 1
+        );
+
+        // Full canvas horizontal sweep within soft margins
+        const nodeXPcts = layout.nodes.map((n) => n.xPct);
+        expect(Math.min(...nodeXPcts), `width=${width} seed=${seed} minNodeX`).toBeLessThanOrEqual(
+          compact ? 25 : 23
+        );
+        expect(
+          Math.max(...nodeXPcts),
+          `width=${width} seed=${seed} maxNodeX`
+        ).toBeGreaterThanOrEqual(compact ? 75 : 77);
+
+        // Track route fingerprint to verify distinct seeds generate distinct routes
+        const sig = layout.nodes
+          .filter((_, idx) => idx % 4 === 0)
+          .map((n) => `${Math.round(n.x / 8)},${Math.round(n.y / 8)}`)
+          .join('|');
+        signatures.add(sig);
+      }
+
+      // Every seed in 0..19 yields a genuinely distinct route geometry
+      expect(signatures.size, `width=${width} distinct seed routes`).toBe(20);
+    }
+  });
+
+  it('is 100% deterministic for the same seed and produces clearly different routes across seeds', () => {
+    for (const [width, compact] of [
+      [920, false],
+      [375, true]
+    ] as const) {
+      const a1 = buildTrailLayout(width, compact, 0);
+      const a2 = buildTrailLayout(width, compact, 0);
+      const b1 = buildTrailLayout(width, compact, 1);
+      const b2 = buildTrailLayout(width, compact, 1);
+
+      expect(a1).toEqual(a2);
+      expect(b1).toEqual(b2);
+      expect(a1.segments[0].d).not.toBe(b1.segments[0].d);
+
+      const meanDelta =
+        a1.nodes.reduce(
+          (sum, n, idx) => sum + Math.hypot(n.x - b1.nodes[idx].x, n.y - b1.nodes[idx].y),
+          0
+        ) / a1.nodes.length;
+      expect(meanDelta).toBeGreaterThan(40);
+    }
+  });
+
+  it('anchors every Stage 2..7 marker strictly at the exact arc-length midpoint between Stage k and Stage k+1 across seeds 0..19', () => {
+    for (const [width, compact] of [
+      [920, false],
+      [375, true]
+    ] as const) {
+      for (let seed = 0; seed < 20; seed++) {
+        const layout = buildTrailLayout(width, compact, seed);
+
+        expect(layout.dividers[0].isFirst).toBe(true);
+        expect(layout.dividers[0].stage.number).toBe(1);
+        expect(layout.dividers[0].y).toBeLessThan(layout.nodes[0].y);
+
+        for (let i = 1; i < layout.dividers.length; i++) {
+          const div = layout.dividers[i];
+          const prevNode = layout.nodes[div.stage.startStep - 2];
+          const nextNode = layout.nodes[div.stage.startStep - 1];
+          const expectedMidS = (prevNode.arcLength + nextNode.arcLength) * 0.5;
+
+          expect(div.isFirst).toBe(false);
+          expect(
+            div.arcLength,
+            `width=${width} seed=${seed} stage ${div.stage.number}`
+          ).toBeCloseTo(expectedMidS, 3);
+          expect(div.arcLength).toBeGreaterThan(prevNode.arcLength);
+          expect(div.arcLength).toBeLessThan(nextNode.arcLength);
+
+          // Stay strictly within horizontal canvas margins
+          expect(div.x).toBeGreaterThan(0);
+          expect(div.x).toBeLessThan(width);
+
+          // When the transition has meaningful vertical span, marker never drifts above prevNode
+          // or below nextNode
+          const minY = Math.min(prevNode.y, nextNode.y);
+          const maxY = Math.max(prevNode.y, nextNode.y);
+          if (maxY - minY >= 48) {
+            expect(
+              div.y,
+              `width=${width} seed=${seed} stage ${div.stage.number} y >= minY`
+            ).toBeGreaterThanOrEqual(minY - 4);
+            expect(
+              div.y,
+              `width=${width} seed=${seed} stage ${div.stage.number} y <= maxY`
+            ).toBeLessThanOrEqual(maxY + 4);
+          }
+        }
+      }
+    }
+  });
+
+  it('spaces ridge lessons strictly farther by arc length than breather lessons across seeds', () => {
+    for (const [width, compact] of [
+      [920, false],
+      [375, true]
+    ] as const) {
+      for (const seed of [0, 1, 2, 7, 15]) {
+        const layout = buildTrailLayout(width, compact, seed);
+
+        for (let i = 1; i < layout.nodes.length; i++) {
+          expect(layout.nodes[i].arcLength).toBeGreaterThan(layout.nodes[i - 1].arcLength);
+          expect(layout.nodes[i].incomingArcLength).toBeCloseTo(
+            layout.segments[i - 1].arcLength,
+            2
+          );
+        }
+
+        const breatherArcs = layout.nodes
+          .slice(1)
+          .filter((n) => n.tier === 'breather')
+          .map((n) => n.incomingArcLength);
+        const standardArcs = layout.nodes
+          .slice(1)
+          .filter((n) => n.tier === 'standard')
+          .map((n) => n.incomingArcLength);
+        const ridgeArcs = layout.nodes
+          .slice(1)
+          .filter((n) => n.tier === 'ridge')
+          .map((n) => n.incomingArcLength);
+
+        expect(breatherArcs.length).toBeGreaterThanOrEqual(5);
+        expect(ridgeArcs.length).toBeGreaterThanOrEqual(10);
+        expect(Math.max(...breatherArcs)).toBeLessThan(Math.min(...standardArcs));
+        expect(Math.max(...standardArcs)).toBeLessThan(Math.min(...ridgeArcs));
+      }
+    }
+  });
+
+  it('guarantees collision-free cartographic labels (zero clipping, node overlap, label overlap, or spline slash) across multiple seeds and widths', () => {
     for (const [width, compact] of [
       [920, false],
       [720, false],
       [375, true],
       [320, true]
     ] as const) {
-      const layout = buildTrailLayout(width, compact);
+      for (const seed of [0, 1, 2, 5, 11]) {
+        const layout = buildTrailLayout(width, compact, seed);
 
-      expect(layout.anchorCount).toBeGreaterThanOrEqual(120);
-      expect(layout.anchorCount).toBeLessThanOrEqual(170);
-      expect(layout.nodes).toHaveLength(39);
-      expect(layout.segments).toHaveLength(38);
-      expect(layout.dividers).toHaveLength(7);
-
-      // Zero self-intersections along the dense sampled route
-      expect(hasPolylineSelfIntersection(layout.splineSamples)).toBe(false);
-
-      // Full canvas width utilization (14%..86% desktop, 16%..84% mobile)
-      const splineXPcts = layout.splineSamples.map((p) => (p.x / width) * 100);
-      const minSplineX = Math.min(...splineXPcts);
-      const maxSplineX = Math.max(...splineXPcts);
-      if (compact) {
-        expect(minSplineX).toBeGreaterThanOrEqual(13.5);
-        expect(maxSplineX).toBeLessThanOrEqual(86.5);
-        expect(minSplineX).toBeLessThanOrEqual(20);
-        expect(maxSplineX).toBeGreaterThanOrEqual(80);
-      } else {
-        expect(minSplineX).toBeGreaterThanOrEqual(11.5);
-        expect(maxSplineX).toBeLessThanOrEqual(88.5);
-        expect(minSplineX).toBeLessThanOrEqual(18);
-        expect(maxSplineX).toBeGreaterThanOrEqual(82);
-      }
-    }
-  });
-
-  it('contains genuine non-monotonic Y bends (unoccupied hill crests and valleys) rather than alternating ping-pong corners', () => {
-    for (const [width, compact] of [
-      [920, false],
-      [375, true]
-    ] as const) {
-      const layout = buildTrailLayout(width, compact);
-
-      // Count genuine upward climbs (segments where the curve rises meaningfully above
-      // a preceding valley dip, i.e. local dy < 0 climbs)
-      let upwardClimbCount = 0;
-      let inClimb = false;
-      let climbStartY = 0;
-      for (let i = 1; i < layout.splineSamples.length; i++) {
-        const dy = layout.splineSamples[i].y - layout.splineSamples[i - 1].y;
-        if (dy < -0.5) {
-          if (!inClimb) {
-            inClimb = true;
-            climbStartY = layout.splineSamples[i - 1].y;
-          }
-        } else if (inClimb) {
-          if (climbStartY - layout.splineSamples[i - 1].y >= (compact ? 18 : 26)) {
-            upwardClimbCount++;
-          }
-          inClimb = false;
-        }
-      }
-      expect(upwardClimbCount).toBeGreaterThanOrEqual(8);
-
-      // Multiple unoccupied hill crests and switchbacks exist between lessons
-      const crests = layout.terrainFeatures.filter((f) => f.kind === 'crest');
-      const valleys = layout.terrainFeatures.filter((f) => f.kind === 'valley');
-      const switchbacks = layout.terrainFeatures.filter((f) => f.kind === 'switchback');
-      expect(crests.length).toBeGreaterThanOrEqual(6);
-      expect(valleys.length).toBeGreaterThanOrEqual(6);
-      expect(switchbacks.length).toBeGreaterThanOrEqual(6);
-
-      // Verify waypoints do NOT alternate left-right corners on every step:
-      // many consecutive pairs stay on the same half or glide mid-traverse
-      let sameHalfRuns = 0;
-      let midTraverseNodes = 0;
-      for (let i = 1; i < layout.nodes.length; i++) {
-        const prevRight = layout.nodes[i - 1].xPct >= 50;
-        const currRight = layout.nodes[i].xPct >= 50;
-        if (prevRight === currRight) sameHalfRuns++;
-      }
-      for (const node of layout.nodes) {
-        if (node.xPct >= 34 && node.xPct <= 66) midTraverseNodes++;
-      }
-      expect(sameHalfRuns).toBeGreaterThanOrEqual(12);
-      expect(midTraverseNodes).toBeGreaterThanOrEqual(10);
-    }
-  });
-
-  it('spaces ridge lessons strictly farther by arc length than breather lessons', () => {
-    for (const [width, compact] of [
-      [920, false],
-      [375, true]
-    ] as const) {
-      const layout = buildTrailLayout(width, compact);
-
-      // Arc lengths are strictly increasing and match segment lengths
-      for (let i = 1; i < layout.nodes.length; i++) {
-        expect(layout.nodes[i].arcLength).toBeGreaterThan(layout.nodes[i - 1].arcLength);
-        expect(layout.nodes[i].incomingArcLength).toBeCloseTo(layout.segments[i - 1].arcLength, 2);
-      }
-
-      const breatherArcs = layout.nodes
-        .slice(1)
-        .filter((n) => n.tier === 'breather')
-        .map((n) => n.incomingArcLength);
-      const standardArcs = layout.nodes
-        .slice(1)
-        .filter((n) => n.tier === 'standard')
-        .map((n) => n.incomingArcLength);
-      const ridgeArcs = layout.nodes
-        .slice(1)
-        .filter((n) => n.tier === 'ridge')
-        .map((n) => n.incomingArcLength);
-
-      expect(breatherArcs.length).toBeGreaterThanOrEqual(5);
-      expect(ridgeArcs.length).toBeGreaterThanOrEqual(10);
-      expect(Math.max(...breatherArcs)).toBeLessThan(Math.min(...standardArcs));
-      expect(Math.max(...standardArcs)).toBeLessThan(Math.min(...ridgeArcs));
-    }
-  });
-
-  it('enforces safe minimum Euclidean clearance between all 39 nodes and zero label-edge or label-node collisions', () => {
-    for (const [width, compact, minDist] of [
-      [920, false, 84],
-      [720, false, 80],
-      [375, true, 68],
-      [320, true, 64]
-    ] as const) {
-      const layout = buildTrailLayout(width, compact);
-
-      let minPairDist = Infinity;
-      let closestPair: [number, number] = [0, 0];
-      for (let i = 0; i < layout.nodes.length; i++) {
-        for (let j = i + 1; j < layout.nodes.length; j++) {
-          const a: Point2D = layout.nodes[i];
-          const b: Point2D = layout.nodes[j];
-          const d = Math.hypot(b.x - a.x, b.y - a.y);
-          if (d < minPairDist) {
-            minPairDist = d;
-            closestPair = [layout.nodes[i].step, layout.nodes[j].step];
-          }
-        }
-      }
-      expect(
-        minPairDist,
-        `width=${width} closest pair steps ${closestPair[0]}-${closestPair[1]}`
-      ).toBeGreaterThanOrEqual(minDist);
-
-      // Every label rect stays inside canvas bounds and clear of every waypoint disc
-      for (const node of layout.nodes) {
-        expect(node.labelRect.left, `step ${node.step} left`).toBeGreaterThanOrEqual(0);
-        expect(node.labelRect.right, `step ${node.step} right`).toBeLessThanOrEqual(width);
-        expect(node.labelRect.top, `step ${node.step} top`).toBeGreaterThanOrEqual(0);
-        expect(node.labelRect.bottom, `step ${node.step} bottom`).toBeLessThanOrEqual(
-          layout.totalHeight
-        );
-
-        for (const other of layout.nodes) {
-          const d = pointRectDist(other.x, other.y, node.labelRect);
-          const minClear =
-            other.step === node.step ? Math.max(20, other.diameter / 2) : other.diameter / 2 + 2;
+        for (const node of layout.nodes) {
           expect(
-            d,
-            `width=${width} label ${node.step} (${node.labelAnchor}) vs node ${other.step}`
-          ).toBeGreaterThanOrEqual(minClear - 1);
-        }
-      }
+            node.labelRect.left,
+            `w=${width} s=${seed} step ${node.step} left`
+          ).toBeGreaterThanOrEqual(0);
+          expect(
+            node.labelRect.right,
+            `w=${width} s=${seed} step ${node.step} right`
+          ).toBeLessThanOrEqual(width);
+          expect(
+            node.labelRect.top,
+            `w=${width} s=${seed} step ${node.step} top`
+          ).toBeGreaterThanOrEqual(0);
+          expect(
+            node.labelRect.bottom,
+            `w=${width} s=${seed} step ${node.step} bottom`
+          ).toBeLessThanOrEqual(layout.totalHeight);
 
-      // Uses multiple cartographic anchors (not just naive horizontal left/right)
-      const distinctAnchors = new Set(layout.nodes.map((n) => n.labelAnchor));
-      expect(distinctAnchors.size).toBeGreaterThanOrEqual(4);
-
-      // Verify zero labels are slashed through their text interior by the trail polyline
-      const slashed: string[] = [];
-      for (const node of layout.nodes) {
-        const hitR = Math.max(22, node.diameter / 2);
-        const hit = layout.splineSamples.some(
-          (pt) =>
-            Math.hypot(pt.x - node.x, pt.y - node.y) >= hitR + 4 &&
-            pointRectDist(pt.x, pt.y, node.labelRect) < 2
-        );
-        if (hit) slashed.push(`step ${node.step} (${node.labelAnchor})`);
-      }
-      expect(slashed, `width=${width} labels slashed by trail`).toEqual([]);
-
-      // Verify zero label-to-label overlaps across all 39 lessons
-      const labelOverlaps: string[] = [];
-      for (let i = 0; i < layout.nodes.length; i++) {
-        for (let j = i + 1; j < layout.nodes.length; j++) {
-          const a = layout.nodes[i].labelRect;
-          const b = layout.nodes[j].labelRect;
-          if (
-            a.left < b.right + 2 &&
-            a.right + 2 > b.left &&
-            a.top < b.bottom + 2 &&
-            a.bottom + 2 > b.top
-          ) {
-            labelOverlaps.push(`${layout.nodes[i].step}-${layout.nodes[j].step}`);
+          for (const other of layout.nodes) {
+            const d = pointRectDist(other.x, other.y, node.labelRect);
+            const minClear =
+              other.step === node.step ? Math.max(20, other.diameter / 2) : other.diameter / 2 + 2;
+            expect(
+              d,
+              `w=${width} s=${seed} label ${node.step} (${node.labelAnchor}) vs node ${other.step}`
+            ).toBeGreaterThanOrEqual(minClear - 1);
           }
         }
+
+        const slashed: string[] = [];
+        for (const node of layout.nodes) {
+          const hitR = Math.max(compact ? 25 : 28, node.diameter / 2);
+          const hit = layout.splineSamples.some(
+            (pt) =>
+              Math.hypot(pt.x - node.x, pt.y - node.y) >= hitR + 4 &&
+              pointRectDist(pt.x, pt.y, node.labelRect) < 2
+          );
+          if (hit) slashed.push(`step ${node.step} (${node.labelAnchor})`);
+        }
+        expect(slashed, `w=${width} s=${seed} labels slashed by trail`).toEqual([]);
+
+        const labelOverlaps: string[] = [];
+        for (let i = 0; i < layout.nodes.length; i++) {
+          for (let j = i + 1; j < layout.nodes.length; j++) {
+            const a = layout.nodes[i].labelRect;
+            const b = layout.nodes[j].labelRect;
+            if (
+              a.left < b.right + 2 &&
+              a.right + 2 > b.left &&
+              a.top < b.bottom + 2 &&
+              a.bottom + 2 > b.top
+            ) {
+              labelOverlaps.push(`${layout.nodes[i].step}-${layout.nodes[j].step}`);
+            }
+          }
+        }
+        expect(labelOverlaps, `w=${width} s=${seed} overlapping label pairs`).toEqual([]);
       }
-      expect(labelOverlaps, `width=${width} overlapping label pairs`).toEqual([]);
     }
   });
 });

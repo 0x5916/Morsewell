@@ -7,6 +7,7 @@
     type CoursePathItemStatus
   } from '../../training/v2/course-guidance';
   import {
+    DEFAULT_ROUTE_SEED,
     buildTrailLayout,
     deriveLessonUnlockProgress,
     isSmallPunctuation,
@@ -23,6 +24,7 @@
     remainingMasteries?: readonly CharacterMastery[];
     suggestedStep?: number;
     courseComplete?: boolean;
+    routeSeed?: number;
     onSelectStep: (step: number) => void;
     onPreviewLocked?: (step: number) => void;
     onActiveVisibilityChange?: (state: { offscreen: boolean; above: boolean }) => void;
@@ -36,6 +38,7 @@
     remainingMasteries = [],
     suggestedStep,
     courseComplete = false,
+    routeSeed = DEFAULT_ROUTE_SEED,
     onSelectStep = () => {},
     onPreviewLocked,
     onActiveVisibilityChange
@@ -55,9 +58,16 @@
   }
 
   let compact = $derived(trailWidth < 460);
-  let layout = $derived(buildTrailLayout(trailWidth, compact));
+  let layout = $derived(buildTrailLayout(trailWidth, compact, routeSeed));
   let contours = $derived(
-    generateTopoContours(layout.width, layout.totalHeight, 22, layout.nodes, layout.terrainFeatures)
+    generateTopoContours(
+      layout.width,
+      layout.totalHeight,
+      22,
+      layout.nodes,
+      layout.terrainFeatures,
+      routeSeed
+    )
   );
   let activeProgress = $derived(
     deriveLessonUnlockProgress(currentStep, masteryMap, remainingMasteries, courseComplete)
@@ -178,6 +188,7 @@
   <div
     bind:this={canvasEl}
     class={['trail-canvas', compact && 'is-compact']}
+    data-route-seed={routeSeed}
     style:height={`${layout.totalHeight}px`}
     style:--node-size={`${layout.nodeSize}px`}
     bind:clientWidth={trailWidth}
@@ -325,6 +336,13 @@
                       stroke-dashoffset={ringDash}
                       transform={`rotate(-90 ${discDiameter / 2} ${discDiameter / 2})`}
                     />
+                  {:else}
+                    <circle
+                      class="progress-ring-start-cap"
+                      cx={discDiameter / 2}
+                      cy={discDiameter / 2 - ringR}
+                      r="2"
+                    />
                   {/if}
                 </svg>
                 <span
@@ -403,9 +421,11 @@
                 <span class="trail-label-head">
                   <span class="current-dot"></span>
                   <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
-                  <span class="trail-label-sep">·</span>
                 </span>
-                <span class="trail-label-current">{m.learn_trail_current()}</span>
+                <span class="trail-label-tail">
+                  <span class="trail-label-sep">·</span>
+                  <span class="trail-label-current">{m.learn_trail_current()}</span>
+                </span>
               {:else}
                 <span class="trail-label-head">
                   {#if isLocked}
@@ -414,11 +434,13 @@
                     </span>
                   {/if}
                   <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
-                  <span class="trail-label-sep">·</span>
                 </span>
-                <span class={['trail-label-char', isSmallPunct && 'is-small-punct']}
-                  >{formattedChars}</span
-                >
+                <span class="trail-label-tail">
+                  <span class="trail-label-sep">·</span>
+                  <span class={['trail-label-char', isSmallPunct && 'is-small-punct']}
+                    >{formattedChars}</span
+                  >
+                </span>
               {/if}
             </span>
             {#if !isCurrent && status === 'stable'}
@@ -681,12 +703,8 @@
   /* Current active frontier node */
   .trail-node.is-current .node-disc {
     background-color: var(--bg-surface);
-    border: 2px solid var(--accent);
+    border: 2px solid transparent;
     color: var(--text-primary);
-  }
-
-  .trail-node.is-current.has-progress .node-disc {
-    border-color: transparent;
   }
 
   .trail-node.is-current .node-glyph {
@@ -704,16 +722,16 @@
   }
 
   .progress-ring-track {
-    stroke: var(--border-card);
-    opacity: 0.85;
-  }
-
-  .trail-node.is-current:not(.has-progress) .progress-ring-track {
-    opacity: 0;
+    stroke: var(--border-control);
+    opacity: 0.9;
   }
 
   .progress-ring-arc {
     stroke: var(--accent);
+  }
+
+  .progress-ring-start-cap {
+    fill: var(--accent);
   }
 
   /* Completed / unlocked past nodes */
@@ -770,17 +788,18 @@
     font-weight: 600;
   }
 
-  .trail-node.is-next:hover .node-disc,
-  .trail-node.is-next.is-selected .node-disc {
+  .trail-node.is-next:hover .node-disc {
     background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
 
   .trail-node.is-next.is-selected .node-disc {
+    background-color: var(--bg-inset);
     border-style: solid;
     border-width: 2px;
-    border-color: var(--accent);
+    border-color: var(--text-primary);
+    color: var(--text-primary);
   }
 
   /* Locked future nodes: sleek compact opaque matte circle showing only the glyph */
@@ -794,15 +813,16 @@
     font-weight: 500;
   }
 
-  .trail-node.is-locked:hover .node-disc,
-  .trail-node.is-locked.is-selected .node-disc {
+  .trail-node.is-locked:hover .node-disc {
     background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
 
   .trail-node.is-locked.is-selected .node-disc {
-    border: 2px solid var(--accent);
+    background-color: var(--bg-inset);
+    border: 2px solid var(--text-primary);
+    color: var(--text-primary);
   }
 
   /* Collision-free 6-anchor cartographic labels with live pixel edge clamping */
@@ -917,9 +937,17 @@
   .trail-label-head {
     display: inline-flex;
     align-items: baseline;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 0.24rem;
     max-width: 100%;
+  }
+
+  .trail-label-tail {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: nowrap;
+    gap: 0.24rem;
+    white-space: nowrap;
   }
 
   .trail-label.side-left .trail-label-head {

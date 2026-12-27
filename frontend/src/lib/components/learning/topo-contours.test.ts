@@ -95,4 +95,38 @@ describe('generateTopoContours (Marching Squares)', () => {
 
     expect(avgRidgeDensity).toBeGreaterThan(avgBreatherDensity * 1.4);
   });
+
+  it('generates distinct matching contours for different route seeds while staying deterministic per seed', () => {
+    const layout0 = buildTrailLayout(760, false, 0);
+    const layout1 = buildTrailLayout(760, false, 1);
+
+    const contours0a = generateTopoContours(
+      layout0.width,
+      layout0.totalHeight,
+      11,
+      layout0.nodes,
+      layout0.terrainFeatures,
+      0
+    );
+    const contours0b = generateTopoContours(
+      layout0.width,
+      layout0.totalHeight,
+      11,
+      layout0.nodes,
+      layout0.terrainFeatures,
+      0
+    );
+    const contours1 = generateTopoContours(
+      layout1.width,
+      layout1.totalHeight,
+      11,
+      layout1.nodes,
+      layout1.terrainFeatures,
+      1
+    );
+
+    expect(contours0a).toEqual(contours0b);
+    expect(contours1.length).toBeGreaterThan(40);
+    expect(contours0a[0].d).not.toBe(contours1[0].d);
+  });
 });

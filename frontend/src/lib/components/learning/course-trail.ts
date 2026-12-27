@@ -2,13 +2,20 @@ import { LESSONS } from '../../training/sequence';
 import { DEFAULT_MASTERY_POLICY, type CharacterMastery } from '../../training/v2/types';
 
 export {
+  DEFAULT_ROUTE_SEED,
   KOCH_STAGES,
+  ROUTE_SEED_STORAGE_KEY,
   buildTrailLayout,
   hasPolylineSelfIntersection,
   isSmallPunctuation,
   isTallPunctuation,
+  minNonAdjacentSplineClearance,
+  mulberry32,
+  nextRouteSeed,
   nodeDiameterForTier,
+  normalizeRouteSeed,
   stageForStep,
+  trailPhysicsForViewport,
   type KochStage,
   type LabelRect,
   type Point2D,
@@ -18,6 +25,7 @@ export {
   type TrailLabelSide,
   type TrailLayout,
   type TrailNodeLayout,
+  type TrailPhysics,
   type TrailSegment,
   type TrailStageDivider
 } from './trail-geometry';

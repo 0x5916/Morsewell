@@ -1,26 +1,25 @@
 /**
- * Deterministic, zero-dependency, SSR-safe cartographic trail generator for the
- * Learn map.
+ * Deterministic, zero-dependency, SSR-safe curvature-space (G2-smooth)
+ * "Comfort Curve" topographic trail engine for the Learn map.
  *
- * Architecture (Trail First -> Arc-Length Waypoints Second):
- * 1. Generate a continuous, free-flowing route spline across the map canvas
- *    (~135–155 organically varied anchors smoothed with C1 centripetal
- *    Catmull-Rom -> cubic Bézier curves) completely decoupled from the 39
- *    lesson count. Explicitly allows non-monotonic Y bends (valley dips
- *    climbing back up over unoccupied hill crests, arched lateral traverses,
- *    and empty switchbacks) while guaranteeing zero self-intersection.
- * 2. Dense-sample the completed spline into an arc-length lookup table and
- *    place all 39 Koch lessons strictly by variable arc length driven by
- *    `koch-terrain.ts` (short stretches for breathers, long winding stretches
- *    across unoccupied bends/hills for ridges), followed by a deterministic
- *    Euclidean clearance pass.
- * 3. Split the finished spline at exact arc-length parameters via de Casteljau
- *    subdivision so completed, frontier, and locked segments follow the exact
- *    unbroken route without faceting or kinks.
- * 4. Place each lesson's label at the cleanest of 6 cartographic anchors
- *    (`right`, `left`, `top-right`, `bottom-right`, `top-left`, `bottom-left`)
- *    checked against canvas edges, neighboring circles, placed labels, and the
- *    trail polyline itself so the route line never slashes through label text.
+ * Architecture:
+ * 1. Integrate forward in uniform arc-length steps (`ds = 6px`) tracking
+ *    `(x, y, headingPhi, curvatureKappa)` where `phi = 0` points straight down.
+ * 2. Drive `phiTarget(s)` from a sum of incommensurate seeded river-meander
+ *    sine harmonics modulated by Koch curriculum difficulty (`koch-terrain.ts`)
+ *    and predictive soft viewport-margin restoring walls (`tanh`).
+ * 3. Steer with damped curvature updates and bounded jerk (`|dKappa/ds| <= jerkMax`)
+ *    plus strict minimum bend radius (`R_min >= 90px` desktop, `>= 62px` mobile)
+ *    and bounded heading (`phiMax`), mathematically preventing sharp kinks or
+ *    pinched hairpins.
+ * 4. Run a fast mathematical comfort filter (rejection sampling over candidate
+ *    sub-seeds) enforcing hard self-intersection, loop-to-loop clearance, and
+ *    39-node spacing constraints while maximizing smoothness, bend variety, and
+ *    balanced left-to-right canvas coverage.
+ * 5. Downsample to exact-tangent Hermite cubic Bézier segments (`handle = segArc / 3`),
+ *    sample all 39 Koch lessons by variable arc length, split exact de Casteljau
+ *    segments, place collision-free cartographic labels, and anchor Stage 2–7
+ *    markers strictly at exact arc-length stage midpoints.
  */
 
 import { LESSONS } from '../../training/sequence';
@@ -42,6 +41,9 @@ export const KOCH_STAGES: readonly KochStage[] = [
   { number: 6, startStep: 30, endStep: 34, cumulativeChars: 35 },
   { number: 7, startStep: 35, endStep: 39, cumulativeChars: 40 }
 ];
+
+export const DEFAULT_ROUTE_SEED = 0;
+export const ROUTE_SEED_STORAGE_KEY = 'morsewell.learn.routeSeed';
 
 export type TrailLabelSide = 'left' | 'right';
 export type TrailLabelAnchor =
@@ -69,6 +71,7 @@ export interface SplineSample {
   ty: number;
   nx: number;
   ny: number;
+  kappa: number;
 }
 
 export interface SplineTerrainFeature {
@@ -125,6 +128,11 @@ export interface TrailStageDivider {
   stage: KochStage;
   x: number;
   y: number;
+  /** Exact arc-length coordinate on the route spline anchoring this stage marker. */
+  arcLength: number;
+  /** Exact point on the route spline at `arcLength`. */
+  anchorX: number;
+  anchorY: number;
   isFirst: boolean;
 }
 
@@ -139,12 +147,40 @@ export interface TrailSegment {
   maxY: number;
 }
 
+export interface TrailPhysics {
+  /** Guaranteed minimum bend radius (px) after Hermite cubic Bézier conversion. */
+  minBendRadius: number;
+  /** Guaranteed curvature ceiling (1 / minBendRadius, rad/px). */
+  kappaMax: number;
+  /** Internal integration bend radius with safety headroom so emitted Béziers obey kappaMax. */
+  integrationMinRadius: number;
+  /** Maximum heading deviation from straight down (radians). */
+  phiMax: number;
+  /** Maximum curvature rate of change |dKappa/ds| (rad/px^2). */
+  jerkMax: number;
+  /** Minimum Euclidean clearance between non-adjacent trail segments (px). */
+  minLoopClearance: number;
+  /** Minimum Euclidean clearance between any two lesson nodes (px). */
+  minNodeClearance: number;
+  /** Soft inner horizontal corridor fraction [xMinFrac, xMaxFrac]. */
+  xMinFrac: number;
+  xMaxFrac: number;
+  /** Target total integrated arc length (px). */
+  targetArcLength: number;
+}
+
 export interface TrailLayout {
+  seed: number;
+  resolvedSeed: number;
   width: number;
   totalHeight: number;
   nodeSize: number;
   totalArcLength: number;
   anchorCount: number;
+  maxCurvature: number;
+  kappaMax: number;
+  minBendRadius: number;
+  comfortScore: number;
   nodes: TrailNodeLayout[];
   dividers: TrailStageDivider[];
   segments: TrailSegment[];
@@ -152,6 +188,24 @@ export interface TrailLayout {
   splineSamples: SplineSample[];
   /** Unoccupied hill crests, valley floors, and switchback spurs extracted from the spline. */
   terrainFeatures: SplineTerrainFeature[];
+}
+
+export function normalizeRouteSeed(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return Math.floor(value) >>> 0;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number.parseInt(value.trim(), 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed >>> 0;
+    }
+  }
+  return DEFAULT_ROUTE_SEED;
+}
+
+export function nextRouteSeed(currentSeed: number): number {
+  const normalized = normalizeRouteSeed(currentSeed);
+  return (normalized + 1) % 10000;
 }
 
 export function isSmallPunctuation(chars: string): boolean {
@@ -186,6 +240,43 @@ export function nodeDiameterForTier(tier: KochTerrainTier, compact: boolean): nu
   return 35;
 }
 
+export function trailPhysicsForViewport(
+  compact: boolean,
+  width = compact ? 375 : 920
+): TrailPhysics {
+  if (compact) {
+    const minBendRadius = 62;
+    const integrationMinRadius = 74;
+    return {
+      minBendRadius,
+      kappaMax: 1 / minBendRadius,
+      integrationMinRadius,
+      phiMax: (78 * Math.PI) / 180,
+      jerkMax: 1 / (integrationMinRadius * 72),
+      minLoopClearance: 76,
+      minNodeClearance: width < 340 ? 66 : 70,
+      xMinFrac: 0.18,
+      xMaxFrac: 0.82,
+      targetArcLength: 5350
+    };
+  }
+
+  const minBendRadius = 90;
+  const integrationMinRadius = 108;
+  return {
+    minBendRadius,
+    kappaMax: 1 / minBendRadius,
+    integrationMinRadius,
+    phiMax: (98 * Math.PI) / 180,
+    jerkMax: 1 / (integrationMinRadius * 96),
+    minLoopClearance: 96,
+    minNodeClearance: 88,
+    xMinFrac: 0.16,
+    xMaxFrac: 0.84,
+    targetArcLength: 6900
+  };
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
@@ -194,342 +285,304 @@ function dist(a: Point2D, b: Point2D): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
-function createRng(seed: number): () => number {
-  let state = seed >>> 0;
+/** Deterministic, zero-dependency 32-bit mulberry32 PRNG. */
+export function mulberry32(seed: number): () => number {
+  let state = (seed | 0) >>> 0;
   return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 0x100000000;
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-interface BandPoint {
-  /** Normalized horizontal position in [0, 1], mapped into [xMinPct, xMaxPct]. */
-  u: number;
-  /** Vertical fraction within the band (may dip below 0 or climb back up). */
-  v: number;
+function mixSeed(seed: number, attempt: number): number {
+  let h = (Math.imul(seed + 1, 0x9e3779b1) ^ Math.imul(attempt + 1, 0x85ebca6b) ^ 0x517cc1b7) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
 }
 
-type BandKind =
-  | 'sketch-opening'
-  | 'cove-traverse-loop'
-  | 'valley-crest-right'
-  | 'valley-crest-left'
-  | 'open-valley-meander'
-  | 'ridge-switchback-east'
-  | 'ridge-switchback-west'
-  | 'high-pass-finish';
+/** Precomputes normalized cumulative arc-length fractions for all 39 Koch lessons. */
+function computeLessonArcWeights(): {
+  weights: number[];
+  weightSum: number;
+  nominalFracs: number[];
+} {
+  const weights: number[] = [0];
+  for (let idx = 1; idx < LESSONS.length; idx++) {
+    const step = idx + 1;
+    const terrain = KOCH_TERRAIN[idx];
+    const stage = stageForStep(step);
+    // Give stage transitions extra open trail breathing room so Stage 2..7 labels
+    // sit cleanly at the exact arc-length midpoint without crowding neighbor nodes.
+    const stageExtra = step === stage.startStep ? 0.26 : 0;
 
-interface BandSpec {
-  kind: BandKind;
-  heightDesktop: number;
-  heightCompact: number;
-}
-
-/**
- * 16 varied, non-repeating cartographic bands spanning the entire course.
- * Completely decoupled from the 39 lesson count (~145 anchors total) so many
- * valleys, hill crests, and switchbacks naturally remain unoccupied between
- * arc-length-placed lessons.
- */
-const BAND_SEQUENCE: readonly BandSpec[] = [
-  // Stage 1 feel: directly inspired by New Note.png (deep valley dip -> upward
-  // climb -> high unoccupied hill crest -> right turn -> arched traverse -> empty left bend)
-  { kind: 'sketch-opening', heightDesktop: 470, heightCompact: 335 },
-  { kind: 'cove-traverse-loop', heightDesktop: 390, heightCompact: 315 },
-  { kind: 'valley-crest-right', heightDesktop: 310, heightCompact: 255 },
-  { kind: 'ridge-switchback-west', heightDesktop: 365, heightCompact: 295 },
-  { kind: 'valley-crest-left', heightDesktop: 320, heightCompact: 265 },
-  // Open breather valley around Stage 3 (N / E)
-  { kind: 'open-valley-meander', heightDesktop: 265, heightCompact: 220 },
-  { kind: 'ridge-switchback-east', heightDesktop: 375, heightCompact: 300 },
-  { kind: 'valley-crest-left', heightDesktop: 325, heightCompact: 265 },
-  { kind: 'cove-traverse-loop', heightDesktop: 360, heightCompact: 295 },
-  { kind: 'valley-crest-right', heightDesktop: 315, heightCompact: 260 },
-  { kind: 'ridge-switchback-west', heightDesktop: 380, heightCompact: 305 },
-  { kind: 'open-valley-meander', heightDesktop: 255, heightCompact: 215 },
-  { kind: 'ridge-switchback-east', heightDesktop: 370, heightCompact: 300 },
-  { kind: 'valley-crest-left', heightDesktop: 325, heightCompact: 265 },
-  { kind: 'ridge-switchback-west', heightDesktop: 365, heightCompact: 295 },
-  { kind: 'high-pass-finish', heightDesktop: 310, heightCompact: 255 }
-];
-
-function templatePointsForBand(
-  kind: BandKind,
-  entryU: number,
-  rand: () => number,
-  bandIndex: number,
-  compact: boolean
-): BandPoint[] {
-  // Subtle organic jitter per band so no two bands share an identical silhouette
-  // while keeping vertical envelopes strictly separated (zero self-intersection).
-  const jx = (scale: number) => (rand() - 0.5) * scale;
-  const jy = (scale: number) => (rand() - 0.5) * scale;
-  const clampU = (u: number) => clamp(u, 0.01, 0.99);
-
-  switch (kind) {
-    case 'sketch-opening':
-      // Exact structural spirit of New Note.png:
-      // upper-left start -> deep valley dip -> climb up-right -> high unoccupied
-      // hilltop -> right flank turn -> slightly arched traverse -> sharp empty left bend.
-      if (compact) {
-        return [
-          { u: 0.06, v: 0.0 },
-          { u: 0.16, v: -0.04 },
-          { u: 0.22, v: 0.14 },
-          { u: 0.27, v: 0.34 },
-          { u: 0.4, v: 0.32 },
-          { u: 0.54, v: 0.15 },
-          { u: 0.67, v: -0.04 },
-          { u: 0.82, v: -0.05 },
-          { u: 0.92, v: 0.14 },
-          { u: 0.88, v: 0.34 },
-          { u: 0.97, v: 0.52 },
-          { u: 0.86, v: 0.74 },
-          { u: 0.64, v: 0.72 },
-          { u: 0.42, v: 0.68 },
-          { u: 0.2, v: 0.74 },
-          { u: 0.03, v: 0.88 },
-          { u: 0.18, v: 1.0 }
-        ];
-      }
-      return [
-        { u: 0.06, v: 0.0 },
-        { u: 0.14, v: -0.05 },
-        { u: 0.21, v: 0.16 },
-        { u: 0.27, v: 0.43 },
-        { u: 0.39, v: 0.4 },
-        { u: 0.52, v: 0.2 },
-        { u: 0.64, v: -0.04 },
-        { u: 0.77, v: -0.07 },
-        { u: 0.85, v: 0.14 },
-        { u: 0.82, v: 0.34 },
-        { u: 0.96, v: 0.52 },
-        { u: 0.86, v: 0.75 },
-        { u: 0.65, v: 0.73 },
-        { u: 0.43, v: 0.69 },
-        { u: 0.21, v: 0.74 },
-        { u: 0.03, v: 0.88 },
-        { u: 0.18, v: 1.0 }
-      ];
-
-    case 'cove-traverse-loop': {
-      // Lower half of New Note.png: small left cove/dimple -> wide arched rightward
-      // sweep -> broad unoccupied right-side loop -> sweeping return left.
-      const leftSide = entryU < 0.5;
-      const pts: BandPoint[] = [
-        { u: clampU(0.32 + jx(0.06)), v: 0.12 + jy(0.03) },
-        { u: clampU(0.2 + jx(0.05)), v: 0.28 + jy(0.03) },
-        { u: clampU(0.4 + jx(0.06)), v: 0.35 + jy(0.03) },
-        { u: clampU(0.65 + jx(0.06)), v: 0.3 + jy(0.03) },
-        { u: clampU(0.87 + jx(0.05)), v: 0.37 + jy(0.03) },
-        { u: clampU(0.98 - rand() * 0.05), v: 0.53 + jy(0.03) },
-        { u: clampU(0.82 + jx(0.06)), v: 0.68 + jy(0.03) },
-        { u: clampU(0.55 + jx(0.07)), v: 0.64 + jy(0.03) },
-        { u: clampU(0.28 + jx(0.06)), v: 0.74 + jy(0.03) },
-        { u: clampU(0.14 + jx(0.06)), v: 0.89 + jy(0.02) },
-        { u: clampU(0.25 + jx(0.06)), v: 1.0 }
-      ];
-      return leftSide ? pts : pts.map((p) => ({ u: 1 - p.u, v: p.v }));
+    let w: number;
+    if (terrain.tier === 'breather') {
+      w = 0.54 + terrain.climbScore * 0.08;
+    } else if (terrain.tier === 'ridge') {
+      w = 1.46 + terrain.climbScore * 0.4;
+    } else {
+      w = 0.9 + terrain.climbScore * 0.26;
     }
-
-    case 'valley-crest-right': {
-      // Sweeps into a left-center valley, climbs UP over an unoccupied right hill
-      // crest (strong dy < 0), then drops around an eastern flank.
-      const drop = (compact ? 0.36 : 0.44) + rand() * 0.06;
-      const crest = (compact ? 0.13 : 0.09) + rand() * 0.04;
-      return [
-        { u: clampU(Math.min(entryU + 0.08, 0.32)), v: 0.16 + jy(0.03) },
-        { u: clampU(0.3 + jx(0.05)), v: drop },
-        { u: clampU(0.46 + jx(0.05)), v: drop - 0.05 },
-        { u: clampU(0.62 + jx(0.05)), v: (drop + crest) * 0.5 },
-        { u: clampU(0.76 + jx(0.05)), v: crest },
-        { u: clampU(0.92 + jx(0.04)), v: crest + 0.14 },
-        { u: clampU(0.97 - rand() * 0.04), v: 0.52 + jy(0.04) },
-        { u: clampU(0.8 + jx(0.06)), v: 0.78 + jy(0.03) },
-        { u: clampU(0.6 + jx(0.07)), v: 0.84 + jy(0.03) },
-        { u: clampU(0.66 + jx(0.06)), v: 1.0 }
-      ];
-    }
-
-    case 'valley-crest-left': {
-      // Mirror: dips into a right-center valley, climbs UP and LEFT over an
-      // unoccupied western hill crest, then rounds a broad western headland.
-      const drop = (compact ? 0.36 : 0.44) + rand() * 0.06;
-      const crest = (compact ? 0.13 : 0.09) + rand() * 0.04;
-      return [
-        { u: clampU(Math.max(entryU - 0.08, 0.68)), v: 0.16 + jy(0.03) },
-        { u: clampU(0.7 + jx(0.05)), v: drop },
-        { u: clampU(0.54 + jx(0.05)), v: drop - 0.06 },
-        { u: clampU(0.38 + jx(0.05)), v: (drop + crest) * 0.5 },
-        { u: clampU(0.24 + jx(0.05)), v: crest },
-        { u: clampU(0.08 + jx(0.04)), v: crest + 0.15 },
-        { u: clampU(0.03 + rand() * 0.04), v: 0.52 + jy(0.04) },
-        { u: clampU(0.22 + jx(0.06)), v: 0.78 + jy(0.03) },
-        { u: clampU(0.42 + jx(0.07)), v: 0.84 + jy(0.03) },
-        { u: clampU(0.36 + jx(0.06)), v: 1.0 }
-      ];
-    }
-
-    case 'open-valley-meander': {
-      // Smoother, wider valley traverse with a gentle subtle arch (ideal for breather
-      // stretches — calmer curvature than mountainous ridge switchbacks).
-      const goRight = entryU < 0.52;
-      const base: BandPoint[] = [
-        { u: clampU(0.28 + jx(0.06)), v: 0.22 + jy(0.03) },
-        { u: clampU(0.45 + jx(0.07)), v: 0.36 + jy(0.03) },
-        { u: clampU(0.66 + jx(0.06)), v: 0.32 + jy(0.03) },
-        { u: clampU(0.84 + jx(0.05)), v: 0.48 + jy(0.04) },
-        { u: clampU(0.74 + jx(0.06)), v: 0.76 + jy(0.03) },
-        { u: clampU(0.58 + jx(0.06)), v: 1.0 }
-      ];
-      return goRight ? base : base.map((p) => ({ u: 1 - p.u, v: p.v }));
-    }
-
-    case 'ridge-switchback-east': {
-      // Mountainous double-shoulder switchback with an upward-bowed central traverse
-      // and unoccupied outer promontories on both flanks.
-      return [
-        { u: clampU(Math.max(entryU + 0.14, 0.62)), v: 0.14 + jy(0.03) },
-        { u: clampU(0.86 + jx(0.05)), v: 0.1 + jy(0.03) },
-        { u: clampU(0.97 - rand() * 0.04), v: 0.29 + jy(0.03) },
-        { u: clampU(0.76 + jx(0.06)), v: 0.45 + jy(0.03) },
-        { u: clampU(0.5 + jx(0.06)), v: 0.38 + jy(0.03) },
-        { u: clampU(0.24 + jx(0.06)), v: 0.45 + jy(0.03) },
-        { u: clampU(0.04 + rand() * 0.04), v: 0.63 + jy(0.03) },
-        { u: clampU(0.22 + jx(0.05)), v: 0.8 + jy(0.03) },
-        { u: clampU(0.52 + jx(0.06)), v: 0.76 + jy(0.03) },
-        { u: clampU(0.74 + jx(0.06)), v: 0.89 + jy(0.02) },
-        { u: clampU(0.68 + jx(0.05)), v: 1.0 }
-      ];
-    }
-
-    case 'ridge-switchback-west': {
-      // Asymmetric opposite-handed switchback with a dipping col that climbs UP onto
-      // an unoccupied eastern spur before sweeping wide across to the western flank.
-      const colDepth = 0.34 + rand() * 0.05;
-      const spurCrest = 0.15 + rand() * 0.04;
-      const base: BandPoint[] = [
-        { u: clampU(0.64 + jx(0.06)), v: 0.14 + jy(0.03) },
-        { u: clampU(0.42 + jx(0.06)), v: colDepth },
-        { u: clampU(0.24 + jx(0.05)), v: spurCrest },
-        { u: clampU(0.06 + rand() * 0.05), v: 0.32 + jy(0.03) },
-        { u: clampU(0.16 + jx(0.05)), v: 0.56 + jy(0.03) },
-        { u: clampU(0.46 + jx(0.06)), v: 0.52 + jy(0.03) },
-        { u: clampU(0.78 + jx(0.06)), v: 0.6 + jy(0.03) },
-        { u: clampU(0.95 - rand() * 0.04), v: 0.76 + jy(0.03) },
-        { u: clampU(0.76 + jx(0.06)), v: 0.91 + jy(0.02) },
-        { u: clampU(0.62 + jx(0.05)), v: 1.0 }
-      ];
-      return bandIndex % 2 === 1 ? base : base.map((p) => ({ u: 1 - p.u, v: p.v }));
-    }
-
-    case 'high-pass-finish': {
-      // Final stage ascent: dips into a last valley, climbs over an unoccupied
-      // summit ridge, and finishes cleanly on an open broad traverse.
-      return [
-        { u: clampU(0.5 + jx(0.06)), v: 0.18 },
-        { u: clampU(0.32 + jx(0.05)), v: 0.44 },
-        { u: clampU(0.18 + jx(0.04)), v: 0.24 },
-        { u: clampU(0.08 + rand() * 0.04), v: 0.48 },
-        { u: clampU(0.26 + jx(0.05)), v: 0.74 },
-        { u: clampU(0.54 + jx(0.05)), v: 0.7 },
-        { u: clampU(0.8 + jx(0.04)), v: 0.84 },
-        { u: clampU(0.68 + jx(0.04)), v: 1.0 }
-      ];
-    }
+    weights.push(w + stageExtra);
   }
+
+  const weightSum = weights.reduce((acc, w) => acc + w, 0);
+  const nominalFracs: number[] = [0];
+  let accum = 0;
+  for (let idx = 1; idx < weights.length; idx++) {
+    accum += weights[idx] / weightSum;
+    nominalFracs.push(idx === weights.length - 1 ? 1 : accum);
+  }
+  return { weights, weightSum, nominalFracs };
 }
 
+const LESSON_ARC_MODEL = computeLessonArcWeights();
+
 /**
- * Step A: Generates ~145 organically varied 2D anchor points spanning the map
- * width (`14%..86%` desktop, `16%..84%` mobile) and converts them into C1
- * smooth cubic Bézier pieces using centripetal Catmull-Rom (`alpha = 0.5`).
+ * Smooth terrain modulation profile in [0.58, 1.24] along normalized course progress u in [0, 1].
+ * Gently widens sweeping switchbacks approaching `'ridge'` lessons (`.`, `0`, `,`, `/`, `?`, `H`, `6`)
+ * and calms curvature across `'breather'` stretches (`A`, `T`, `I`, `N`, `E`).
  */
-function buildFreeFlowingSpline(
+function kochTerrainGainAt(u: number): number {
+  const sigma = 0.028;
+  const invTwoSigma2 = 1 / (2 * sigma * sigma);
+  let weightedSum = 0;
+  let totalW = 0;
+
+  for (let i = 0; i < KOCH_TERRAIN.length; i++) {
+    const du = u - LESSON_ARC_MODEL.nominalFracs[i];
+    if (Math.abs(du) > sigma * 3.2) continue;
+    const w = Math.exp(-du * du * invTwoSigma2);
+    const t = KOCH_TERRAIN[i];
+    const localGain =
+      t.tier === 'breather'
+        ? 0.58
+        : t.tier === 'ridge'
+          ? 1.12 + t.climbScore * 0.14
+          : 0.86 + t.climbScore * 0.16;
+    weightedSum += w * localGain;
+    totalW += w;
+  }
+
+  return totalW > 0 ? weightedSum / totalW : 0.95;
+}
+
+interface IntegratedPoint {
+  s: number;
+  x: number;
+  y: number;
+  phi: number;
+  kappa: number;
+}
+
+interface CandidateCurve {
+  candidateSeed: number;
+  points: IntegratedPoint[];
+  pieces: CubicPiece[];
+  lut: SplineSample[];
+  nodeSamples: SplineSample[];
+  maxCurvature: number;
+  comfortScore: number;
+  valid: boolean;
+}
+
+const INTEGRATION_DS = 6;
+
+function integrateCurvatureTrail(
   width: number,
-  compact: boolean
-): { anchors: Point2D[]; pieces: CubicPiece[]; topAnchorY: number } {
-  const rand = createRng(0x31c9a7e5);
-  const xMinPct = compact ? 16 : 14;
-  const xMaxPct = compact ? 84 : 86;
-  const xSpanPct = xMaxPct - xMinPct;
-  const firstNodeY = compact ? 106 : 126;
+  compact: boolean,
+  physics: TrailPhysics,
+  candidateSeed: number,
+  routeSeed: number
+): IntegratedPoint[] {
+  const rand = mulberry32(candidateSeed);
+  const ds = INTEGRATION_DS;
+  const totalS = physics.targetArcLength;
+  const stepCount = Math.ceil(totalS / ds);
 
-  const toX = (u: number) => ((xMinPct + clamp(u, 0, 1) * xSpanPct) / 100) * width;
+  const xMin = width * physics.xMinFrac;
+  const xMax = width * physics.xMaxFrac;
+  const midX = (xMin + xMax) * 0.5;
+  const halfSpan = Math.max(40, (xMax - xMin) * 0.5);
 
-  const anchors: Point2D[] = [];
-  let bandTopY = firstNodeY;
-  let lastU = 0.06;
+  const kappaIntMax = 1 / physics.integrationMinRadius;
+  const kp = kappaIntMax / (compact ? 0.66 : 0.72);
+  const kRate = 1 / (compact ? 36 : 46);
+  const jerkMax = physics.jerkMax;
+  const phiMax = physics.phiMax;
 
-  for (let b = 0; b < BAND_SEQUENCE.length; b++) {
-    const spec = BAND_SEQUENCE[b];
-    const bandH = compact ? spec.heightCompact : spec.heightDesktop;
-    const pts = templatePointsForBand(spec.kind, lastU, rand, b, compact);
+  // Initial position & heading: default seed 0 opens gracefully upper-left;
+  // subsequent seeds alternate opening flank & sweep direction so clicking "New route"
+  // immediately produces an unmistakably fresh first-screen silhouette.
+  let startU: number;
+  let startDir: number;
+  if (routeSeed === 0) {
+    startU = 0.14 + rand() * 0.14;
+    startDir = 1;
+  } else if (routeSeed % 3 === 1) {
+    startU = 0.74 + rand() * 0.18;
+    startDir = -1;
+  } else if (routeSeed % 3 === 2) {
+    startU = 0.4 + rand() * 0.2;
+    startDir = rand() < 0.5 ? 1 : -1;
+  } else {
+    startU = rand() < 0.5 ? 0.1 + rand() * 0.22 : 0.68 + rand() * 0.22;
+    startDir = startU < 0.5 ? 1 : -1;
+  }
+  let x = xMin + startU * (xMax - xMin);
+  let y = compact ? 102 : 120;
+  let phi = startDir * (0.34 + rand() * 0.36);
+  let kappa = startDir * (0.001 + rand() * 0.0016);
 
-    for (let i = 0; i < pts.length; i++) {
-      const pt = pts[i];
-      const p: Point2D = {
-        x: toX(pt.u),
-        y: bandTopY + pt.v * bandH
-      };
-      // Avoid duplicate/near-coincident anchor points across band joins
-      const prev = anchors[anchors.length - 1];
-      if (!prev || dist(prev, p) >= 14) {
-        anchors.push(p);
-      }
-      lastU = pt.u;
+  // Sum of 3 incommensurate seeded river-meander sine harmonics + slow envelope
+  // so the route glides organically without repeating like a metronome.
+  const baseLambda = (compact ? 740 : 1000) * (0.88 + rand() * 0.26);
+  const w1 = (2 * Math.PI) / baseLambda;
+  const w2 = w1 * (1.58 + rand() * 0.24); // near golden-ratio incommensurate
+  const w3 = w1 * (0.41 + rand() * 0.16); // slow scenic lateral drift
+  const wEnv = w1 * (0.27 + rand() * 0.12);
+
+  const p1 = rand() * Math.PI * 2;
+  const p2 = rand() * Math.PI * 2;
+  const p3 = rand() * Math.PI * 2;
+  const pEnv = rand() * Math.PI * 2;
+
+  const a1 = 0.8 + rand() * 0.2;
+  const a2 = 0.35 + rand() * 0.16;
+  const a3 = 0.28 + rand() * 0.16;
+  const waveSign = routeSeed === 0 ? 1 : routeSeed % 2 === 1 ? -1 : 1;
+
+  // Physics-based horizontal stopping-distance lookahead so turns begin smoothly
+  // well inside the soft viewport margins regardless of canvas width (288px..1200px).
+  const turnR = physics.integrationMinRadius;
+  // On ultra-narrow viewports (e.g. 288px-315px), gently cap meander angle so the
+  // minimum bend radius stopping arc fits comfortably inside [16%..84%].
+  const effectivePhiMax =
+    compact && halfSpan < turnR * 1.45
+      ? Math.min(phiMax, Math.max((62 * Math.PI) / 180, phiMax * (halfSpan / (turnR * 1.45))))
+      : phiMax;
+  const wallReturnPhi = effectivePhiMax * (compact ? 0.36 : 0.48);
+  const driveScale = compact ? 1.12 : 1.38;
+  const stopTrigger = compact ? (halfSpan < turnR * 1.45 ? 0.52 : 0.62) : 0.74;
+  const actualTrigger = compact ? (halfSpan < turnR * 1.45 ? 0.72 : 0.8) : 0.86;
+
+  const points: IntegratedPoint[] = [{ s: 0, x, y, phi, kappa }];
+
+  for (let step = 1; step <= stepCount; step++) {
+    const s = step * ds;
+    const uCourse = s / totalS;
+    const terrainGain = kochTerrainGainAt(uCourse);
+    const envelope = 0.86 + 0.14 * Math.sin(wEnv * s + pEnv);
+
+    const rawWave =
+      waveSign *
+      (a1 * Math.sin(w1 * s + p1) + a2 * Math.sin(w2 * s + p2) + a3 * Math.sin(w3 * s + p3));
+    const meanderPhi = effectivePhiMax * Math.tanh(rawWave * terrainGain * envelope * driveScale);
+
+    // Exact stopping-distance prediction: how far laterally the trail will travel
+    // while turning back to phi = 0 at minimum bend radius plus curvature-ramp lag.
+    const sinPhi = Math.sin(phi);
+    const cosPhi = Math.cos(phi);
+    const stopDeltaX = Math.sign(sinPhi) * turnR * (1 - Math.max(0, cosPhi)) + 0.3 * turnR * sinPhi;
+    const xStop = x + stopDeltaX;
+    const uStop = (xStop - midX) / halfSpan;
+    const uActual = (x - midX) / halfSpan;
+
+    const excessStop = Math.max(0, Math.abs(uStop) - stopTrigger);
+    const excessActual = Math.max(0, Math.abs(uActual) - actualTrigger);
+    const stopPush = Math.tanh(excessStop * excessStop * 4.4);
+    const actualPush = Math.tanh(excessActual * excessActual * 11.0);
+    const wallWeight = clamp(Math.max(stopPush, actualPush), 0, 1);
+    const wallSide = Math.abs(uActual) > Math.abs(uStop) ? Math.sign(uActual) : Math.sign(uStop);
+    const wallTargetPhi = -wallSide * wallReturnPhi;
+
+    const phiTarget = (1 - wallWeight) * meanderPhi + wallWeight * wallTargetPhi;
+
+    // Damped curvature steering with smooth heading-limit braking and bounded jerk
+    let kappaTarget = clamp(kp * (phiTarget - phi), -kappaIntMax, kappaIntMax);
+    const phiRatio = Math.abs(phi) / phiMax;
+    if (phiRatio > 0.91 && Math.sign(kappaTarget) === Math.sign(phi)) {
+      const brake = clamp((1 - phiRatio) / 0.09, 0, 1);
+      kappaTarget *= brake;
     }
 
-    bandTopY += bandH;
+    const prevPhi = phi;
+    const prevKappa = kappa;
+    const rawDKappa = kRate * (kappaTarget - kappa) * ds;
+    const dKappa = clamp(rawDKappa, -jerkMax * ds, jerkMax * ds);
+    kappa = clamp(kappa + dKappa, -kappaIntMax, kappaIntMax);
+
+    // Midpoint (RK2) integration so chord direction matches endpoint tangents to O(ds^3)
+    // and Hermite cubic Bézier conversion preserves exact curvature bounds without overshoot.
+    const kappaMid = 0.5 * (prevKappa + kappa);
+    const rawNextPhi = prevPhi + kappaMid * ds;
+    let nextPhi: number;
+    if (rawNextPhi > phiMax) {
+      nextPhi = phiMax;
+      kappa = Math.min(kappa, 0);
+    } else if (rawNextPhi < -phiMax) {
+      nextPhi = -phiMax;
+      kappa = Math.max(kappa, 0);
+    } else {
+      nextPhi = rawNextPhi;
+    }
+    const phiMid = 0.5 * (prevPhi + nextPhi);
+    x += Math.sin(phiMid) * ds;
+    y += Math.cos(phiMid) * ds;
+    phi = nextPhi;
+    points.push({ s, x, y, phi, kappa });
   }
 
-  // Convert anchors to C1 cubic Bézier segments via centripetal Catmull-Rom (alpha = 0.5).
-  // Centripetal parameterization guarantees zero cusps and zero local self-loops.
-  const marginX = compact ? 16 : 24;
-  const minY = compact ? 46 : 62;
+  return points;
+}
+
+/**
+ * Downsamples the integrated curve every ~48px of arc length and emits exact-tangent
+ * Hermite cubic Bézier segments using `(sin(phi), cos(phi)) * (segmentArc / 3)`.
+ */
+function buildHermiteCubicPieces(points: readonly IntegratedPoint[], knotStride = 8): CubicPiece[] {
+  const knots: IntegratedPoint[] = [];
+  for (let i = 0; i < points.length; i += knotStride) {
+    knots.push(points[i]);
+  }
+  const lastPt = points[points.length - 1];
+  if (knots[knots.length - 1] !== lastPt) {
+    // Avoid a tiny final sliver knot that could distort Hermite handle ratio
+    if (
+      knots.length >= 2 &&
+      lastPt.s - knots[knots.length - 1].s < knotStride * INTEGRATION_DS * 0.45
+    ) {
+      knots[knots.length - 1] = lastPt;
+    } else {
+      knots.push(lastPt);
+    }
+  }
+
   const pieces: CubicPiece[] = [];
-  const n = anchors.length;
+  for (let i = 0; i < knots.length - 1; i++) {
+    const a = knots[i];
+    const b = knots[i + 1];
+    const segArc = Math.max(1, b.s - a.s);
+    const handle = segArc / 3;
 
-  for (let i = 0; i < n - 1; i++) {
-    const p1 = anchors[i];
-    const p2 = anchors[i + 1];
-    // Phantom endpoints mirror the first/last chords for natural start/end tangents
-    const p0 = i > 0 ? anchors[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
-    const p3 = i + 2 < n ? anchors[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
-
-    const d1 = Math.max(1e-3, Math.sqrt(dist(p0, p1)));
-    const d2 = Math.max(1e-3, Math.sqrt(dist(p1, p2)));
-    const d3 = Math.max(1e-3, Math.sqrt(dist(p2, p3)));
-
-    const t0 = 0;
-    const t1 = d1;
-    const t2 = t1 + d2;
-    const t3 = t2 + d3;
-
-    const dt = t2 - t1;
-    const m1x =
-      dt * ((p1.x - p0.x) / (t1 - t0) - (p2.x - p0.x) / (t2 - t0) + (p2.x - p1.x) / (t2 - t1));
-    const m1y =
-      dt * ((p1.y - p0.y) / (t1 - t0) - (p2.y - p0.y) / (t2 - t0) + (p2.y - p1.y) / (t2 - t1));
-
-    const m2x =
-      dt * ((p2.x - p1.x) / (t2 - t1) - (p3.x - p1.x) / (t3 - t1) + (p3.x - p2.x) / (t3 - t2));
-    const m2y =
-      dt * ((p2.y - p1.y) / (t2 - t1) - (p3.y - p1.y) / (t3 - t1) + (p3.y - p2.y) / (t3 - t2));
-
+    const p0: Point2D = { x: a.x, y: a.y };
     const c1: Point2D = {
-      x: clamp(p1.x + m1x / 3, marginX, width - marginX),
-      y: Math.max(minY, p1.y + m1y / 3)
+      x: a.x + Math.sin(a.phi) * handle,
+      y: a.y + Math.cos(a.phi) * handle
     };
     const c2: Point2D = {
-      x: clamp(p2.x - m2x / 3, marginX, width - marginX),
-      y: Math.max(minY, p2.y - m2y / 3)
+      x: b.x - Math.sin(b.phi) * handle,
+      y: b.y - Math.cos(b.phi) * handle
     };
+    const p3: Point2D = { x: b.x, y: b.y };
 
-    pieces.push({ p0: p1, c1, c2, p3: p2 });
+    pieces.push({ p0, c1, c2, p3 });
   }
 
-  return { anchors, pieces, topAnchorY: firstNodeY };
+  return pieces;
 }
 
 function evalCubic(piece: CubicPiece, t: number): Point2D {
@@ -543,7 +596,10 @@ function evalCubic(piece: CubicPiece, t: number): Point2D {
   };
 }
 
-function evalCubicTangent(piece: CubicPiece, t: number): Point2D {
+function evalCubicDerivatives(
+  piece: CubicPiece,
+  t: number
+): { dx: number; dy: number; ddx: number; ddy: number } {
   const u = 1 - t;
   const dx =
     3 * u * u * (piece.c1.x - piece.p0.x) +
@@ -553,11 +609,29 @@ function evalCubicTangent(piece: CubicPiece, t: number): Point2D {
     3 * u * u * (piece.c1.y - piece.p0.y) +
     6 * u * t * (piece.c2.y - piece.c1.y) +
     3 * t * t * (piece.p3.y - piece.c2.y);
-  const len = Math.hypot(dx, dy) || 1;
-  return { x: dx / len, y: dy / len };
+
+  const ddx =
+    6 * u * (piece.c2.x - 2 * piece.c1.x + piece.p0.x) +
+    6 * t * (piece.p3.x - 2 * piece.c2.x + piece.c1.x);
+  const ddy =
+    6 * u * (piece.c2.y - 2 * piece.c1.y + piece.p0.y) +
+    6 * t * (piece.p3.y - 2 * piece.c2.y + piece.c1.y);
+
+  return { dx, dy, ddx, ddy };
 }
 
-function buildArcLengthLut(pieces: readonly CubicPiece[], stepsPerPiece = 20): SplineSample[] {
+function evalCubicTangentAndCurvature(
+  piece: CubicPiece,
+  t: number
+): { tx: number; ty: number; kappa: number } {
+  const { dx, dy, ddx, ddy } = evalCubicDerivatives(piece, t);
+  const speed2 = dx * dx + dy * dy;
+  const speed = Math.sqrt(speed2) || 1;
+  const kappa = speed2 > 1e-6 ? (dx * ddy - dy * ddx) / (speed2 * speed) : 0;
+  return { tx: dx / speed, ty: dy / speed, kappa };
+}
+
+function buildArcLengthLut(pieces: readonly CubicPiece[], stepsPerPiece = 10): SplineSample[] {
   const lut: SplineSample[] = [];
   let totalS = 0;
 
@@ -573,17 +647,18 @@ function buildArcLengthLut(pieces: readonly CubicPiece[], stepsPerPiece = 20): S
         totalS += dist(prevPt, pt);
       }
       prevPt = pt;
-      const tan = evalCubicTangent(piece, t);
+      const { tx, ty, kappa } = evalCubicTangentAndCurvature(piece, t);
       lut.push({
         s: totalS,
         pieceIdx: p,
         t,
         x: pt.x,
         y: pt.y,
-        tx: tan.x,
-        ty: tan.y,
-        nx: -tan.y,
-        ny: tan.x
+        tx,
+        ty,
+        nx: -ty,
+        ny: tx,
+        kappa
       });
     }
   }
@@ -617,7 +692,7 @@ function sampleLutAtLength(
   const tStart = a.pieceIdx === pieceIdx ? a.t : 0;
   const t = tStart + (b.t - tStart) * alpha;
   const pt = evalCubic(pieces[pieceIdx], t);
-  const tan = evalCubicTangent(pieces[pieceIdx], t);
+  const { tx, ty, kappa } = evalCubicTangentAndCurvature(pieces[pieceIdx], t);
 
   return {
     s: targetS,
@@ -625,10 +700,11 @@ function sampleLutAtLength(
     t,
     x: pt.x,
     y: pt.y,
-    tx: tan.x,
-    ty: tan.y,
-    nx: -tan.y,
-    ny: tan.x
+    tx,
+    ty,
+    nx: -ty,
+    ny: tx,
+    kappa
   };
 }
 
@@ -717,37 +793,19 @@ function buildSplineSegment(
 }
 
 /**
- * Step B: Computes variable arc-length positions for all 39 Koch lessons along
- * the finished spline, driven strictly by `koch-terrain.ts` (short breathers,
- * medium standards, long winding ridges), then runs a deterministic Euclidean
- * clearance pass preserving the tier spacing invariants.
+ * Computes variable arc-length positions for all 39 Koch lessons along the
+ * finished spline driven strictly by `koch-terrain.ts` (`breather` < `standard` < `ridge`),
+ * followed by a gentle Euclidean clearance nudge preserving tier invariants.
  */
 function placeWaypointsByArcLength(
   lut: readonly SplineSample[],
   pieces: readonly CubicPiece[],
+  physics: TrailPhysics,
   compact: boolean
 ): SplineSample[] {
   const totalS = lut[lut.length - 1].s;
-  const weights: number[] = [0];
+  const { weights, weightSum } = LESSON_ARC_MODEL;
 
-  for (let idx = 1; idx < LESSONS.length; idx++) {
-    const step = idx + 1;
-    const terrain = KOCH_TERRAIN[idx];
-    const stage = stageForStep(step);
-    const stageExtra = step === stage.startStep ? 0.16 : 0;
-
-    let w: number;
-    if (terrain.tier === 'breather') {
-      w = 0.56 + terrain.climbScore * 0.08;
-    } else if (terrain.tier === 'ridge') {
-      w = 1.44 + terrain.climbScore * 0.42;
-    } else {
-      w = 0.9 + terrain.climbScore * 0.28;
-    }
-    weights.push(w + stageExtra);
-  }
-
-  const weightSum = weights.reduce((acc, w) => acc + w, 0);
   const arcLengths: number[] = [0];
   let accum = 0;
   for (let idx = 1; idx < weights.length; idx++) {
@@ -755,13 +813,11 @@ function placeWaypointsByArcLength(
     arcLengths.push(idx === weights.length - 1 ? totalS : accum);
   }
 
-  // Compute tier arc-length guardrails so the clearance nudge pass can never
-  // invert the core breather < ridge arc-length invariant.
   const baseUnit = totalS / weightSum;
   const maxBreatherSpan = baseUnit * 0.78;
   const minRidgeSpan = baseUnit * 1.32;
-  const minAnySpan = compact ? 74 : 92;
-  const minEuclidDist = compact ? 70 : 88;
+  const minAnySpan = compact ? 70 : 88;
+  const minEuclidDist = physics.minNodeClearance;
 
   const isValidArcLengths = (arr: readonly number[], idx: number): boolean => {
     const checkSpan = (k: number) => {
@@ -778,8 +834,6 @@ function placeWaypointsByArcLength(
 
   const samples = arcLengths.map((s) => sampleLutAtLength(lut, pieces, s));
 
-  // Deterministic clearance pass: if any two nodes come closer than minEuclidDist
-  // (e.g. across a deep switchback), nudge the later node gently along the spline.
   for (let pass = 0; pass < 3; pass++) {
     let adjusted = false;
     for (let i = 1; i < samples.length - 1; i++) {
@@ -830,373 +884,29 @@ function placeWaypointsByArcLength(
 }
 
 /**
- * Extracts unoccupied hill crests (local Y minima where the trail climbs UP),
- * valley floors (local Y maxima before an ascent), and outer switchback spurs
- * from the finished spline so Marching Squares contours wrap around them.
+ * Computes minimum Euclidean distance between any two non-adjacent samples on a
+ * route polyline whose arc-length separation exceeds `minArcGap`.
  */
-function extractSplineTerrainFeatures(
-  lut: readonly SplineSample[],
-  nodeSamples: readonly SplineSample[]
-): SplineTerrainFeature[] {
-  const features: SplineTerrainFeature[] = [];
-  const nearNode = (x: number, y: number, radius: number) =>
-    nodeSamples.some((n) => Math.hypot(n.x - x, n.y - y) < radius);
-  const nearFeature = (x: number, y: number, radius: number) =>
-    features.some((f) => Math.hypot(f.x - x, f.y - y) < radius);
-
-  // Stride across LUT to capture real broad hill crests, valleys, and switchbacks.
-  const stride = 10;
-  for (let i = stride; i < lut.length - stride; i += 2) {
-    const prev = lut[i - stride];
-    const curr = lut[i];
-    const next = lut[i + stride];
-
-    const dyIn = curr.y - prev.y;
-    const dyOut = next.y - curr.y;
-    const dxIn = curr.x - prev.x;
-    const dxOut = next.x - curr.x;
-
-    // Unoccupied hill crest: trail climbed upward (dyIn < -2.5) then crests downward (dyOut > 2.5)
-    if (
-      dyIn < -2.5 &&
-      dyOut > 2.5 &&
-      !nearNode(curr.x, curr.y, 22) &&
-      !nearFeature(curr.x, curr.y, 65)
-    ) {
-      features.push({
-        x: curr.x,
-        y: curr.y + 18, // tucked slightly inside the arch of the crest
-        kind: 'crest',
-        strength: 0.95
-      });
-      continue;
-    }
-
-    // Unoccupied valley floor: trail dipped downward (dyIn > 2.5) then turns upward (dyOut < -2.5)
-    if (
-      dyIn > 2.5 &&
-      dyOut < -2.5 &&
-      !nearNode(curr.x, curr.y, 22) &&
-      !nearFeature(curr.x, curr.y, 65)
-    ) {
-      features.push({
-        x: curr.x,
-        y: curr.y,
-        kind: 'valley',
-        strength: 0.75
-      });
-      continue;
-    }
-
-    // Unoccupied outer horizontal switchback bend
-    if (dxIn * dxOut < -20 && !nearNode(curr.x, curr.y, 28) && !nearFeature(curr.x, curr.y, 80)) {
-      const inwardDir = dxIn > 0 ? -1 : 1;
-      features.push({
-        x: curr.x + inwardDir * 24,
-        y: curr.y,
-        kind: 'switchback',
-        strength: 0.82
-      });
+export function minNonAdjacentSplineClearance(
+  samples: readonly Pick<SplineSample, 's' | 'x' | 'y'>[],
+  minArcGap: number
+): number {
+  let minDist = Infinity;
+  const n = samples.length;
+  for (let i = 0; i < n; i++) {
+    const a = samples[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = samples[j];
+      if (b.s - a.s <= minArcGap) continue;
+      const dy = Math.abs(b.y - a.y);
+      if (dy >= minDist) continue;
+      const dx = Math.abs(b.x - a.x);
+      if (dx >= minDist) continue;
+      const d = Math.hypot(dx, dy);
+      if (d < minDist) minDist = d;
     }
   }
-
-  return features;
-}
-
-function rectsOverlap(a: LabelRect, b: LabelRect, pad = 0): boolean {
-  return (
-    a.left < b.right + pad &&
-    a.right + pad > b.left &&
-    a.top < b.bottom + pad &&
-    a.bottom + pad > b.top
-  );
-}
-
-function pointRectDist(px: number, py: number, rect: LabelRect): number {
-  const dx = px < rect.left ? rect.left - px : px > rect.right ? px - rect.right : 0;
-  const dy = py < rect.top ? rect.top - py : py > rect.bottom ? py - rect.bottom : 0;
-  return Math.hypot(dx, dy);
-}
-
-const LABEL_ANCHORS: readonly TrailLabelAnchor[] = [
-  'right',
-  'left',
-  'top-right',
-  'bottom-right',
-  'top-left',
-  'bottom-left'
-];
-
-interface LabelPlacementResult {
-  anchor: TrailLabelAnchor;
-  side: TrailLabelSide;
-  dxPx: number;
-  dyPx: number;
-  maxPx: number;
-  rect: LabelRect;
-}
-
-/**
- * Chooses the cleanest of 6 cartographic label anchors (`right`, `left`,
- * `top-right`, `bottom-right`, `top-left`, `bottom-left`) using deterministic
- * bounding-box collision checks against viewport edges, neighboring waypoint
- * circles, placed labels, and the sampled trail polyline itself.
- */
-function chooseCollisionFreeLabel(
-  nodeIdx: number,
-  nodeSamples: readonly SplineSample[],
-  nodeRadii: readonly number[],
-  polyline: readonly SplineSample[],
-  placedLabels: readonly LabelRect[],
-  width: number,
-  totalHeight: number,
-  compact: boolean
-): LabelPlacementResult {
-  const sample = nodeSamples[nodeIdx];
-  const x = sample.x;
-  const y = sample.y;
-  // Use >= 22px (half of 44px touch target) so labels never touch the hit box
-  // or expanded active circle.
-  const hitR = Math.max(22, nodeRadii[nodeIdx]);
-  const gapH = compact ? 9 : 12;
-  const gapV = compact ? 6 : 7;
-  const edgePad = compact ? 6 : 12;
-
-  // Conservative text-box estimate covering "Lesson 12 · Current" / "Next unlock"
-  const estW = compact ? 92 : 124;
-  const estH = nodeIdx < 3 ? (compact ? 32 : 36) : compact ? 22 : 26;
-
-  // Curvature estimate for outward-normal preference
-  const prevNode = nodeSamples[Math.max(0, nodeIdx - 1)];
-  const nextNode = nodeSamples[Math.min(nodeSamples.length - 1, nodeIdx + 1)];
-  const chordMidX = (prevNode.x + nextNode.x) * 0.5;
-  const chordMidY = (prevNode.y + nextNode.y) * 0.5;
-  const outwardX = x - chordMidX;
-  const outwardY = y - chordMidY;
-  const outwardLen = Math.hypot(outwardX, outwardY) || 1;
-  const outUx = outwardX / outwardLen;
-  const outUy = outwardY / outwardLen;
-
-  let best: LabelPlacementResult | null = null;
-  let bestScore = Infinity;
-
-  for (const anchor of LABEL_ANCHORS) {
-    const isRight = anchor === 'right' || anchor === 'top-right' || anchor === 'bottom-right';
-    const side: TrailLabelSide = isRight ? 'right' : 'left';
-    const isHorizontal = anchor === 'right' || anchor === 'left';
-    const isTop = anchor === 'top-right' || anchor === 'top-left';
-
-    const baseDx = isHorizontal ? hitR + gapH : compact ? 0 : 4;
-    const baseDy = isHorizontal ? 0 : hitR + gapV;
-    const offsetVariants: Array<[number, number, number]> = isHorizontal
-      ? [
-          [baseDx, 0, 0],
-          [baseDx + 10, 0, 18]
-        ]
-      : [
-          [baseDx, baseDy, 0],
-          [baseDx, baseDy + 8, 16],
-          [baseDx + 12, baseDy + 4, 22],
-          [baseDx, baseDy + 22, 40]
-        ];
-
-    for (const [dxPx, dyPx, variantPenalty] of offsetVariants) {
-      const availW = isRight ? width - (x + dxPx) - edgePad : x - dxPx - edgePad;
-      const boxW = Math.min(estW, Math.max(64, availW));
-
-      const left = isRight ? x + dxPx : x - dxPx - boxW;
-      const right = isRight ? x + dxPx + boxW : x - dxPx;
-      const top = isHorizontal ? y - estH / 2 : isTop ? y - dyPx - estH : y + dyPx;
-      const bottom = isHorizontal ? y + estH / 2 : isTop ? y - dyPx : y + dyPx + estH;
-      const rect: LabelRect = { left, right, top, bottom };
-
-      let score = variantPenalty;
-
-      // 1. Canvas edge clipping & narrow-wrap penalty (hard guard: never clip off-canvas)
-      if (left < edgePad) score += 25000 + (edgePad - left) * 200;
-      if (right > width - edgePad) score += 25000 + (right - (width - edgePad)) * 200;
-      if (top < 42) score += 12000 + (42 - top) * 100;
-      if (bottom > totalHeight - 12) score += 12000 + (bottom - (totalHeight - 12)) * 100;
-      if (availW < estW) score += (estW - availW) * 14;
-      if (availW < (compact ? 98 : 114)) score += 650;
-      if (availW < 66) score += 18000;
-
-      // 2. Trail polyline slash check: prevent the route spline from cutting across text
-      let minSplineDist = Infinity;
-      for (let k = 0; k < polyline.length; k++) {
-        const pt = polyline[k];
-        // Skip the node's own immediate disc interior
-        if (Math.hypot(pt.x - x, pt.y - y) < hitR + 3) continue;
-        // Fast vertical pre-cull
-        if (pt.y < top - 20 || pt.y > bottom + 20) continue;
-        const d = pointRectDist(pt.x, pt.y, rect);
-        if (d < minSplineDist) minSplineDist = d;
-        if (d < 4) {
-          score += 3600;
-        } else if (d < 12) {
-          score += (12 - d) * 110;
-        }
-      }
-      if (minSplineDist < 16) {
-        score += (16 - minSplineDist) * 14;
-      }
-
-      // 3. Neighboring waypoint circle collision check
-      for (let j = 0; j < nodeSamples.length; j++) {
-        if (j === nodeIdx) continue;
-        const other = nodeSamples[j];
-        const otherR = Math.max(23, nodeRadii[j]);
-        if (Math.abs(other.y - (top + bottom) * 0.5) > estH + otherR + 18) continue;
-        const d = pointRectDist(other.x, other.y, rect);
-        if (d < otherR + 8) {
-          score += 1800 + (otherR + 8 - d) * 35;
-        } else if (d < otherR + 16) {
-          score += (otherR + 16 - d) * 14;
-        }
-      }
-
-      // 4. Placed label collision check (keep generous breathing room between neighbor labels)
-      for (let j = 0; j < placedLabels.length; j++) {
-        if (j === nodeIdx) continue;
-        const otherRect = placedLabels[j];
-        if (!otherRect) continue;
-        if (rectsOverlap(rect, otherRect, 14)) {
-          score += 5000;
-        } else if (rectsOverlap(rect, otherRect, 24)) {
-          score += 420;
-        }
-      }
-
-      // 5. Gentle cartographic aesthetics tie-breakers:
-      //    - Align with curve normal & outward bend direction
-      //    - Slight preference for classic horizontal left/right when the route is vertical
-      const cx = (left + right) * 0.5 - x;
-      const cy = (top + bottom) * 0.5 - y;
-      const cLen = Math.hypot(cx, cy) || 1;
-      const dirX = cx / cLen;
-      const dirY = cy / cLen;
-
-      // Perpendicularity to local tangent (0 = parallel to trail, 1 = perpendicular to trail)
-      const perpToTrail = Math.abs(dirX * sample.nx + dirY * sample.ny);
-      score -= perpToTrail * 24;
-
-      // Outward bend alignment
-      const outwardAlign = dirX * outUx + dirY * outUy;
-      score -= outwardAlign * 14;
-
-      // Slight preference for leaning toward the roomier side of the canvas
-      const openSideRight = x < width * 0.5;
-      if (isRight === openSideRight) score -= 10;
-
-      // Prefer horizontal side anchors when trail runs mostly vertically through this node
-      if (isHorizontal && Math.abs(sample.ty) > 0.62) {
-        score -= 12;
-      }
-
-      if (score < bestScore) {
-        bestScore = score;
-        best = {
-          anchor,
-          side,
-          dxPx: Math.round(dxPx),
-          dyPx: Math.round(dyPx),
-          maxPx: Math.max(68, Math.floor(availW)),
-          rect
-        };
-      }
-    }
-  }
-
-  return best!;
-}
-
-/**
- * Places the 7 quiet, unboxed stage markers cleanly tucked near stage transition
- * stretches without overlapping any node circle, placed label, or canvas edge.
- */
-function placeStageDividers(
-  nodes: readonly TrailNodeLayout[],
-  lut: readonly SplineSample[],
-  pieces: readonly CubicPiece[],
-  width: number,
-  compact: boolean
-): TrailStageDivider[] {
-  const safeMargin = compact ? 92 : 114;
-  const estHalfW = compact ? 74 : 84;
-  const estHalfH = 13;
-
-  const dividers: TrailStageDivider[] = [];
-
-  // Stage 1 sits cleanly above Lesson 1 near the top-left trailhead
-  const firstNode = nodes[0];
-  dividers.push({
-    stage: KOCH_STAGES[0],
-    x: Math.round(clamp(firstNode.x + (compact ? 42 : 12), safeMargin, width - safeMargin)),
-    y: compact ? 22 : 34,
-    isFirst: true
-  });
-
-  // Downsample spline for quick divider crossing checks
-  const coarseSpline = lut.filter((_, idx) => idx % 3 === 0);
-
-  for (let sIdx = 1; sIdx < KOCH_STAGES.length; sIdx++) {
-    const stage = KOCH_STAGES[sIdx];
-    const prevNode = nodes[stage.startStep - 2];
-    const nextNode = nodes[stage.startStep - 1];
-    if (!prevNode || !nextNode) continue;
-
-    let bestX = Math.round(clamp((prevNode.x + nextNode.x) * 0.5, safeMargin, width - safeMargin));
-    let bestY = Math.round((prevNode.y + nextNode.y) * 0.5);
-    let bestScore = Infinity;
-
-    for (const frac of [0.3, 0.42, 0.5, 0.58, 0.7]) {
-      const sampleS = prevNode.arcLength + (nextNode.arcLength - prevNode.arcLength) * frac;
-      const pt = sampleLutAtLength(lut, pieces, sampleS);
-
-      for (const offset of [0, 30, -30, 48, -48]) {
-        const cx = clamp(pt.x + pt.nx * offset, safeMargin, width - safeMargin);
-        const cy = pt.y + pt.ny * offset;
-        const rect: LabelRect = {
-          left: cx - estHalfW,
-          right: cx + estHalfW,
-          top: cy - estHalfH,
-          bottom: cy + estHalfH
-        };
-
-        let score = Math.abs(frac - 0.5) * 30 + Math.abs(offset) * 0.2;
-
-        // Avoid all 39 node circles and labels
-        for (const n of nodes) {
-          if (Math.abs(n.y - cy) > 120) continue;
-          const dNode = pointRectDist(n.x, n.y, rect);
-          if (dNode < 34) score += 1600 + (34 - dNode) * 40;
-          if (rectsOverlap(rect, n.labelRect, 8)) score += 1400;
-        }
-
-        // Prefer clear open pockets off the trail line itself
-        for (const sp of coarseSpline) {
-          if (Math.abs(sp.y - cy) > 40) continue;
-          const dSp = pointRectDist(sp.x, sp.y, rect);
-          if (dSp < 6) score += 220;
-        }
-
-        if (score < bestScore) {
-          bestScore = score;
-          bestX = Math.round(cx);
-          bestY = Math.round(cy);
-        }
-      }
-    }
-
-    dividers.push({
-      stage,
-      x: bestX,
-      y: bestY,
-      isFirst: false
-    });
-  }
-
-  return dividers;
+  return minDist;
 }
 
 /**
@@ -1241,37 +951,727 @@ export function hasPolylineSelfIntersection(points: readonly Point2D[], minIndex
 }
 
 /**
- * Builds the complete free-flowing topographic trail layout:
- * - Decoupled C1 route spline with genuine non-monotonic Y bends
- * - Variable arc-length Koch waypoint placement
- * - Exact de Casteljau cubic Bézier trail segments
- * - Collision-free 6-anchor cartographic labels
- * - Unboxed stage markers and extracted spline terrain features
+ * Evaluates a curvature-space candidate against hard clearance constraints
+ * and computes its mathematical comfort score (low curvature jerk, comfortable
+ * bend variety, balanced left-to-right canvas coverage across all 7 stages).
  */
-export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout {
+function evaluateCandidate(
+  width: number,
+  compact: boolean,
+  physics: TrailPhysics,
+  candidateSeed: number,
+  routeSeed: number
+): CandidateCurve {
+  const points = integrateCurvatureTrail(width, compact, physics, candidateSeed, routeSeed);
+  const pieces = buildHermiteCubicPieces(points, 7);
+  const lut = buildArcLengthLut(pieces, 8);
+
+  // Measure exact peak curvature on the emitted Hermite cubic Bézier curve
+  let maxCurvature = 0;
+  let minXPct = Infinity;
+  let maxXPct = -Infinity;
+  let meanXPctSum = 0;
+  for (let i = 0; i < lut.length; i++) {
+    const absK = Math.abs(lut[i].kappa);
+    if (absK > maxCurvature) maxCurvature = absK;
+    const xPct = (lut[i].x / width) * 100;
+    if (xPct < minXPct) minXPct = xPct;
+    if (xPct > maxXPct) maxXPct = xPct;
+    meanXPctSum += xPct;
+  }
+
+  // Coarse ~18px polyline for fast self-intersection and non-adjacent clearance tests
+  const coarse: SplineSample[] = [];
+  let lastS = -999;
+  for (let i = 0; i < lut.length; i++) {
+    if (lut[i].s - lastS >= 18 || i === lut.length - 1) {
+      coarse.push(lut[i]);
+      lastS = lut[i].s;
+    }
+  }
+
+  const nodeSamples = placeWaypointsByArcLength(lut, pieces, physics, compact);
+
+  // Hard constraint 1: Canvas margins & full-width sweep
+  const minAllowedPct = compact ? 14 : 12;
+  const maxAllowedPct = compact ? 86 : 88;
+  const nodeXPcts = nodeSamples.map((n) => (n.x / width) * 100);
+  const minNodePct = Math.min(...nodeXPcts);
+  const maxNodePct = Math.max(...nodeXPcts);
+  const reachLeftLimit = compact ? 24 : 22;
+  const reachRightLimit = compact ? 76 : 78;
+
+  let valid =
+    maxCurvature <= physics.kappaMax + 1e-6 &&
+    minXPct >= minAllowedPct &&
+    maxXPct <= maxAllowedPct &&
+    minNodePct <= reachLeftLimit &&
+    maxNodePct >= reachRightLimit;
+
+  // Hard constraint 2: Zero self-intersections
+  if (valid && hasPolylineSelfIntersection(coarse, 4)) {
+    valid = false;
+  }
+
+  // Hard constraint 3: Minimum non-adjacent loop-to-loop clearance
+  const minArcGap = 2.5 * physics.minBendRadius;
+  const loopClearance = valid ? minNonAdjacentSplineClearance(coarse, minArcGap) : 0;
+  if (valid && loopClearance < physics.minLoopClearance) {
+    valid = false;
+  }
+
+  // Hard constraint 4: Minimum Euclidean clearance between all 39 lesson nodes
+  let minNodePairDist = Infinity;
+  if (valid) {
+    for (let i = 0; i < nodeSamples.length; i++) {
+      for (let j = i + 1; j < nodeSamples.length; j++) {
+        const d = dist(nodeSamples[i], nodeSamples[j]);
+        if (d < minNodePairDist) minNodePairDist = d;
+      }
+    }
+    if (minNodePairDist < physics.minNodeClearance) {
+      valid = false;
+    }
+  }
+
+  // Comfort scoring (higher is better):
+  // 1. Low integrated curvature jerk sum((dKappa)^2)
+  let jerkSqSum = 0;
+  for (let i = 1; i < points.length; i++) {
+    const dk = points[i].kappa - points[i - 1].kappa;
+    jerkSqSum += dk * dk;
+  }
+  const normalizedJerk = jerkSqSum / (points.length * physics.kappaMax * physics.kappaMax);
+
+  // 2. Inflection & bend-radius variety (penalize monotonous periodicity and frantic wiggles)
+  const lobeLengths: number[] = [];
+  const lobePeakCurvatures: number[] = [];
+  let lobeStartS = 0;
+  let lobePeakK = 0;
+  let prevSign = Math.sign(points[0].kappa);
+  for (let i = 1; i < points.length; i++) {
+    const k = points[i].kappa;
+    const absK = Math.abs(k);
+    if (absK > lobePeakK) lobePeakK = absK;
+    const sign = Math.abs(k) < 1e-5 ? prevSign : Math.sign(k);
+    if (prevSign !== 0 && sign !== 0 && sign !== prevSign) {
+      const len = points[i].s - lobeStartS;
+      if (len > 40) {
+        lobeLengths.push(len);
+        lobePeakCurvatures.push(lobePeakK);
+      }
+      lobeStartS = points[i].s;
+      lobePeakK = absK;
+    }
+    if (sign !== 0) prevSign = sign;
+  }
+
+  let varietyScore: number;
+  if (lobeLengths.length >= 6) {
+    const meanLen = lobeLengths.reduce((a, b) => a + b, 0) / lobeLengths.length;
+    const stdLen = Math.sqrt(
+      lobeLengths.reduce((acc, v) => acc + (v - meanLen) * (v - meanLen), 0) / lobeLengths.length
+    );
+    const cvLen = stdLen / Math.max(1, meanLen);
+
+    const meanPeak =
+      lobePeakCurvatures.reduce((a, b) => a + b, 0) / Math.max(1, lobePeakCurvatures.length);
+    const stdPeak = Math.sqrt(
+      lobePeakCurvatures.reduce((acc, v) => acc + (v - meanPeak) * (v - meanPeak), 0) /
+        Math.max(1, lobePeakCurvatures.length)
+    );
+    const cvPeak = stdPeak / Math.max(1e-5, meanPeak);
+
+    // Ideal half-meander length: ~320-520px desktop, ~250-420px mobile
+    const idealLen = compact ? 330 : 440;
+    const lenPenalty = Math.abs(meanLen - idealLen) / idealLen;
+    // Reward organic variety (cv in 0.22..0.65) and penalize metronomic periodicity (cv < 0.14)
+    const periodVariety = clamp(cvLen, 0, 0.65) * 1.4 + clamp(cvPeak, 0, 0.55) * 0.9;
+    varietyScore = periodVariety - lenPenalty * 1.1;
+    if (cvLen < 0.14) varietyScore -= 1.2;
+    if (lobeLengths.length > (compact ? 26 : 24)) varietyScore -= 0.8;
+  } else {
+    varietyScore = -2.0;
+  }
+
+  // 3. Balanced left-to-right canvas coverage across all 7 Koch stages
+  const meanXPct = meanXPctSum / Math.max(1, lut.length);
+  const centerBiasPenalty = Math.abs(meanXPct - 50) * 0.06;
+
+  let stageBalanceScore = 0;
+  for (const stage of KOCH_STAGES) {
+    const stageNodes = nodeSamples.slice(stage.startStep - 1, stage.endStep);
+    const xs = stageNodes.map((n) => (n.x / width) * 100);
+    const stageSpan = Math.max(...xs) - Math.min(...xs);
+    stageBalanceScore += clamp(stageSpan / 45, 0, 1.1) * 0.22;
+  }
+
+  // 4. Gentle reward for roomy loop clearance and node clearance above hard minimums
+  const clearanceBonus =
+    clamp((loopClearance - physics.minLoopClearance) / 80, 0, 0.6) +
+    clamp((minNodePairDist - physics.minNodeClearance) / 40, 0, 0.4);
+
+  const comfortScore =
+    10 -
+    normalizedJerk * 180 +
+    varietyScore +
+    stageBalanceScore +
+    clearanceBonus -
+    centerBiasPenalty;
+
+  return {
+    candidateSeed,
+    points,
+    pieces,
+    lut,
+    nodeSamples,
+    maxCurvature,
+    comfortScore,
+    valid
+  };
+}
+
+/**
+ * Runs fast deterministic rejection sampling over candidate sub-seeds for a
+ * requested `seed`, selecting the highest-comfort valid route.
+ */
+function selectBestComfortCurve(
+  width: number,
+  compact: boolean,
+  physics: TrailPhysics,
+  seed: number
+): CandidateCurve {
+  const maxPrimaryAttempts = 12;
+  let bestValid: CandidateCurve | null = null;
+  let bestFallback: CandidateCurve | null = null;
+
+  for (let attempt = 0; attempt < maxPrimaryAttempts; attempt++) {
+    const candidateSeed = mixSeed(seed, attempt);
+    const cand = evaluateCandidate(width, compact, physics, candidateSeed, seed);
+    if (cand.valid) {
+      if (!bestValid || cand.comfortScore > bestValid.comfortScore) {
+        bestValid = cand;
+      }
+    } else if (!bestFallback || cand.comfortScore > bestFallback.comfortScore) {
+      bestFallback = cand;
+    }
+  }
+
+  // Rare fallback scan if all 12 primary attempts tripped a tight constraint
+  if (!bestValid) {
+    for (let attempt = maxPrimaryAttempts; attempt < 28; attempt++) {
+      const candidateSeed = mixSeed(seed, attempt);
+      const cand = evaluateCandidate(width, compact, physics, candidateSeed, seed);
+      if (cand.valid) {
+        bestValid = cand;
+        break;
+      }
+      if (!bestFallback || cand.comfortScore > bestFallback.comfortScore) {
+        bestFallback = cand;
+      }
+    }
+  }
+
+  return bestValid ?? bestFallback!;
+}
+
+/**
+ * Extracts unoccupied hill crests, valley basins, and outer switchback spurs
+ * from the finished G2 route spline so Marching Squares contours wrap naturally
+ * around every generated route's real bends and sweeps.
+ */
+function extractSplineTerrainFeatures(
+  lut: readonly SplineSample[],
+  nodeSamples: readonly SplineSample[],
+  physics: TrailPhysics
+): SplineTerrainFeature[] {
+  const features: SplineTerrainFeature[] = [];
+  const nearNode = (x: number, y: number, radius: number) =>
+    nodeSamples.some((n) => Math.hypot(n.x - x, n.y - y) < radius);
+  const nearFeature = (x: number, y: number, radius: number) =>
+    features.some((f) => Math.hypot(f.x - x, f.y - y) < radius);
+
+  const stride = 8;
+  for (let i = stride; i < lut.length - stride; i += 2) {
+    const prev = lut[i - stride];
+    const curr = lut[i];
+    const next = lut[i + stride];
+
+    const dyIn = curr.y - prev.y;
+    const dyOut = next.y - curr.y;
+    const absK = Math.abs(curr.kappa);
+
+    // Unoccupied hill crest: trail arched upward (dyIn < -1.2) then crests downward
+    if (
+      dyIn < -1.2 &&
+      dyOut > 1.2 &&
+      !nearNode(curr.x, curr.y, 24) &&
+      !nearFeature(curr.x, curr.y, 70)
+    ) {
+      features.push({
+        x: curr.x,
+        y: curr.y + 18,
+        kind: 'crest',
+        strength: 0.95
+      });
+      continue;
+    }
+
+    // Unoccupied outer curvature peak (sweeping switchback spur)
+    const isLocalCurvaturePeak =
+      absK >= physics.kappaMax * 0.45 &&
+      absK >= Math.abs(lut[i - 2].kappa) &&
+      absK >= Math.abs(lut[i + 2].kappa);
+
+    if (isLocalCurvaturePeak && !nearNode(curr.x, curr.y, 26) && !nearFeature(curr.x, curr.y, 85)) {
+      // Push terrain hill slightly inside the concave bend center
+      const turnSign = Math.sign(curr.kappa) || 1;
+      const pushX = curr.nx * turnSign * 26;
+      const pushY = curr.ny * turnSign * 14;
+      features.push({
+        x: curr.x + pushX,
+        y: curr.y + pushY,
+        kind: 'switchback',
+        strength: clamp(0.65 + (absK / physics.kappaMax) * 0.3, 0.65, 0.95)
+      });
+      continue;
+    }
+
+    // Serene valley saddle around inflection points (near-zero curvature open glide)
+    if (
+      absK < physics.kappaMax * 0.08 &&
+      lut[i - 3].kappa * lut[i + 3].kappa < 0 &&
+      !nearNode(curr.x, curr.y, 28) &&
+      !nearFeature(curr.x, curr.y, 110)
+    ) {
+      features.push({
+        x: curr.x,
+        y: curr.y,
+        kind: 'valley',
+        strength: 0.72
+      });
+    }
+  }
+
+  return features;
+}
+
+function rectsOverlap(a: LabelRect, b: LabelRect, pad = 0): boolean {
+  return (
+    a.left < b.right + pad &&
+    a.right + pad > b.left &&
+    a.top < b.bottom + pad &&
+    a.bottom + pad > b.top
+  );
+}
+
+function pointRectDist(px: number, py: number, rect: LabelRect): number {
+  const dx = px < rect.left ? rect.left - px : px > rect.right ? px - rect.right : 0;
+  const dy = py < rect.top ? rect.top - py : py > rect.bottom ? rect.bottom - py : 0;
+  return Math.hypot(dx, dy);
+}
+
+const LABEL_ANCHORS: readonly TrailLabelAnchor[] = [
+  'right',
+  'left',
+  'top-right',
+  'bottom-right',
+  'top-left',
+  'bottom-left'
+];
+
+interface LabelPlacementResult {
+  anchor: TrailLabelAnchor;
+  side: TrailLabelSide;
+  dxPx: number;
+  dyPx: number;
+  maxPx: number;
+  rect: LabelRect;
+}
+
+/**
+ * Chooses the cleanest of 6 cartographic label anchors (`right`, `left`,
+ * `top-right`, `bottom-right`, `top-left`, `bottom-left`) using deterministic
+ * bounding-box collision checks against viewport edges, neighboring waypoint
+ * circles, placed labels, and the sampled trail polyline itself.
+ */
+function chooseCollisionFreeLabel(
+  nodeIdx: number,
+  nodeSamples: readonly SplineSample[],
+  nodeRadii: readonly number[],
+  polyline: readonly SplineSample[],
+  placedLabels: readonly LabelRect[],
+  width: number,
+  totalHeight: number,
+  compact: boolean
+): LabelPlacementResult {
+  const sample = nodeSamples[nodeIdx];
+  const x = sample.x;
+  const y = sample.y;
+  // Reserve clearance for expanded active/selected discs (50px compact / 56px desktop)
+  // so labels never touch the active circle or >= 44px touch target.
+  const hitR = Math.max(compact ? 25 : 28, nodeRadii[nodeIdx]);
+  const gapH = compact ? 9 : 12;
+  const gapV = compact ? 6 : 7;
+  const edgePad = compact ? 6 : 12;
+
+  // Conservative text-box estimate covering "Lesson 12 · Current" / "Next unlock" / "Mastered"
+  const estW = compact ? 96 : 128;
+  const estH = compact ? 32 : 36;
+
+  // Outward bend normal from analytical signed curvature
+  const turnSign = Math.abs(sample.kappa) > 1e-4 ? Math.sign(sample.kappa) : 0;
+  const outUx = turnSign !== 0 ? -sample.nx * turnSign : x < width * 0.5 ? 1 : -1;
+  const outUy = turnSign !== 0 ? -sample.ny * turnSign : 0;
+
+  let best: LabelPlacementResult | null = null;
+  let bestScore = Infinity;
+
+  for (const anchor of LABEL_ANCHORS) {
+    const isRight = anchor === 'right' || anchor === 'top-right' || anchor === 'bottom-right';
+    const side: TrailLabelSide = isRight ? 'right' : 'left';
+    const isHorizontal = anchor === 'right' || anchor === 'left';
+    const isTop = anchor === 'top-right' || anchor === 'top-left';
+
+    const baseDx = isHorizontal ? hitR + gapH : compact ? 0 : 4;
+    const baseDy = isHorizontal ? 0 : hitR + gapV;
+    const offsetVariants: Array<[number, number, number]> = isHorizontal
+      ? [
+          [baseDx, 0, 0],
+          [baseDx + 10, 0, 18]
+        ]
+      : [
+          [baseDx, baseDy, 0],
+          [baseDx, baseDy + 8, 16],
+          [baseDx + 12, baseDy + 4, 22],
+          [baseDx, baseDy + 22, 40]
+        ];
+
+    for (const [dxPx, dyPx, variantPenalty] of offsetVariants) {
+      const availW = isRight ? width - (x + dxPx) - edgePad : x - dxPx - edgePad;
+      const boxW = Math.min(estW, Math.max(64, availW));
+
+      const left = isRight ? x + dxPx : x - dxPx - boxW;
+      const right = isRight ? x + dxPx + boxW : x - dxPx;
+      const top = isHorizontal ? y - estH / 2 : isTop ? y - dyPx - estH : y + dyPx;
+      const bottom = isHorizontal ? y + estH / 2 : isTop ? y - dyPx : y + dyPx + estH;
+      const rect: LabelRect = { left, right, top, bottom };
+
+      let score = variantPenalty;
+
+      // 1. Canvas edge clipping & narrow-wrap penalty (hard guard: never clip off-canvas
+      //    and prefer roomier sides so "Lesson 12 · S" stays cleanly on one line)
+      if (left < edgePad) score += 25000 + (edgePad - left) * 200;
+      if (right > width - edgePad) score += 25000 + (right - (width - edgePad)) * 200;
+      if (top < 46) score += 12000 + (46 - top) * 100;
+      if (bottom > totalHeight - 14) score += 12000 + (bottom - (totalHeight - 14)) * 100;
+      if (availW < estW) score += (estW - availW) * 18;
+      if (availW < (compact ? 114 : 132)) score += 1400;
+      if (availW < 78) score += 18000;
+
+      // 2. Trail polyline slash check: prevent the route spline from cutting across text
+      let minSplineDist = Infinity;
+      for (let k = 0; k < polyline.length; k++) {
+        const pt = polyline[k];
+        if (Math.hypot(pt.x - x, pt.y - y) < hitR + 3) continue;
+        if (pt.y < top - 20 || pt.y > bottom + 20) continue;
+        const d = pointRectDist(pt.x, pt.y, rect);
+        if (d < minSplineDist) minSplineDist = d;
+        if (d < 4) {
+          score += 4200;
+        } else if (d < 12) {
+          score += (12 - d) * 125;
+        }
+      }
+      if (minSplineDist < 16) {
+        score += (16 - minSplineDist) * 14;
+      }
+
+      // 3. Neighboring waypoint circle collision check (strict hard guard)
+      for (let j = 0; j < nodeSamples.length; j++) {
+        if (j === nodeIdx) continue;
+        const other = nodeSamples[j];
+        const otherR = Math.max(compact ? 25 : 28, nodeRadii[j]);
+        if (Math.abs(other.y - (top + bottom) * 0.5) > estH + otherR + 18) continue;
+        const d = pointRectDist(other.x, other.y, rect);
+        if (d < otherR + 8) {
+          score += 9500 + (otherR + 8 - d) * 140;
+        } else if (d < otherR + 16) {
+          score += (otherR + 16 - d) * 24;
+        }
+      }
+
+      // 4. Placed label collision check
+      for (let j = 0; j < placedLabels.length; j++) {
+        if (j === nodeIdx) continue;
+        const otherRect = placedLabels[j];
+        if (!otherRect) continue;
+        if (rectsOverlap(rect, otherRect, 14)) {
+          score += 5200;
+        } else if (rectsOverlap(rect, otherRect, 24)) {
+          score += 440;
+        }
+      }
+
+      // 5. Cartographic aesthetic tie-breakers
+      const cx = (left + right) * 0.5 - x;
+      const cy = (top + bottom) * 0.5 - y;
+      const cLen = Math.hypot(cx, cy) || 1;
+      const dirX = cx / cLen;
+      const dirY = cy / cLen;
+
+      const perpToTrail = Math.abs(dirX * sample.nx + dirY * sample.ny);
+      score -= perpToTrail * 24;
+
+      const outwardAlign = dirX * outUx + dirY * outUy;
+      score -= outwardAlign * 14;
+
+      const openSideRight = x < width * 0.5;
+      if (isRight === openSideRight) score -= 10;
+
+      if (isHorizontal && Math.abs(sample.ty) > 0.62) {
+        score -= 12;
+      }
+
+      if (score < bestScore) {
+        bestScore = score;
+        best = {
+          anchor,
+          side,
+          dxPx: Math.round(dxPx),
+          dyPx: Math.round(dyPx),
+          maxPx: Math.max(68, Math.floor(availW)),
+          rect
+        };
+      }
+    }
+  }
+
+  return best!;
+}
+
+/**
+ * Anchors Stage 2..7 boundary markers strictly at the exact arc-length midpoint
+ * between the last lesson of Stage k and the first lesson of Stage k+1, offset
+ * cleanly off the trail curve into open space so the route line never slices
+ * through the stage text and the marker never drifts beside or above Stage k.
+ */
+function placeStageDividers(
+  nodes: readonly TrailNodeLayout[],
+  lut: readonly SplineSample[],
+  pieces: readonly CubicPiece[],
+  collisionPolyline: readonly SplineSample[],
+  width: number,
+  totalHeight: number,
+  compact: boolean
+): TrailStageDivider[] {
+  const safeMargin = compact ? 92 : 114;
+  const estHalfW = compact ? 84 : 94;
+  const estHalfH = 14;
+
+  const dividers: TrailStageDivider[] = [];
+
+  // Stage 1 sits cleanly above Lesson 1 near the trailhead
+  const firstNode = nodes[0];
+  dividers.push({
+    stage: KOCH_STAGES[0],
+    x: Math.round(clamp(firstNode.x, safeMargin, width - safeMargin)),
+    y: compact ? 22 : 34,
+    arcLength: 0,
+    anchorX: firstNode.x,
+    anchorY: firstNode.y,
+    isFirst: true
+  });
+
+  // Helper to find nearest arc-length sample on the trail for a candidate position
+  const nearestArcLength = (cx: number, cy: number, minS: number, maxS: number): number => {
+    let bestS = (minS + maxS) * 0.5;
+    let bestD2 = Infinity;
+    for (let i = 0; i < collisionPolyline.length; i++) {
+      const sp = collisionPolyline[i];
+      if (sp.s < minS - 320 || sp.s > maxS + 320) continue;
+      const dx = sp.x - cx;
+      const dy = sp.y - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestS = sp.s;
+      }
+    }
+    return bestS;
+  };
+
+  for (let sIdx = 1; sIdx < KOCH_STAGES.length; sIdx++) {
+    const stage = KOCH_STAGES[sIdx];
+    const prevNode = nodes[stage.startStep - 2];
+    const nextNode = nodes[stage.startStep - 1];
+    if (!prevNode || !nextNode) continue;
+
+    // Exact arc-length midpoint between last lesson of Stage k and first of Stage k+1
+    const midS = (prevNode.arcLength + nextNode.arcLength) * 0.5;
+    const midPt = sampleLutAtLength(lut, pieces, midS);
+
+    const minPairY = Math.min(prevNode.y, nextNode.y);
+    const maxPairY = Math.max(prevNode.y, nextNode.y);
+    const verticalSpan = maxPairY - minPairY;
+
+    let bestX = Math.round(clamp(midPt.x, safeMargin, width - safeMargin));
+    let bestY = Math.round(midPt.y);
+    let bestScore = Infinity;
+
+    // Candidate offsets strictly around the exact midpoint:
+    // Normal off-curve pockets first (left/right side of curve), plus pure lateral/vertical tweaks
+    const candidates: Array<{ cx: number; cy: number; baseCost: number }> = [];
+
+    for (const distOff of [24, 32, 42, 54, 68]) {
+      for (const sign of [1, -1]) {
+        candidates.push({
+          cx: clamp(midPt.x + midPt.nx * sign * distOff, safeMargin, width - safeMargin),
+          cy: midPt.y + midPt.ny * sign * distOff,
+          baseCost: distOff * 0.35
+        });
+      }
+    }
+
+    // Also evaluate pure horizontal offsets from midPt (especially helpful on vertical segments)
+    const clampedMidY = verticalSpan >= 36 ? clamp(midPt.y, minPairY + 12, maxPairY - 12) : midPt.y;
+    for (const dxOff of [42, -42, 68, -68, 96, -96, 128, -128]) {
+      candidates.push({
+        cx: clamp(midPt.x + dxOff, safeMargin, width - safeMargin),
+        cy: clampedMidY,
+        baseCost: Math.abs(dxOff) * 0.28 + 4
+      });
+    }
+
+    // And gentle pure vertical offsets when the trail runs nearly horizontally through the midpoint
+    for (const dyOff of [22, -22, 34, -34]) {
+      candidates.push({
+        cx: clamp(midPt.x, safeMargin, width - safeMargin),
+        cy: midPt.y + dyOff,
+        baseCost: Math.abs(dyOff) * 0.45 + 6
+      });
+    }
+
+    for (const cand of candidates) {
+      const cx = cand.cx;
+      const cy = clamp(cand.cy, 52, totalHeight - 24);
+      const rect: LabelRect = {
+        left: cx - estHalfW,
+        right: cx + estHalfW,
+        top: cy - estHalfH,
+        bottom: cy + estHalfH
+      };
+
+      let score = cand.baseCost;
+
+      // Stay strictly ordered between Stage k's last lesson and Stage k+1's first lesson
+      const nearestS = nearestArcLength(cx, cy, prevNode.arcLength, nextNode.arcLength);
+      if (nearestS <= prevNode.arcLength + 4 || nearestS >= nextNode.arcLength - 4) {
+        score += 14000;
+      } else {
+        // Prefer staying visually tethered near the midpoint along the transition arc
+        const relOffset =
+          Math.abs(nearestS - midS) / Math.max(1, (nextNode.arcLength - prevNode.arcLength) * 0.5);
+        score += relOffset * 80;
+      }
+
+      // Never drift vertically above the earlier lesson or below the later lesson
+      // when the transition spans vertical space
+      if (verticalSpan >= 36) {
+        if (cy < minPairY + 4) score += 28000 + (minPairY + 4 - cy) * 260;
+        if (cy > maxPairY - 4) score += 28000 + (cy - (maxPairY - 4)) * 260;
+      }
+
+      // Hard guard: keep trail spline cleanly outside the stage label text box
+      for (let k = 0; k < collisionPolyline.length; k++) {
+        const sp = collisionPolyline[k];
+        if (Math.abs(sp.y - cy) > estHalfH + 18) continue;
+        const dSp = pointRectDist(sp.x, sp.y, rect);
+        if (dSp < 3) {
+          score += 5400;
+        } else if (dSp < 10) {
+          score += (10 - dSp) * 240;
+        }
+      }
+
+      // Avoid all 39 node circles and their labels with generous breathing room
+      for (const n of nodes) {
+        if (Math.abs(n.y - cy) > 120) continue;
+        const nodeR = Math.max(compact ? 25 : 28, n.diameter / 2);
+        const dNode = pointRectDist(n.x, n.y, rect);
+        if (dNode < nodeR + 16) {
+          score += 5600 + (nodeR + 16 - dNode) * 90;
+        }
+        if (rectsOverlap(rect, n.labelRect, 12)) {
+          score += 4600;
+        }
+      }
+
+      // Avoid overlapping previously placed stage dividers
+      for (const prevDiv of dividers) {
+        const prevRect: LabelRect = {
+          left: prevDiv.x - estHalfW,
+          right: prevDiv.x + estHalfW,
+          top: prevDiv.y - estHalfH,
+          bottom: prevDiv.y + estHalfH
+        };
+        if (rectsOverlap(rect, prevRect, 8)) {
+          score += 6000;
+        }
+      }
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestX = Math.round(cx);
+        bestY = Math.round(cy);
+      }
+    }
+
+    dividers.push({
+      stage,
+      x: bestX,
+      y: bestY,
+      arcLength: midS,
+      anchorX: midPt.x,
+      anchorY: midPt.y,
+      isFirst: false
+    });
+  }
+
+  return dividers;
+}
+
+/**
+ * Builds the complete G2-smooth curvature-space topographic trail layout for a
+ * given viewport width, compact mode, and deterministic route seed.
+ */
+export function buildTrailLayout(
+  widthPx: number,
+  compact: boolean,
+  seed = DEFAULT_ROUTE_SEED
+): TrailLayout {
   const width = Math.max(240, Math.round(widthPx));
+  const normalizedSeed = normalizeRouteSeed(seed);
   const nodeSize = nodeDiameterForTier('standard', compact);
   const bottomPad = compact ? 92 : 112;
+  const physics = trailPhysicsForViewport(compact, width);
 
-  // Step A: Build the full free-flowing cartographic spline first
-  const { anchors, pieces } = buildFreeFlowingSpline(width, compact);
-  const lut = buildArcLengthLut(pieces, 20);
+  // Step A: Curvature-space integration + fast mathematical comfort filter
+  const winner = selectBestComfortCurve(width, compact, physics, normalizedSeed);
+  const { pieces, lut, nodeSamples } = winner;
   const totalArcLength = lut[lut.length - 1].s;
 
-  // Step B: Place all 39 Koch lessons by arc length driven by koch-terrain.ts
-  const nodeSamples = placeWaypointsByArcLength(lut, pieces, compact);
   const nodeRadii = LESSONS.map(
     (_, idx) => nodeDiameterForTier(KOCH_TERRAIN[idx].tier, compact) / 2
   );
 
-  // Compute total height from the deepest spline point (including valleys below Lesson 39)
   let maxSplineY = 0;
   for (let i = 0; i < lut.length; i++) {
     if (lut[i].y > maxSplineY) maxSplineY = lut[i].y;
   }
   const totalHeight = Math.ceil(maxSplineY + bottomPad);
 
-  // Downsample LUT to ~7-9px spacing for fast deterministic polyline collision checks
+  // Downsample LUT to ~7px spacing for deterministic collision checks & tests
   const collisionPolyline: SplineSample[] = [];
   let lastKeepS = -999;
   for (let i = 0; i < lut.length; i++) {
@@ -1281,7 +1681,7 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
     }
   }
 
-  // Step C: Collision-free 6-anchor cartographic label placement (with 2-pass mutual relaxation)
+  // Step B: Collision-free 6-anchor cartographic label placement (with mutual relaxation)
   const labelResults: LabelPlacementResult[] = [];
   const placedLabels: LabelRect[] = [];
 
@@ -1300,8 +1700,6 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
     placedLabels.push(label.rect);
   }
 
-  // Relaxation passes: re-check each label against all other 38 placed labels so
-  // mutual neighbor pairs (especially on 320px/375px mobile) settle cleanly apart.
   for (let pass = 0; pass < 3; pass++) {
     let changed = false;
     for (let idx = 0; idx < LESSONS.length; idx++) {
@@ -1365,7 +1763,7 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
     });
   }
 
-  // Step D: Exact de Casteljau cubic Bézier segments split at the 39 arc-length nodes
+  // Step C: Exact de Casteljau cubic Bézier segments split at the 39 arc-length nodes
   const segments: TrailSegment[] = [];
   for (let idx = 0; idx < nodes.length - 1; idx++) {
     const fromSample = nodeSamples[idx];
@@ -1381,15 +1779,30 @@ export function buildTrailLayout(widthPx: number, compact: boolean): TrailLayout
     });
   }
 
-  const dividers = placeStageDividers(nodes, lut, pieces, width, compact);
-  const terrainFeatures = extractSplineTerrainFeatures(lut, nodeSamples);
+  // Step D: Exact arc-length midpoint stage markers + spline-coupled terrain features
+  const dividers = placeStageDividers(
+    nodes,
+    lut,
+    pieces,
+    collisionPolyline,
+    width,
+    totalHeight,
+    compact
+  );
+  const terrainFeatures = extractSplineTerrainFeatures(lut, nodeSamples, physics);
 
   return {
+    seed: normalizedSeed,
+    resolvedSeed: winner.candidateSeed,
     width,
     totalHeight,
     nodeSize,
     totalArcLength,
-    anchorCount: anchors.length,
+    anchorCount: pieces.length + 1,
+    maxCurvature: winner.maxCurvature,
+    kappaMax: physics.kappaMax,
+    minBendRadius: winner.maxCurvature > 1e-6 ? 1 / winner.maxCurvature : Infinity,
+    comfortScore: winner.comfortScore,
     nodes,
     dividers,
     segments,

@@ -74,8 +74,12 @@
   import type { CharacterMastery, TrainingSessionRecord } from '#lib/training/v2/types.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import {
+    DEFAULT_ROUTE_SEED,
+    ROUTE_SEED_STORAGE_KEY,
     isSmallPunctuation,
-    lessonHasPartialProgress
+    lessonHasPartialProgress,
+    nextRouteSeed,
+    normalizeRouteSeed
   } from '#lib/components/learning/course-trail.ts';
   import { getKochLessonTerrain } from '#lib/components/learning/koch-terrain.ts';
   import { formatTerrainHint } from '#lib/components/learning/terrain-copy.ts';
@@ -113,6 +117,7 @@
   let hasAttempts = $state(retained?.hasAttempts ?? false);
   let courseComplete = $state(retained?.courseComplete ?? false);
   let selectedStep = $state<number | null>(null);
+  let routeSeed = $state(DEFAULT_ROUTE_SEED);
   let mounted = false;
   let loadVersion = 0;
   let activeDb: IDBDatabase | null = null;
@@ -342,6 +347,14 @@
 
   onMount(() => {
     mounted = true;
+    try {
+      const savedSeed = window.localStorage.getItem(ROUTE_SEED_STORAGE_KEY);
+      if (savedSeed !== null) {
+        routeSeed = normalizeRouteSeed(savedSeed);
+      }
+    } catch {
+      // Ignore unavailable storage (private browsing / restricted iframe).
+    }
     let revision = '';
     const unsubscribe = subscribeTrainingSync((state) => {
       const next = `${state.owner}:${state.version}`;
@@ -372,6 +385,16 @@
 
   function handleReturnToActive() {
     selectedStep = null;
+  }
+
+  function handleNewRoute() {
+    const next = nextRouteSeed(routeSeed);
+    routeSeed = next;
+    try {
+      window.localStorage.setItem(ROUTE_SEED_STORAGE_KEY, String(next));
+    } catch {
+      // In-memory route still updates when localStorage is unavailable.
+    }
   }
 
   async function handleResumeSession() {
@@ -559,11 +582,13 @@
       {remainingMasteries}
       {suggestedStep}
       {courseComplete}
+      {routeSeed}
       ready={!loading && !heroError}
       current={currentLesson}
       requirements={lessonRequirements}
       onSelectStep={handleSelectTrailStep}
       onPreviewLocked={handlePreviewLockedStep}
+      onNewRoute={handleNewRoute}
     />
   </div>
 </div>

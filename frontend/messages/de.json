@@ -1017,5 +1017,8 @@
   "learn_terrain_first_punctuation": "Steiler Anstieg · Erstes Satzzeichen",
   "learn_terrain_first_digit": "Steiler Anstieg · Erste Ziffer",
   "learn_terrain_longer_rhythm": "Steiler Anstieg · Längerer Rhythmus",
-  "learn_terrain_similar_rhythm": "Steiler Anstieg · Ähnlicher Rhythmus wie {character}"
+  "learn_terrain_similar_rhythm": "Steiler Anstieg · Ähnlicher Rhythmus wie {character}",
+  "learn_new_route": "Neue Route",
+  "learn_new_route_aria": "Neue Kurskarten-Route erzeugen",
+  "learn_new_route_announced": "Kurskarte auf eine neue Route aktualisiert."
 }

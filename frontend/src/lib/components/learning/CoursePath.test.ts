@@ -146,13 +146,16 @@ describe('CoursePath Topographic Trail Map', () => {
         unlockedStep: 1,
         masteryMap: partial,
         current: emptyCurrent,
-        onSelectStep: () => {}
+        onSelectStep: () => {},
+        onNewRoute: () => {}
       }
     });
 
     expect(body).not.toContain('<details');
     expect(body).toContain('Course progress');
     expect(body).toContain('1 of 39 lessons unlocked');
+    expect(body).toContain('New route');
+    expect(body).toContain('data-route-seed="0"');
     expect(body).toContain('Stage 1 · 6 characters');
     expect(body).toContain('Stage 2 · 12 characters');
     expect(body).toContain('Stage 7 · 40 characters');
@@ -163,6 +166,7 @@ describe('CoursePath Topographic Trail Map', () => {
     expect(body).toContain('data-step="1" data-state="current"');
     expect(body).toContain('aria-current="step"');
     expect(body).toContain('progress-ring-arc');
+    expect(body).not.toContain('progress-ring-start-cap');
     expect(body).toContain('K M');
     expect(body).toContain('data-step="2" data-state="next"');
     expect(body).toContain('data-step="14" data-state="locked"');
@@ -208,6 +212,24 @@ describe('CoursePath Topographic Trail Map', () => {
     expect(body).toContain('spline-segment is-completed');
     expect(body).toContain('spline-segment is-frontier');
     expect(body).toContain('progress-ring-arc');
+  });
+
+  it('renders a muted base track and start cap (no filled jade arc) when active lesson progress is 0/12', () => {
+    const empty = new Map<string, CharacterMastery>();
+    const { body } = render(CoursePath, {
+      props: {
+        currentStep: 1,
+        unlockedStep: 1,
+        masteryMap: empty,
+        current: emptyCurrent,
+        onSelectStep: () => {}
+      }
+    });
+
+    expect(body).toContain('data-progress="0"');
+    expect(body).toContain('progress-ring-track');
+    expect(body).toContain('progress-ring-start-cap');
+    expect(body).not.toContain('progress-ring-arc');
   });
 
   it('shows all 39 lessons unlocked on course completion', () => {
