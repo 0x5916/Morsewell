@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { createAttemptRepository } from './data/attempt-repository';
+import { clearGuestProgress } from './data/clear-guest';
 import {
   LEARNING_EVIDENCE_DB_NAME,
   createLearningEvidenceRepository,
   openLearningEvidenceDb
 } from './data/learning-evidence';
+import { LEARNING_PILOT_DB_NAME } from './data/learning-pilot';
 import { projectLearningSnapshot } from './data/learning-snapshot-projection';
 import { saveCheckpoint, type CopyCheckpoint } from './data/session-checkpoints';
 import { createSessionRepository } from './data/session-repository';
@@ -17,7 +19,11 @@ import {
   withTransaction
 } from './data/training-db';
 import { OWNED_STORES, TRAINING_STORES } from './data/training-schema';
-import { readHomeHistoryHint } from './home-history-hint';
+import {
+  readHomeHistoryHint,
+  readTrainingStarted,
+  writeTrainingStarted
+} from './home-history-hint';
 import {
   hasLocalTrainingProgress,
   hasSnapshotTrainingProgress,
@@ -33,6 +39,15 @@ let storage: Map<string, string>;
 function deleteEvidenceDb(): Promise<void> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.deleteDatabase(LEARNING_EVIDENCE_DB_NAME);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => resolve();
+  });
+}
+
+function deletePilotDb(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(LEARNING_PILOT_DB_NAME);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
     req.onblocked = () => resolve();
@@ -93,6 +108,7 @@ beforeEach(async () => {
   vi.stubGlobal('window', { indexedDB, localStorage: localStorageStub });
   await deleteTrainingDb(indexedDB);
   await deleteEvidenceDb();
+  await deletePilotDb();
 });
 
 afterEach(() => {
@@ -152,6 +168,16 @@ describe('shouldRedirectHomeToLearn', () => {
         preserveLandingNotice: false
       })
     ).toBe(true);
+    expect(
+      shouldRedirectHomeToLearn({
+        authenticated: false,
+        hasSnapshotActivity: false,
+        hasLocalDbActivity: false,
+        hasLegacyActivity: false,
+        hasEnteredTraining: true,
+        preserveLandingNotice: false
+      })
+    ).toBe(true);
   });
 
   it('preserves the landing route when displaying a sign-out or account-deletion notice', () => {
@@ -161,6 +187,7 @@ describe('shouldRedirectHomeToLearn', () => {
         hasSnapshotActivity: true,
         hasLocalDbActivity: true,
         hasLegacyActivity: true,
+        hasEnteredTraining: true,
         preserveLandingNotice: true
       })
     ).toBe(false);
@@ -412,5 +439,33 @@ describe('hasLocalTrainingProgress', () => {
     }
     expect(readHomeHistoryHint()).toBe(true);
     expect(await hasLocalTrainingProgress('unclaimed')).toBe(true);
+  });
+
+  it('returns true when a guest entered Lesson 1 and left at 0/12, and resets back to Welcome on clearGuestProgress', async () => {
+    writeTrainingStarted(true);
+    const db = await openTrainingDb(indexedDB);
+    try {
+      const sessionRepo = createSessionRepository(db, 'unclaimed');
+      await sessionRepo.saveSession(
+        makeSession({
+          id: 'abandoned_zero',
+          status: 'abandoned',
+          completedPromptCount: 0
+        })
+      );
+    } finally {
+      closeTrainingDb(db);
+    }
+    expect(readTrainingStarted()).toBe(true);
+    expect(readHomeHistoryHint()).toBe(true);
+    expect(await hasLocalTrainingProgress('unclaimed')).toBe(true);
+    // Account owners remain isolated from the guest training-started flag.
+    expect(await hasLocalTrainingProgress('account:other')).toBe(false);
+
+    vi.stubGlobal('navigator', {});
+    await clearGuestProgress(() => true);
+    expect(readTrainingStarted()).toBe(false);
+    expect(readHomeHistoryHint()).toBe(false);
+    expect(await hasLocalTrainingProgress('unclaimed')).toBe(false);
   });
 });

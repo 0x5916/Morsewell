@@ -16,7 +16,10 @@
   import { hasLocalTrainingProgress, hasSnapshotTrainingProgress } from '#lib/home-redirect.ts';
   import {
     HOME_HISTORY_HINT_KEY,
+    TRAINING_STARTED_KEY,
     readHomeHistoryHint,
+    readTrainingStarted,
+    subscribeTrainingStarted,
     writeHomeHistoryHint
   } from '#lib/home-history-hint.ts';
   import { subscribeTrainingDataChanges } from '#lib/data/training-data-events.ts';
@@ -82,6 +85,7 @@
   const isHome = $derived(page.route.id === '/' && page.status < 400);
   let hasLocalProgress = $state(false);
   let hasLegacyProgress = $state(false);
+  let hasEnteredTraining = $state(false);
   let localProgressChecked = $state(false);
   const hasSnapshotProgress = $derived(hasSnapshotTrainingProgress(learningData.snapshot));
   const isReturningLearner = $derived(
@@ -91,7 +95,8 @@
         hasSnapshotProgress ||
         hasLocalProgress ||
         hasLegacyProgress ||
-        (!localProgressChecked && learningData.ownerKey === 'unclaimed' && readHomeHistoryHint())
+        (learningData.ownerKey === 'unclaimed' &&
+          (hasEnteredTraining || (!localProgressChecked && readHomeHistoryHint())))
       )
   );
   const brandPath = $derived(isReturningLearner ? '/morse/learn' : '/');
@@ -180,7 +185,7 @@
       writeHomeHistoryHint(false);
       return;
     }
-    if (hasSnapshotProgress || hasLocalProgress || hasLegacyProgress) {
+    if (hasSnapshotProgress || hasLocalProgress || hasLegacyProgress || hasEnteredTraining) {
       writeHomeHistoryHint(true);
       return;
     }
@@ -201,6 +206,10 @@
 
   onMount(() => {
     hasLegacyProgress = hasLegacyLearningActivity();
+    hasEnteredTraining = readTrainingStarted();
+    const unsubscribeTrainingStarted = subscribeTrainingStarted(() => {
+      hasEnteredTraining = readTrainingStarted();
+    });
     const unsubscribeEpoch = subscribeTrainingEpoch(refreshOwnerError);
     let stopLearningData = () => {};
     let stopTraining = () => {};
@@ -247,6 +256,7 @@
     return () => {
       alive = false;
       triggerLocalProgressCheck = null;
+      unsubscribeTrainingStarted();
       unsubscribeEpoch();
       stopDataProgressCheck();
       stopLocalProgressCheck();
@@ -277,7 +287,12 @@
       refreshOwnerError();
     }
     hasLegacyProgress = hasLegacyLearningActivity();
-    if (event.key === null || event.key === HOME_HISTORY_HINT_KEY) {
+    if (
+      event.key === null ||
+      event.key === HOME_HISTORY_HINT_KEY ||
+      event.key === TRAINING_STARTED_KEY
+    ) {
+      hasEnteredTraining = readTrainingStarted();
       triggerLocalProgressCheck?.();
     }
   }

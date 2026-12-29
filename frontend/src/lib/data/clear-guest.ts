@@ -1,4 +1,4 @@
-import { writeHomeHistoryHint } from '../home-history-hint';
+import { writeHomeHistoryHint, writeTrainingStarted } from '../home-history-hint';
 import { hasPendingTrainingPersistence } from '../pending-training-persistence';
 import { openLearningEvidenceDb } from './learning-evidence';
 import { openLearningPilotDb } from './learning-pilot';
@@ -50,6 +50,7 @@ export async function clearGuestProgress(current: () => boolean) {
     ]);
     for (const write of writes) if (write.status === 'rejected') throw write.reason;
     writeHomeHistoryHint(false);
+    writeTrainingStarted(false);
   } finally {
     for (const db of dbs) db.close();
     notifyTrainingDataChange(guest, false);

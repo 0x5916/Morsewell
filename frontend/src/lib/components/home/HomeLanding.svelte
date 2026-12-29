@@ -2,7 +2,9 @@
   import { readDeviceVolume } from '#lib/cwSync.ts';
   import { onMount } from 'svelte';
   import { ArrowRight, CircleAlert, CircleCheck, Play, Volume2 } from '@lucide/svelte';
+  import { user } from '#lib/auth.ts';
   import { createWebAudioEngine } from '#lib/audio/engine.ts';
+  import { writeTrainingStarted } from '#lib/home-history-hint.ts';
   import { getLessonCharacterSet } from '#lib/training/sequence.ts';
   import { DEFAULT_LESSON_PLAN_CONFIG as sound } from '#lib/training/v2/lesson-builder.ts';
   import { buildAudioPlan } from '#lib/training/timing.ts';
@@ -68,6 +70,10 @@
     const key = event.key.toUpperCase();
     if (ready && choices.includes(key)) choose(key);
   }
+
+  function handleTrainingEntry() {
+    if (!$user) writeTrainingStarted(true);
+  }
 </script>
 
 <div class="welcome">
@@ -76,10 +82,12 @@
       <h1 id="home-title">{m.home_hero_title()}</h1>
       <p class="welcome-lede">{m.home_hero_subtitle()}</p>
       <div class="welcome-actions flex flex-wrap items-center gap-x-6 gap-y-2">
-        <a href={href('/morse/learn/session?step=1')} class="btn-cta">
+        <a href={href('/morse/learn/session?step=1')} class="btn-cta" onclick={handleTrainingEntry}>
           {m.welcome_start()}<ArrowRight size={20} aria-hidden="true" />
         </a>
-        <a class="link" href={href('/morse/practice')}>{m.home_hero_cta_secondary()}</a>
+        <a class="link" href={href('/morse/practice')} onclick={handleTrainingEntry}
+          >{m.home_hero_cta_secondary()}</a
+        >
       </div>
       <p class="reassurance">{m.home_reassurance()}</p>
     </div>
@@ -193,7 +201,7 @@
         </button>
       {/each}
     </div>
-    <a class="link" href={href('/morse/learn/session?step=1')}>
+    <a class="link" href={href('/morse/learn/session?step=1')} onclick={handleTrainingEntry}>
       {m.home_cta()}<ArrowRight size={16} aria-hidden="true" />
     </a>
   </section>

@@ -13,7 +13,11 @@
     shouldRedirectHomeToLearn
   } from '#lib/home-redirect.ts';
   import { subscribeTrainingDataChanges } from '#lib/data/training-data-events.ts';
-  import { readHomeHistoryHint, writeHomeHistoryHint } from '#lib/home-history-hint.ts';
+  import {
+    readHomeHistoryHint,
+    readTrainingStarted,
+    writeHomeHistoryHint
+  } from '#lib/home-history-hint.ts';
   import { hasPendingLocaleCanonicalization, localizedHref as href } from '#lib/i18n.svelte.ts';
   import { learningData } from '#lib/learning-data-state.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
@@ -34,6 +38,7 @@
   let checkingProgress = $state(true);
   let hasLocalDbActivity = $state(false);
   let hasLegacyActivity = $state(false);
+  let hasEnteredTraining = $state(false);
   let afterTraining = $state(false);
   let whatsNewReady = $state(false);
   let redirected = $state(false);
@@ -45,6 +50,7 @@
       hasSnapshotActivity,
       hasLocalDbActivity,
       hasLegacyActivity,
+      hasEnteredTraining: learningData.ownerKey === 'unclaimed' && hasEnteredTraining,
       preserveLandingNotice
     })
   );
@@ -112,6 +118,7 @@
   onMount(() => {
     mounted = true;
     hasLegacyActivity = hasLegacyLearningActivity();
+    hasEnteredTraining = readTrainingStarted();
 
     if (preserveLandingNotice) {
       checkingProgress = false;
@@ -123,7 +130,12 @@
       };
     }
 
-    if ($user || hasLegacyActivity || hasSnapshotActivity) {
+    if (
+      $user ||
+      hasLegacyActivity ||
+      hasSnapshotActivity ||
+      (learningData.ownerKey === 'unclaimed' && hasEnteredTraining)
+    ) {
       checkingProgress = false;
     }
 

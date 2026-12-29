@@ -16,7 +16,7 @@
   import { page } from '$app/state';
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { writeHomeHistoryHint } from '#lib/home-history-hint.ts';
+  import { writeTrainingStarted } from '#lib/home-history-hint.ts';
   import { hasPendingLocaleCanonicalization, localizedHref } from '#lib/i18n.svelte.ts';
   import { createEvidenceAudioEngine } from '#lib/audio/evidence-engine.ts';
   import {
@@ -535,6 +535,7 @@
       controllerOwners.set(ctrl, owner);
       controller = ctrl;
       db = database;
+      if (owner === 'unclaimed') writeTrainingStarted(true);
       await ctrl.start();
       if (mixedPlan && !resume && current()) {
         if (ctrl.phase === 'idle' || !(await ctrl.flushPersistence())) {
@@ -731,7 +732,7 @@
     ctrl.suspend();
     try {
       if (!(await ctrl.flushPersistence()) || destroyed || owner !== getTrainingOwner()) return;
-      if (owner === 'unclaimed') writeHomeHistoryHint(true);
+      if (owner === 'unclaimed') writeTrainingStarted(true);
       await navigation?.restored;
       if (destroyed || owner !== getTrainingOwner()) return;
       suspendedControllers.add(ctrl);

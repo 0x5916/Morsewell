@@ -54,6 +54,45 @@ test('fresh guest launches Lesson 1 directly from Welcome and partial progress r
   await expect(page).toHaveURL(/\/en\/morse\/learn$/);
 });
 
+test('entering Lesson 1 from Welcome and leaving immediately at 0/12 redirects wordmark and Home to Learn', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await resetToHome(page);
+  await expect(page).toHaveURL(/\/en$/);
+  await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.locator('.navbar-brand')).toHaveAttribute('href', '/en');
+
+  // Click "Start your first lesson" and leave immediately without submitting any answer.
+  await page.getByRole('link', { name: 'Start your first lesson', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn\/session\?step=1$/);
+  await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'End session', exact: true }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'End session', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+
+  expect(await readOwnedAttempts(page)).toHaveLength(0);
+  const sessions = await readOwnedSessions(page);
+  expect(sessions.some((session) => session.status === 'completed')).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('morsewell.training-started'))).toBe('1');
+  expect(await page.evaluate(() => localStorage.getItem('morsewell.home-history-hint'))).toBe('1');
+
+  // Top-left Morsewell wordmark immediately targets /en/morse/learn and never returns to Welcome.
+  await expect(page.locator('.navbar-brand')).toHaveAttribute('href', '/en/morse/learn');
+  await page.locator('.navbar-brand').click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(page.locator('.welcome')).toHaveCount(0);
+
+  // Directly navigating to /en redirects straight to /en/morse/learn (never Welcome).
+  await page.goto('/en');
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(page.locator('.welcome')).toHaveCount(0);
+});
+
 test('returning learner hitting Home after saving before first answer redirects to Learn with resume action', async ({
   page
 }) => {

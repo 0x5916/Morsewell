@@ -225,6 +225,10 @@ test('localized Home routes update the shell during client navigation', async ({
     await expect(learn).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.bottom-nav')).toBeVisible();
     await expect(page.getByRole('contentinfo')).toBeHidden();
+    await page.evaluate(() => {
+      localStorage.removeItem('morsewell.training-started');
+      localStorage.removeItem('morsewell.home-history-hint');
+    });
   }
   await page.goto('/', { waitUntil: 'networkidle' });
   await expect(page.locator('.navbar-mobile button')).toBeVisible();

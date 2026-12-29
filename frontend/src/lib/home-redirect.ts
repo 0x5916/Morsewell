@@ -10,6 +10,7 @@ import { validCheckpoint } from './data/session-checkpoints';
 import { createSessionRepository } from './data/session-repository';
 import { closeTrainingDb, openTrainingDb, reqToPromise, withTransaction } from './data/training-db';
 import { OWNED_STORES, TRAINING_STORES } from './data/training-schema';
+import { readTrainingStarted } from './home-history-hint';
 import type { HistorySessionRecord } from './training/v2/types';
 import { hasLegacyLearningActivity } from './whats-new';
 
@@ -18,13 +19,15 @@ export interface HomeRedirectInput {
   hasSnapshotActivity: boolean;
   hasLocalDbActivity: boolean;
   hasLegacyActivity: boolean;
+  hasEnteredTraining?: boolean;
   preserveLandingNotice: boolean;
 }
 
 /**
- * Returning learners (signed-in users or visitors with local training progress)
- * route straight from the public Welcome root (`/`) to `/morse/learn`, unless
- * an explicit sign-out or account-deletion notice must be read on `/`.
+ * Returning learners (signed-in users or visitors with local training progress
+ * or who have started training) route straight from the public Welcome root (`/`)
+ * to `/morse/learn`, unless an explicit sign-out or account-deletion notice must
+ * be read on `/`.
  */
 export function shouldRedirectHomeToLearn(input: HomeRedirectInput): boolean {
   if (input.preserveLandingNotice) return false;
@@ -32,7 +35,8 @@ export function shouldRedirectHomeToLearn(input: HomeRedirectInput): boolean {
     input.authenticated ||
     input.hasSnapshotActivity ||
     input.hasLocalDbActivity ||
-    input.hasLegacyActivity
+    input.hasLegacyActivity ||
+    Boolean(input.hasEnteredTraining)
   );
 }
 
@@ -87,6 +91,7 @@ export function hasTrainingSessionProgress(session: HistorySessionRecord): boole
  * prospective training evidence, or legacy localStorage progress.
  */
 export async function hasLocalTrainingProgress(owner: string): Promise<boolean> {
+  if (owner === 'unclaimed' && readTrainingStarted()) return true;
   if (hasLegacyLearningActivity()) return true;
 
   let trainingDb: IDBDatabase | null = null;
