@@ -52,9 +52,12 @@
 
 {#snippet requirementsBody(expanded: boolean)}
   <div class={['unlock-checks-body', expanded && 'is-expanded']}>
-    <ul class="grid gap-5 list-none m-0 p-0" role="list">
+    <ul
+      class={['mastery-list', 'grid', 'list-none', 'm-0', 'p-0', expanded && 'is-expanded']}
+      role="list"
+    >
       {#each remainingMasteries as mastery (mastery.character)}
-        <li class="mastery-character">
+        <li class={['mastery-character', expanded && 'is-expanded']}>
           <strong
             class={[
               'check-character',
@@ -63,7 +66,16 @@
               isSmallPunctuation(mastery.character) && 'is-small-punct'
             ]}>{mastery.character}</strong
           >
-          <div class="grid gap-3 min-w-0 type-sm text-secondary">
+          <div
+            class={[
+              'mastery-checks',
+              'grid',
+              'min-w-0',
+              'type-sm',
+              'text-secondary',
+              expanded && 'is-expanded'
+            ]}
+          >
             {#each masteryRequirements(mastery) as requirement (requirement.id)}
               <div class="mastery-check">
                 <div class="check-values">
@@ -134,7 +146,7 @@
   .unlock-checks.is-expanded {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
   .unlock-expanded-title {
     margin: 0;
@@ -233,6 +245,23 @@
   }
   .unlock-checks-body.is-expanded {
     padding: 0;
+    gap: var(--space-2);
+  }
+
+  .mastery-list {
+    gap: var(--space-5);
+  }
+
+  .mastery-list.is-expanded {
+    gap: var(--space-3);
+  }
+
+  .mastery-checks {
+    gap: var(--space-3);
+  }
+
+  .mastery-checks.is-expanded {
+    gap: 0.45rem;
   }
 
   .unlock-rule {
@@ -244,10 +273,20 @@
     line-height: var(--leading-normal);
   }
 
+  .unlock-checks-body.is-expanded .unlock-rule {
+    margin-top: 0;
+    line-height: var(--leading-snug);
+  }
+
   .mastery-character {
     display: grid;
     grid-template-columns: 1.75rem minmax(0, 1fr);
     gap: var(--space-3);
+  }
+
+  .mastery-character.is-expanded {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: var(--space-2);
   }
 
   .mastery-check {
@@ -256,12 +295,14 @@
 
   .check-values {
     display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
-    gap: 0.15rem var(--space-3);
+    flex-wrap: wrap;
+    column-gap: 0.75rem;
+    row-gap: 0.1rem;
     font-family: var(--font-ui);
     font-size: var(--text-xs);
+    line-height: var(--leading-snug);
     overflow-wrap: anywhere;
   }
 
@@ -290,6 +331,10 @@
     border-radius: var(--radius-xs);
     background: var(--border);
     overflow: hidden;
+  }
+
+  .unlock-checks-body.is-expanded .mastery-check progress {
+    margin-top: 0.22rem;
   }
 
   .mastery-check progress::-webkit-progress-bar {

@@ -660,3 +660,251 @@ test('New route regenerates the comfort trail deterministically, preserves selec
   const mobileBtnBox = (await newRouteBtn.boundingBox())!;
   expect(mobileBtnBox.height).toBeGreaterThanOrEqual(43.99);
 });
+
+test('desktop Lesson 1 cockpit fits initial viewport at 1440×900 and scrolls independently at 1280×620', async ({
+  page
+}) => {
+  await resetToHome(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/en/morse/learn');
+
+  const cockpit = page.locator('.lesson-cockpit');
+  const progress = cockpit.locator('.course-progress');
+  const track = progress.locator('.course-progress-track');
+  const newRouteBtn = progress.getByRole('button', {
+    name: en.learn_new_route_aria,
+    exact: true
+  });
+
+  await expect(page.locator('.course-progress')).toHaveCount(1);
+  await expect(cockpit.locator('.check-character')).toHaveText(['K', 'M']);
+  await expect(progress).toBeVisible();
+  await expect(newRouteBtn).toBeVisible();
+
+  // Desktop 1440×900 (Lesson 1 at 0/12): Course progress bar and New route sit completely inside initial viewport.
+  const desktopFit = await page.evaluate(() => {
+    const progressEl = document.querySelector<HTMLElement>('.lesson-cockpit .course-progress')!;
+    const trackEl = progressEl.querySelector<HTMLElement>('.course-progress-track')!;
+    const rerollEl = progressEl.querySelector<HTMLElement>('.course-reroll-btn')!;
+    const cockpitEl = document.querySelector<HTMLElement>('.lesson-cockpit')!;
+    return {
+      viewportHeight: window.innerHeight,
+      progressBottom: progressEl.getBoundingClientRect().bottom,
+      trackBottom: trackEl.getBoundingClientRect().bottom,
+      rerollBottom: rerollEl.getBoundingClientRect().bottom,
+      cockpitScrollHeight: cockpitEl.scrollHeight,
+      cockpitClientHeight: cockpitEl.clientHeight,
+      overflowX: document.documentElement.scrollWidth - window.innerWidth
+    };
+  });
+  expect(desktopFit.overflowX).toBeLessThanOrEqual(1);
+  expect(desktopFit.progressBottom).toBeLessThanOrEqual(desktopFit.viewportHeight);
+  expect(desktopFit.trackBottom).toBeLessThanOrEqual(desktopFit.viewportHeight);
+  expect(desktopFit.rerollBottom).toBeLessThanOrEqual(desktopFit.viewportHeight);
+  expect(desktopFit.cockpitScrollHeight).toBeLessThanOrEqual(desktopFit.cockpitClientHeight + 1);
+
+  // Desktop 1280×800 (Lesson 1 at 0/12): still fits inside initial viewport without clipping.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const laptopFit = await page.evaluate(() => {
+    const progressEl = document.querySelector<HTMLElement>('.lesson-cockpit .course-progress')!;
+    const trackEl = progressEl.querySelector<HTMLElement>('.course-progress-track')!;
+    const rerollEl = progressEl.querySelector<HTMLElement>('.course-reroll-btn')!;
+    const cockpitEl = document.querySelector<HTMLElement>('.lesson-cockpit')!;
+    return {
+      viewportHeight: window.innerHeight,
+      progressBottom: progressEl.getBoundingClientRect().bottom,
+      trackBottom: trackEl.getBoundingClientRect().bottom,
+      rerollBottom: rerollEl.getBoundingClientRect().bottom,
+      cockpitScrollHeight: cockpitEl.scrollHeight,
+      cockpitClientHeight: cockpitEl.clientHeight
+    };
+  });
+  expect(laptopFit.progressBottom).toBeLessThanOrEqual(laptopFit.viewportHeight);
+  expect(laptopFit.trackBottom).toBeLessThanOrEqual(laptopFit.viewportHeight);
+  expect(laptopFit.rerollBottom).toBeLessThanOrEqual(laptopFit.viewportHeight);
+  expect(laptopFit.cockpitScrollHeight).toBeLessThanOrEqual(laptopFit.cockpitClientHeight + 1);
+
+  // Desktop short viewport (1280×620, Lesson 1 at 0/12): Sticky Cockpit scrolls independently while window.scrollY === 0.
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const cockpitEl = document.querySelector<HTMLElement>('.lesson-cockpit')!;
+        return {
+          overflowY: getComputedStyle(cockpitEl).overflowY,
+          scrollable: cockpitEl.scrollHeight > cockpitEl.clientHeight + 1
+        };
+      })
+    )
+    .toEqual({ overflowY: 'auto', scrollable: true });
+
+  await cockpit.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+
+  const scrolledAudit = await page.evaluate(() => {
+    const progressEl = document.querySelector<HTMLElement>('.lesson-cockpit .course-progress')!;
+    const trackRect = progressEl
+      .querySelector<HTMLElement>('.course-progress-track')!
+      .getBoundingClientRect();
+    const rerollRect = progressEl
+      .querySelector<HTMLElement>('.course-reroll-btn')!
+      .getBoundingClientRect();
+    const cockpitEl = document.querySelector<HTMLElement>('.lesson-cockpit')!;
+    return {
+      windowScrollY: window.scrollY,
+      cockpitScrollTop: cockpitEl.scrollTop,
+      viewportHeight: window.innerHeight,
+      trackTop: trackRect.top,
+      trackBottom: trackRect.bottom,
+      rerollTop: rerollRect.top,
+      rerollBottom: rerollRect.bottom
+    };
+  });
+  expect(scrolledAudit.windowScrollY).toBe(0);
+  expect(scrolledAudit.cockpitScrollTop).toBeGreaterThan(0);
+  expect(scrolledAudit.trackTop).toBeGreaterThanOrEqual(0);
+  expect(scrolledAudit.trackBottom).toBeLessThanOrEqual(scrolledAudit.viewportHeight);
+  expect(scrolledAudit.rerollTop).toBeGreaterThanOrEqual(0);
+  expect(scrolledAudit.rerollBottom).toBeLessThanOrEqual(scrolledAudit.viewportHeight);
+  await expect(track).toBeInViewport({ ratio: 1 });
+  await expect(newRouteBtn).toBeInViewport({ ratio: 1 });
+});
+
+test.describe('mobile sticky Course progress bar', () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });
+
+  test('stays pinned while scrolling the trail map and jumps cleanly back to the active lesson', async ({
+    page
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await resetToHome(page, 'Returning learner / populated history');
+    await page.goto('/en/morse/learn');
+
+    const stickyBar = page.locator('.course-progress');
+    const jumpBtn = stickyBar.locator('.course-jump-btn');
+    const newRouteBtn = stickyBar.locator('.course-reroll-btn');
+    const activeNode = page.locator('.trail-node[data-step="2"]');
+
+    await expect(stickyBar).toHaveCount(1);
+    await expect(activeNode).toHaveAttribute('data-state', 'current');
+
+    // Scroll deep down the trail map into Stage 3–4 (Lesson 20).
+    await page.locator('.trail-node[data-step="20"]').scrollIntoViewIfNeeded();
+    await expect(jumpBtn).toBeVisible();
+
+    const pinnedAudit = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>('.course-progress')!;
+      const jump = bar.querySelector<HTMLElement>('.course-jump-btn')!;
+      const reroll = bar.querySelector<HTMLElement>('.course-reroll-btn')!;
+      const barRect = bar.getBoundingClientRect();
+      const jumpRect = jump.getBoundingClientRect();
+      const rerollRect = reroll.getBoundingClientRect();
+      return {
+        scrollY: window.scrollY,
+        position: getComputedStyle(bar).position,
+        barTop: barRect.top,
+        barBottom: barRect.bottom,
+        barHeight: barRect.height,
+        jumpTop: jumpRect.top,
+        jumpWidth: jumpRect.width,
+        jumpHeight: jumpRect.height,
+        rerollWidth: rerollRect.width,
+        rerollHeight: rerollRect.height,
+        overflowX: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    expect(pinnedAudit.scrollY).toBeGreaterThan(500);
+    expect(pinnedAudit.position).toBe('sticky');
+    expect(Math.abs(pinnedAudit.barTop)).toBeLessThanOrEqual(1);
+    expect(pinnedAudit.barHeight).toBeLessThanOrEqual(84);
+    expect(pinnedAudit.jumpTop).toBeGreaterThanOrEqual(-0.5);
+    expect(pinnedAudit.jumpWidth).toBeGreaterThanOrEqual(43.99);
+    expect(pinnedAudit.jumpHeight).toBeGreaterThanOrEqual(43.99);
+    expect(pinnedAudit.rerollWidth).toBeGreaterThanOrEqual(43.99);
+    expect(pinnedAudit.rerollHeight).toBeGreaterThanOrEqual(43.99);
+    expect(pinnedAudit.overflowX).toBeLessThanOrEqual(1);
+
+    // Select a distant locked lesson, then tap ↑ Current lesson to restore and scroll cleanly back.
+    await page.locator('.trail-node[data-step="20"]').tap();
+    await expect(
+      page.locator('.lesson-cockpit').getByRole('heading', { name: 'Lesson 20: Adds V', level: 2 })
+    ).toBeAttached();
+
+    await jumpBtn.tap();
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const barRect = document
+            .querySelector<HTMLElement>('.course-progress')!
+            .getBoundingClientRect();
+          const node = document.querySelector<HTMLElement>('.trail-node[data-step="2"]')!;
+          const nodeRect = node.getBoundingClientRect();
+          const labelRect = node
+            .parentElement!.querySelector<HTMLElement>('.trail-label')!
+            .getBoundingClientRect();
+          const bottomNav = document
+            .querySelector<HTMLElement>('.bottom-nav')!
+            .getBoundingClientRect();
+          return {
+            nodeClearTop: nodeRect.top >= barRect.bottom - 0.5,
+            labelClearTop: labelRect.top >= barRect.bottom - 0.5,
+            nodeClearBottom: nodeRect.bottom <= bottomNav.top + 0.5,
+            overflowX: document.documentElement.scrollWidth - window.innerWidth
+          };
+        })
+      )
+      .toEqual({
+        nodeClearTop: true,
+        labelClearTop: true,
+        nodeClearBottom: true,
+        overflowX: 0
+      });
+
+    // Active unlocked lesson is restored in the Cockpit.
+    await expect(
+      page.locator('.lesson-cockpit').getByRole('button', { name: 'Start lesson 2', exact: true })
+    ).toBeAttached();
+    await expect(newRouteBtn).toBeVisible();
+
+    // Selecting another lesson while near the top still surfaces the Current lesson shortcut on mobile.
+    await page.locator('.trail-node[data-step="3"]').tap();
+    await expect(jumpBtn).toBeVisible();
+    await jumpBtn.tap();
+    await expect(
+      page.locator('.lesson-cockpit').getByRole('button', { name: 'Start lesson 2', exact: true })
+    ).toBeAttached();
+
+    // Narrow 320px viewport across longer locales keeps 0px overflow and >= 44×44px sticky bar targets.
+    await page.setViewportSize({ width: 320, height: 812 });
+    for (const locale of ['de', 'ja'] as const) {
+      await page.goto(`/${locale}/morse/learn`);
+      await page.locator('.trail-node[data-step="20"]').scrollIntoViewIfNeeded();
+      await expect(jumpBtn).toBeVisible();
+      const narrowAudit = await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('.course-progress')!;
+        const jumpRect = bar
+          .querySelector<HTMLElement>('.course-jump-btn')!
+          .getBoundingClientRect();
+        const rerollRect = bar
+          .querySelector<HTMLElement>('.course-reroll-btn')!
+          .getBoundingClientRect();
+        return {
+          barTop: bar.getBoundingClientRect().top,
+          jumpWidth: jumpRect.width,
+          jumpHeight: jumpRect.height,
+          rerollWidth: rerollRect.width,
+          rerollHeight: rerollRect.height,
+          overflowX: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      expect(Math.abs(narrowAudit.barTop), `${locale} sticky top`).toBeLessThanOrEqual(1);
+      expect(narrowAudit.jumpWidth, `${locale} jump width`).toBeGreaterThanOrEqual(43.99);
+      expect(narrowAudit.jumpHeight, `${locale} jump height`).toBeGreaterThanOrEqual(43.99);
+      expect(narrowAudit.rerollWidth, `${locale} reroll width`).toBeGreaterThanOrEqual(43.99);
+      expect(narrowAudit.rerollHeight, `${locale} reroll height`).toBeGreaterThanOrEqual(43.99);
+      expect(narrowAudit.overflowX, `${locale} 320px overflow`).toBeLessThanOrEqual(1);
+    }
+  });
+});

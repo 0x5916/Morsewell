@@ -25,6 +25,7 @@
     suggestedStep?: number;
     courseComplete?: boolean;
     routeSeed?: number;
+    stickyTopInset?: number;
     onSelectStep: (step: number) => void;
     onPreviewLocked?: (step: number) => void;
     onActiveVisibilityChange?: (state: { offscreen: boolean; above: boolean }) => void;
@@ -39,6 +40,7 @@
     suggestedStep,
     courseComplete = false,
     routeSeed = DEFAULT_ROUTE_SEED,
+    stickyTopInset = 0,
     onSelectStep = () => {},
     onPreviewLocked,
     onActiveVisibilityChange
@@ -139,34 +141,100 @@
     }
   }
 
+  function getTopInset(inset = stickyTopInset): number {
+    if (typeof window === 'undefined') return 0;
+    if (window.matchMedia('(min-width: 960px)').matches) {
+      const nav = document.querySelector<HTMLElement>('.navbar');
+      const rect = nav?.getBoundingClientRect();
+      return rect && rect.height > 0 && rect.bottom > 0 ? rect.bottom : 0;
+    }
+    if (inset > 0) return inset;
+    const progress = document.querySelector<HTMLElement>('.course-progress');
+    return progress ? progress.getBoundingClientRect().height : 0;
+  }
+
+  function getBottomInset(): number {
+    if (typeof window === 'undefined') return 0;
+    const selectors =
+      window.innerWidth < 960
+        ? ['.bottom-nav', '[data-test-environment="indicator"]']
+        : ['.bottom-nav'];
+    let inset = 0;
+    for (const selector of selectors) {
+      const bar = document.querySelector<HTMLElement>(selector);
+      if (!bar) continue;
+      const rect = bar.getBoundingClientRect();
+      if (rect.height > 0 && rect.top < window.innerHeight) {
+        inset = Math.max(inset, window.innerHeight - rect.top);
+      }
+    }
+    return inset;
+  }
+
   export function scrollToActive(smooth = true) {
-    if (!activeNodeEl) return;
+    if (!activeNodeEl || typeof window === 'undefined') return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    activeNodeEl.scrollIntoView({
-      block: 'center',
-      behavior: smooth && !reduced ? 'smooth' : 'auto'
+    const behavior: ScrollBehavior = smooth && !reduced ? 'smooth' : 'auto';
+
+    const nodeRect = activeNodeEl.getBoundingClientRect();
+    const labelEl = activeNodeEl.parentElement?.querySelector<HTMLElement>('.trail-label');
+    const labelRect = labelEl ? labelEl.getBoundingClientRect() : null;
+
+    const topClearance = getTopInset() + 24;
+    const bottomClearance = getBottomInset() + 24;
+    const groupTop = labelRect ? Math.min(nodeRect.top, labelRect.top) : nodeRect.top;
+    const groupBottom = labelRect ? Math.max(nodeRect.bottom, labelRect.bottom) : nodeRect.bottom;
+    const groupCenter = (groupTop + groupBottom) / 2;
+    const visibleHeight = Math.max(1, window.innerHeight - topClearance - bottomClearance);
+    const targetCenter = topClearance + visibleHeight / 2;
+
+    const centeredScrollTop = window.scrollY + (groupCenter - targetCenter);
+    const maxScrollTopForTopClearance = window.scrollY + (groupTop - topClearance);
+    const targetScrollTop = Math.max(0, Math.min(centeredScrollTop, maxScrollTopForTopClearance));
+
+    window.scrollTo({
+      top: targetScrollTop,
+      behavior
     });
   }
 
   $effect(() => {
     const el = activeNodeEl;
-    if (!el || typeof IntersectionObserver === 'undefined') {
+    const inset = stickyTopInset;
+    if (!el || typeof window === 'undefined') {
       onActiveVisibilityChange?.({ offscreen: false, above: false });
       return;
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        onActiveVisibilityChange?.({
-          offscreen: !entry.isIntersecting,
-          above: entry.boundingClientRect.top < 0
-        });
-      },
-      { threshold: 0.1 }
-    );
-    observer.observe(el);
+    let rafId = 0;
+    const updateVisibility = () => {
+      rafId = 0;
+      if (!el.isConnected) return;
+      const rect = el.getBoundingClientRect();
+      const visibleTop = getTopInset(inset);
+      const visibleBottom = Math.max(visibleTop, window.innerHeight - getBottomInset());
+      onActiveVisibilityChange?.({
+        offscreen: rect.top < visibleTop || rect.bottom > visibleBottom,
+        above: rect.top < visibleTop
+      });
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId === 0) {
+        rafId = requestAnimationFrame(updateVisibility);
+      }
+    };
+
+    updateVisibility();
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(() => scheduleUpdate(), { threshold: [0, 0.5, 1] })
+        : null;
+    observer?.observe(el);
+
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
 
     const step = currentStep;
     if (step >= 6 && scrolledForStep !== step && window.matchMedia('(min-width: 960px)').matches) {
@@ -177,14 +245,21 @@
     }
 
     return () => {
-      observer.disconnect();
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
     };
   });
 </script>
 
 <svelte:window onresize={syncTrailWidth} />
 
-<section class="trail-map" aria-label={m.lessons_course_heading()}>
+<section
+  class="trail-map"
+  aria-label={m.lessons_course_heading()}
+  style:--trail-sticky-top={stickyTopInset > 0 ? `${stickyTopInset}px` : undefined}
+>
   <div
     bind:this={canvasEl}
     class={['trail-canvas', compact && 'is-compact']}
@@ -598,6 +673,8 @@
     cursor: pointer;
     font-family: var(--font-ui);
     line-height: 1;
+    scroll-margin-top: calc(var(--trail-sticky-top, 4.75rem) + 2rem);
+    scroll-margin-bottom: calc(var(--bottom-nav-height, 0px) + 2rem);
   }
 
   .trail-node:focus-visible {
