@@ -36,9 +36,8 @@
     };
   }
 
-  const titleParts = $derived(splitTitle(unlockTitle));
-  const headingText = $derived(expandedTitle || unlockTitle);
-  const headingParts = $derived(splitTitle(headingText));
+  const activeTitle = $derived(showExpanded && expandedTitle ? expandedTitle : unlockTitle);
+  const activeTitleParts = $derived(splitTitle(activeTitle));
 
   const summaryProgress = $derived(
     remainingMasteries
@@ -50,14 +49,14 @@
   );
 </script>
 
-{#snippet requirementsBody(expanded: boolean)}
-  <div class={['unlock-checks-body', expanded && 'is-expanded']}>
+{#snippet requirementsBody()}
+  <div class={['unlock-checks-body', showExpanded && 'is-expanded']}>
     <ul
-      class={['mastery-list', 'grid', 'list-none', 'm-0', 'p-0', expanded && 'is-expanded']}
+      class={['mastery-list', 'grid', 'list-none', 'm-0', 'p-0', showExpanded && 'is-expanded']}
       role="list"
     >
       {#each remainingMasteries as mastery (mastery.character)}
-        <li class={['mastery-character', expanded && 'is-expanded']}>
+        <li class={['mastery-character', showExpanded && 'is-expanded']}>
           <strong
             class={[
               'check-character',
@@ -73,7 +72,7 @@
               'min-w-0',
               'type-sm',
               'text-secondary',
-              expanded && 'is-expanded'
+              showExpanded && 'is-expanded'
             ]}
           >
             {#each masteryRequirements(mastery) as requirement (requirement.id)}
@@ -109,28 +108,29 @@
   </div>
 {/snippet}
 
-{#snippet formattedTitle(text: string, parts: ReturnType<typeof splitTitle>)}
-  {#if parts}{parts.before}{#each parts.chars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
-        class="unlock-char">{ch}</span
-      >{/each}{parts.after}{:else}{text}{/if}
+{#snippet formattedTitle()}
+  {#if activeTitleParts}{activeTitleParts.before}{#each activeTitleParts.chars as ch, i (ch)}{i > 0
+        ? ', '
+        : ''}<span class="unlock-char">{ch}</span
+      >{/each}{activeTitleParts.after}{:else}{activeTitle}{/if}
 {/snippet}
 
 {#if showExpanded}
-  <section class="unlock-checks is-expanded text-start" aria-label={headingText}>
+  <section class="unlock-checks is-expanded text-start" aria-label={activeTitle}>
     <h3 class="unlock-expanded-title">
-      {@render formattedTitle(headingText, headingParts)}
+      {@render formattedTitle()}
     </h3>
-    {@render requirementsBody(true)}
+    {@render requirementsBody()}
   </section>
 {:else}
   <details open={defaultOpen} class="unlock-checks text-start">
     <summary class="training-disclosure">
-      <span class="unlock-summary-title">{@render formattedTitle(unlockTitle, titleParts)}</span
-      >{#if summaryProgress}<span class="unlock-summary-meta" aria-hidden="true"
-          >{summaryProgress}</span
+      <span class="unlock-summary-title">{@render formattedTitle()}</span>{#if summaryProgress}<span
+          class="unlock-summary-meta"
+          aria-hidden="true">{summaryProgress}</span
         >{/if}
     </summary>
-    {@render requirementsBody(false)}
+    {@render requirementsBody()}
   </details>
 {/if}
 

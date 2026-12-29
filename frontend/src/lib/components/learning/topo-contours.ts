@@ -49,6 +49,32 @@ interface ValleyMask {
   cullV: number;
 }
 
+interface Segment {
+  aKey: string;
+  bKey: string;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+
+type CellEdge = 0 | 1 | 2 | 3;
+
+const MARCHING_EDGES: Readonly<Record<number, readonly [CellEdge, CellEdge]>> = {
+  1: [3, 2],
+  2: [2, 1],
+  3: [3, 1],
+  4: [0, 1],
+  6: [0, 2],
+  7: [3, 0],
+  8: [3, 0],
+  9: [0, 2],
+  11: [0, 1],
+  12: [3, 1],
+  13: [2, 1],
+  14: [3, 2]
+};
+
 function createRng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -59,6 +85,26 @@ function createRng(seed: number): () => number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+function createFeature(
+  u: number,
+  v: number,
+  amp: number,
+  sx: number,
+  sy: number,
+  angle: number
+): TerrainFeature {
+  return {
+    u,
+    v,
+    amp,
+    sx,
+    sy,
+    cos: Math.cos(angle),
+    sin: Math.sin(angle),
+    cullV: Math.max(sx, sy) * 3.4
+  };
 }
 
 function buildFallbackFeatures(vMax: number): {
@@ -80,16 +126,7 @@ function buildFallbackFeatures(vMax: number): {
       const sx = 0.16 + rand() * 0.14;
       const sy = 0.11 + rand() * 0.11;
       const amp = isValley ? -(0.5 + rand() * 0.45) : 0.8 + rand() * 0.65;
-      features.push({
-        u,
-        v,
-        amp,
-        sx,
-        sy,
-        cos: Math.cos(angle),
-        sin: Math.sin(angle),
-        cullV: Math.max(sx, sy) * 3.4
-      });
+      features.push(createFeature(u, v, amp, sx, sy, angle));
     }
   }
   return { features, valleys: [] };
@@ -105,30 +142,14 @@ function buildAnchoredField(
   const features: TerrainFeature[] = [];
   const valleys: ValleyMask[] = [];
 
-  const ys = anchors.map((a) => a.y).sort((a, b) => a - b);
-  const totalSpanY = ys.length >= 2 ? Math.max(400, ys[ys.length - 1] - ys[0]) : 3600;
-  const medianDy = Math.max(70, totalSpanY / Math.max(1, anchors.length - 1));
-  const stepV = medianDy / width;
-
-  const pushFeature = (
-    u: number,
-    v: number,
-    amp: number,
-    sx: number,
-    sy: number,
-    angle: number
-  ) => {
-    features.push({
-      u,
-      v,
-      amp,
-      sx,
-      sy,
-      cos: Math.cos(angle),
-      sin: Math.sin(angle),
-      cullV: Math.max(sx, sy) * 3.4
-    });
-  };
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const a of anchors) {
+    if (a.y < minY) minY = a.y;
+    if (a.y > maxY) maxY = a.y;
+  }
+  const totalSpanY = anchors.length >= 2 ? Math.max(400, maxY - minY) : 3600;
+  const stepV = Math.max(70, totalSpanY / Math.max(1, anchors.length - 1)) / width;
 
   for (let i = 0; i < anchors.length; i++) {
     const a = anchors[i];
@@ -137,58 +158,74 @@ function buildAnchoredField(
     const flankDir = u < 0.5 ? -1 : 1;
 
     if (a.tier === 'ridge') {
-      // Broad, tilted geological massif offset onto the uphill flank so the trail
-      // climbs across sweeping parallel contour bands rather than sitting inside
-      // a small isolated bullseye target.
+      // Broad, tilted geological massif offset onto the uphill flank
       const uCrest = clamp(u + flankDir * (0.09 + rand() * 0.09), -0.06, 1.06);
       const vCrest = v + (rand() - 0.55) * 0.4 * stepV;
       const angle = (rand() - 0.5) * 1.2 + (flankDir > 0 ? 0.35 : -0.35);
-      const sx = 0.21 + rand() * 0.07;
-      const sy = (0.95 + rand() * 0.32) * stepV;
-      const amp = 1.35 + 0.65 * a.climbScore;
-      pushFeature(uCrest, vCrest, amp, sx, sy, angle);
+      features.push(
+        createFeature(
+          uCrest,
+          vCrest,
+          1.35 + 0.65 * a.climbScore,
+          0.21 + rand() * 0.07,
+          (0.95 + rand() * 0.32) * stepV,
+          angle
+        )
+      );
 
-      // Elongated ridge shoulder blending into adjacent terrain and edges.
+      // Elongated ridge shoulder blending into adjacent terrain and edges
       const uShoulder = clamp(uCrest + flankDir * (0.18 + rand() * 0.1), -0.15, 1.15);
       const vShoulder = vCrest + (i % 2 === 0 ? 0.45 : -0.45) * stepV;
-      pushFeature(
-        uShoulder,
-        vShoulder,
-        0.72 + 0.28 * a.climbScore,
-        0.3 + rand() * 0.08,
-        (1.3 + rand() * 0.35) * stepV,
-        angle + 0.35
+      features.push(
+        createFeature(
+          uShoulder,
+          vShoulder,
+          0.72 + 0.28 * a.climbScore,
+          0.3 + rand() * 0.08,
+          (1.3 + rand() * 0.35) * stepV,
+          angle + 0.35
+        )
       );
     } else if (a.tier === 'standard') {
-      // Broad gentle hillside slope scaled softly by climbScore, with slightly richer
-      // cohesive foothill relief across Stages 1–2 (before the first ridge climb at L12)
-      // so the first viewport above the fold carries balanced topographic texture.
       const isEarlyStage = i < 11;
       const uHill = clamp(u + (i % 2 === 0 ? -0.15 : 0.15), -0.1, 1.1);
       const vHill = v + (rand() - 0.5) * 0.45 * stepV;
-      const sx = (isEarlyStage ? 0.24 : 0.27) + rand() * 0.09;
-      const sy = ((isEarlyStage ? 1.15 : 1.3) + rand() * 0.36) * stepV;
-      const amp = (isEarlyStage ? 0.66 : 0.38) + 0.45 * a.climbScore;
-      pushFeature(uHill, vHill, amp, sx, sy, rand() * Math.PI);
+      features.push(
+        createFeature(
+          uHill,
+          vHill,
+          (isEarlyStage ? 0.66 : 0.38) + 0.45 * a.climbScore,
+          (isEarlyStage ? 0.24 : 0.27) + rand() * 0.09,
+          ((isEarlyStage ? 1.15 : 1.3) + rand() * 0.36) * stepV,
+          rand() * Math.PI
+        )
+      );
 
-      // Broad off-trail edge-bleeding foothills across Stages 1–2 so upper bands match
-      // late-course cartographic depth while keeping breather valleys open.
       if (isEarlyStage && i % 2 === 1) {
         const edgeU = u < 0.5 ? 0.92 + rand() * 0.14 : -0.06 + rand() * 0.14;
-        pushFeature(
-          edgeU,
-          v + (rand() - 0.5) * 0.6 * stepV,
-          0.78 + rand() * 0.24,
-          0.25 + rand() * 0.08,
-          (1.25 + rand() * 0.35) * stepV,
-          rand() * Math.PI
+        features.push(
+          createFeature(
+            edgeU,
+            v + (rand() - 0.5) * 0.6 * stepV,
+            0.78 + rand() * 0.24,
+            0.25 + rand() * 0.08,
+            (1.25 + rand() * 0.35) * stepV,
+            rand() * Math.PI
+          )
         );
       }
     } else {
-      // Breather valley: wide open saddle that spreads contour bands apart gently.
-      const sx = 0.28 + rand() * 0.07;
-      const sy = (1.05 + rand() * 0.25) * stepV;
-      pushFeature(u, v, -(0.52 + 0.2 * (1 - a.climbScore)), sx, sy, rand() * Math.PI);
+      // Breather valley: wide open saddle that spreads contour bands apart gently
+      features.push(
+        createFeature(
+          u,
+          v,
+          -(0.52 + 0.2 * (1 - a.climbScore)),
+          0.28 + rand() * 0.07,
+          (1.05 + rand() * 0.25) * stepV,
+          rand() * Math.PI
+        )
+      );
       valleys.push({
         u,
         v,
@@ -199,66 +236,64 @@ function buildAnchoredField(
       });
     }
 
-    // Continuous off-trail & edge-bleeding mountain flanks so contour bands flow
-    // uninterrupted across both the left viewport edge and the right divider.
+    // Continuous off-trail & edge-bleeding mountain flanks
     if (i % 2 === 0) {
       const farU = u < 0.5 ? 0.86 + rand() * 0.22 : -0.08 + rand() * 0.22;
       const farV = v + (rand() - 0.5) * 0.8 * stepV;
       const isSaddle = i % 6 === 4;
       const earlyLift = i < 11 ? 0.24 : 0;
       const farAmp = isSaddle ? -(0.46 + rand() * 0.2) : 0.66 + earlyLift + rand() * 0.34;
-      pushFeature(
-        farU,
-        farV,
-        farAmp,
-        0.25 + rand() * 0.11,
-        (1.35 + rand() * 0.5) * stepV,
-        rand() * Math.PI
+      features.push(
+        createFeature(
+          farU,
+          farV,
+          farAmp,
+          0.25 + rand() * 0.11,
+          (1.35 + rand() * 0.5) * stepV,
+          rand() * Math.PI
+        )
       );
     }
   }
 
-  // Align contours directly with unoccupied hill crests, valley dips, and outer
-  // switchback spurs extracted from the free-flowing route spline so the trail
-  // visibly wraps around real topographic hills and glides through open valleys.
-  if (splineFeatures) {
+  // Align contours directly with unoccupied spline hill crests, valley dips, and switchback spurs
+  if (splineFeatures?.length) {
     const breatherAnchors = anchors.filter((a) => a.tier === 'breather');
-    for (let i = 0; i < splineFeatures.length; i++) {
-      const sf = splineFeatures[i];
+    const nearBreatherRadius = Math.max(130, width * 0.2);
+
+    for (const sf of splineFeatures) {
       const u = sf.x / width;
       const v = sf.y / width;
-      const nearBreather = breatherAnchors.some(
-        (b) => Math.hypot(b.x - sf.x, b.y - sf.y) < Math.max(130, width * 0.2)
-      );
-      if (sf.kind === 'crest' && !nearBreather) {
-        pushFeature(
-          clamp(u, 0.04, 0.96),
-          v,
-          0.74 * sf.strength,
-          0.22 + rand() * 0.07,
-          (0.95 + rand() * 0.3) * stepV,
-          (rand() - 0.5) * 0.9
+
+      if (sf.kind === 'valley') {
+        features.push(
+          createFeature(
+            clamp(u, 0.05, 0.95),
+            v,
+            -0.46 * sf.strength,
+            0.26 + rand() * 0.06,
+            (0.95 + rand() * 0.25) * stepV,
+            rand() * Math.PI
+          )
         );
-      } else if (sf.kind === 'switchback' && !nearBreather) {
-        pushFeature(
-          clamp(u, 0.02, 0.98),
-          v,
-          0.64 * sf.strength,
-          0.24 + rand() * 0.08,
-          (1.0 + rand() * 0.3) * stepV,
-          (rand() - 0.5) * 1.1
-        );
-      } else if (sf.kind === 'valley') {
-        // Valley floor: gentle wide basin opening contours before an ascent
-        pushFeature(
-          clamp(u, 0.05, 0.95),
-          v,
-          -0.46 * sf.strength,
-          0.26 + rand() * 0.06,
-          (0.95 + rand() * 0.25) * stepV,
-          rand() * Math.PI
-        );
+        continue;
       }
+
+      if (breatherAnchors.some((b) => Math.hypot(b.x - sf.x, b.y - sf.y) < nearBreatherRadius)) {
+        continue;
+      }
+
+      const isCrest = sf.kind === 'crest';
+      features.push(
+        createFeature(
+          clamp(u, isCrest ? 0.04 : 0.02, isCrest ? 0.96 : 0.98),
+          v,
+          (isCrest ? 0.74 : 0.64) * sf.strength,
+          (isCrest ? 0.22 : 0.24) + rand() * (isCrest ? 0.07 : 0.08),
+          ((isCrest ? 0.95 : 1.0) + rand() * 0.3) * stepV,
+          (rand() - 0.5) * (isCrest ? 0.9 : 1.1)
+        )
+      );
     }
   }
 
@@ -282,8 +317,7 @@ function sampleElevation(
     0.055 * Math.cos(u * 2.8 + 0.9 - phaseOffset * 0.6) +
     0.036 * Math.sin(v * 2.6 + u * 1.9 + phaseOffset * 0.8);
 
-  // Continuous multi-scale terrain bed spanning edge to edge with balanced elevation
-  // range from Stage 1 through Stage 7 (no vertical tilt starving upper stages).
+  // Continuous multi-scale terrain bed spanning edge to edge
   const base =
     0.54 * Math.sin(uw * 3.4 + vw * 1.45 + 0.5 + phaseOffset) +
     0.42 * Math.cos(uw * 2.4 - vw * 1.75 + 1.1 - phaseOffset * 0.5) +
@@ -299,9 +333,7 @@ function sampleElevation(
     const rx = (du * f.cos + dv * f.sin) / f.sx;
     const ry = (-du * f.sin + dv * f.cos) / f.sy;
     const dist2 = rx * rx + ry * ry;
-    if (dist2 < 10) {
-      relief += f.amp * Math.exp(-0.5 * dist2);
-    }
+    if (dist2 < 10) relief += f.amp * Math.exp(-0.5 * dist2);
   }
 
   // Gently soften local relief inside breather valleys so spacing opens up naturally.
@@ -311,13 +343,10 @@ function sampleElevation(
       const mask = valleys[i];
       const dv = v - mask.v;
       if (dv > mask.cullV || dv < -mask.cullV) continue;
-      const du = u - mask.u;
-      const rx = du / mask.sx;
+      const rx = (u - mask.u) / mask.sx;
       const ry = dv / mask.sy;
       const dist2 = rx * rx + ry * ry;
-      if (dist2 < 9) {
-        flatten *= 1 - mask.strength * Math.exp(-0.5 * dist2);
-      }
+      if (dist2 < 9) flatten *= 1 - mask.strength * Math.exp(-0.5 * dist2);
     }
     relief *= flatten;
   }
@@ -325,52 +354,41 @@ function sampleElevation(
   return base + relief;
 }
 
-interface Segment {
-  aKey: string;
-  bKey: string;
-  ax: number;
-  ay: number;
-  bx: number;
-  by: number;
-}
-
 function interp(a: number, b: number, level: number): number {
   const denom = b - a;
   if (Math.abs(denom) < 1e-6) return 0.5;
-  return Math.max(0.02, Math.min(0.98, (level - a) / denom));
+  return clamp((level - a) / denom, 0.02, 0.98);
+}
+
+function fmt(x: number, y: number): string {
+  return `${x.toFixed(1)} ${y.toFixed(1)}`;
 }
 
 function smoothPolyline(pts: Array<[number, number]>, closed: boolean): string {
   const n = pts.length;
-  if (n < 2) return '';
-  if (n === 2) {
-    return `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)} L ${pts[1][0].toFixed(1)} ${pts[1][1].toFixed(1)}`;
-  }
-
   const parts: string[] = [];
+
   if (closed) {
-    const startX = (pts[n - 1][0] + pts[0][0]) * 0.5;
-    const startY = (pts[n - 1][1] + pts[0][1]) * 0.5;
-    parts.push(`M ${startX.toFixed(1)} ${startY.toFixed(1)}`);
+    parts.push(`M ${fmt((pts[n - 1][0] + pts[0][0]) * 0.5, (pts[n - 1][1] + pts[0][1]) * 0.5)}`);
     for (let i = 0; i < n; i++) {
       const curr = pts[i];
       const next = pts[(i + 1) % n];
-      const mx = (curr[0] + next[0]) * 0.5;
-      const my = (curr[1] + next[1]) * 0.5;
-      parts.push(`Q ${curr[0].toFixed(1)} ${curr[1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`);
+      parts.push(
+        `Q ${fmt(curr[0], curr[1])} ${fmt((curr[0] + next[0]) * 0.5, (curr[1] + next[1]) * 0.5)}`
+      );
     }
     parts.push('Z');
   } else {
-    parts.push(`M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`);
+    parts.push(`M ${fmt(pts[0][0], pts[0][1])}`);
     for (let i = 1; i < n - 1; i++) {
       const curr = pts[i];
       const next = pts[i + 1];
-      const mx = (curr[0] + next[0]) * 0.5;
-      const my = (curr[1] + next[1]) * 0.5;
-      parts.push(`Q ${curr[0].toFixed(1)} ${curr[1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`);
+      parts.push(
+        `Q ${fmt(curr[0], curr[1])} ${fmt((curr[0] + next[0]) * 0.5, (curr[1] + next[1]) * 0.5)}`
+      );
     }
     const last = pts[n - 1];
-    parts.push(`L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`);
+    parts.push(`L ${fmt(last[0], last[1])}`);
   }
   return parts.join(' ');
 }
@@ -390,6 +408,15 @@ function stitchSegments(
   }
 
   const used = new Uint8Array(segments.length);
+  const nextUnused = (key: string): number => {
+    const neighbors = adj.get(key);
+    if (!neighbors) return -1;
+    for (const cand of neighbors) {
+      if (!used[cand]) return cand;
+    }
+    return -1;
+  };
+
   const chains: Array<{ pts: Array<[number, number]>; closed: boolean }> = [];
 
   for (let i = 0; i < segments.length; i++) {
@@ -400,23 +427,11 @@ function stitchSegments(
       [seed.ax, seed.ay],
       [seed.bx, seed.by]
     ];
-    let headKey = seed.aKey;
-    let tailKey = seed.bKey;
 
-    while (true) {
-      const neighbors = adj.get(tailKey);
-      let nextIdx = -1;
-      if (neighbors) {
-        for (const cand of neighbors) {
-          if (!used[cand]) {
-            nextIdx = cand;
-            break;
-          }
-        }
-      }
-      if (nextIdx === -1) break;
-      used[nextIdx] = 1;
-      const seg = segments[nextIdx];
+    let tailKey = seed.bKey;
+    for (let idx = nextUnused(tailKey); idx !== -1; idx = nextUnused(tailKey)) {
+      used[idx] = 1;
+      const seg = segments[idx];
       if (seg.aKey === tailKey) {
         pts.push([seg.bx, seg.by]);
         tailKey = seg.bKey;
@@ -426,37 +441,95 @@ function stitchSegments(
       }
     }
 
-    while (true) {
-      const neighbors = adj.get(headKey);
-      let prevIdx = -1;
-      if (neighbors) {
-        for (const cand of neighbors) {
-          if (!used[cand]) {
-            prevIdx = cand;
-            break;
-          }
-        }
-      }
-      if (prevIdx === -1) break;
-      used[prevIdx] = 1;
-      const seg = segments[prevIdx];
-      if (seg.bKey === headKey) {
-        pts.unshift([seg.ax, seg.ay]);
-        headKey = seg.aKey;
-      } else {
-        pts.unshift([seg.bx, seg.by]);
-        headKey = seg.aKey;
-      }
+    let headKey = seed.aKey;
+    for (let idx = nextUnused(headKey); idx !== -1; idx = nextUnused(headKey)) {
+      used[idx] = 1;
+      const seg = segments[idx];
+      pts.unshift(seg.bKey === headKey ? [seg.ax, seg.ay] : [seg.bx, seg.by]);
+      headKey = seg.aKey;
     }
 
     const closed = headKey === tailKey && pts.length >= 4;
     if (closed) pts.pop();
-    if (pts.length >= 4) {
-      chains.push({ pts, closed });
-    }
+    if (pts.length >= 4) chains.push({ pts, closed });
   }
 
   return chains;
+}
+
+function extractLevelSegments(
+  field: Float32Array,
+  cols: number,
+  rows: number,
+  dx: number,
+  dy: number,
+  level: number
+): Segment[] {
+  const stride = cols + 1;
+  const segments: Segment[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    const row0 = r * stride;
+    const row1 = (r + 1) * stride;
+    const y0 = r * dy;
+    const y1 = y0 + dy;
+
+    for (let c = 0; c < cols; c++) {
+      const tl = field[row0 + c];
+      const tr = field[row0 + c + 1];
+      const br = field[row1 + c + 1];
+      const bl = field[row1 + c];
+
+      const code =
+        (tl >= level ? 8 : 0) |
+        (tr >= level ? 4 : 0) |
+        (br >= level ? 2 : 0) |
+        (bl >= level ? 1 : 0);
+
+      if (code === 0 || code === 15) continue;
+
+      const x0 = c * dx;
+      const x1 = x0 + dx;
+
+      const edge = (which: CellEdge): [string, number, number] => {
+        switch (which) {
+          case 0:
+            return [`h:${c},${r}`, x0 + interp(tl, tr, level) * dx, y0];
+          case 1:
+            return [`v:${c + 1},${r}`, x1, y0 + interp(tr, br, level) * dy];
+          case 2:
+            return [`h:${c},${r + 1}`, x0 + interp(bl, br, level) * dx, y1];
+          case 3:
+            return [`v:${c},${r}`, x0, y0 + interp(tl, bl, level) * dy];
+        }
+      };
+
+      const emit = (e1: CellEdge, e2: CellEdge) => {
+        const [aKey, ax, ay] = edge(e1);
+        const [bKey, bx, by] = edge(e2);
+        segments.push({ aKey, bKey, ax, ay, bx, by });
+      };
+
+      const pair = MARCHING_EDGES[code];
+      if (pair) {
+        emit(pair[0], pair[1]);
+      } else {
+        const avg = (tl + tr + br + bl) * 0.25;
+        if (code === 5 ? avg >= level : avg < level) {
+          emit(3, 0);
+          emit(2, 1);
+        } else if (code === 5) {
+          emit(3, 2);
+          emit(0, 1);
+        } else {
+          emit(0, 1);
+          emit(3, 2);
+        }
+      }
+    }
+  }
+
+  return segments;
 }
 
 /**
@@ -480,14 +553,13 @@ export function generateTopoContours(
   const dx = width / cols;
   const dy = height / rows;
 
-  const vMax = height / width;
   const normalizedSeed = routeSeed >>> 0;
   const phaseOffset =
     normalizedSeed === 0 ? 0 : ((normalizedSeed * 1.6180339887) % 1) * Math.PI * 2;
   const { features, valleys } =
     anchors && anchors.length > 0
       ? buildAnchoredField(width, anchors, splineFeatures, normalizedSeed)
-      : buildFallbackFeatures(vMax);
+      : buildFallbackFeatures(height / width);
 
   const stride = cols + 1;
   const field = new Float32Array((rows + 1) * stride);
@@ -498,8 +570,7 @@ export function generateTopoContours(
     const v = (r * dy) / width;
     const rowOff = r * stride;
     for (let c = 0; c <= cols; c++) {
-      const u = (c * dx) / width;
-      const val = sampleElevation(u, v, features, valleys, phaseOffset);
+      const val = sampleElevation((c * dx) / width, v, features, valleys, phaseOffset);
       field[rowOff + c] = val;
       if (val < minE) minE = val;
       if (val > maxE) maxE = val;
@@ -510,110 +581,12 @@ export function generateTopoContours(
   if (span < 1e-4) return [];
 
   const paths: TopoContourPath[] = [];
-
   for (let l = 0; l < levelCount; l++) {
     const t = 0.08 + (l / Math.max(1, levelCount - 1)) * 0.85;
-    const level = minE + t * span;
-    const segments: Segment[] = [];
-
-    for (let r = 0; r < rows; r++) {
-      const row0 = r * stride;
-      const row1 = (r + 1) * stride;
-      const y0 = r * dy;
-      const y1 = y0 + dy;
-
-      for (let c = 0; c < cols; c++) {
-        const tl = field[row0 + c];
-        const tr = field[row0 + c + 1];
-        const br = field[row1 + c + 1];
-        const bl = field[row1 + c];
-
-        const code =
-          (tl >= level ? 8 : 0) |
-          (tr >= level ? 4 : 0) |
-          (br >= level ? 2 : 0) |
-          (bl >= level ? 1 : 0);
-
-        if (code === 0 || code === 15) continue;
-
-        const x0 = c * dx;
-        const x1 = x0 + dx;
-
-        const edge = (which: 0 | 1 | 2 | 3): [string, number, number] => {
-          switch (which) {
-            case 0:
-              return [`h:${c},${r}`, x0 + interp(tl, tr, level) * dx, y0];
-            case 1:
-              return [`v:${c + 1},${r}`, x1, y0 + interp(tr, br, level) * dy];
-            case 2:
-              return [`h:${c},${r + 1}`, x0 + interp(bl, br, level) * dx, y1];
-            case 3:
-              return [`v:${c},${r}`, x0, y0 + interp(tl, bl, level) * dy];
-          }
-        };
-
-        const emit = (e1: 0 | 1 | 2 | 3, e2: 0 | 1 | 2 | 3) => {
-          const [aKey, ax, ay] = edge(e1);
-          const [bKey, bx, by] = edge(e2);
-          segments.push({ aKey, bKey, ax, ay, bx, by });
-        };
-
-        switch (code) {
-          case 1:
-          case 14:
-            emit(3, 2);
-            break;
-          case 2:
-          case 13:
-            emit(2, 1);
-            break;
-          case 3:
-          case 12:
-            emit(3, 1);
-            break;
-          case 4:
-          case 11:
-            emit(0, 1);
-            break;
-          case 5: {
-            const avg = (tl + tr + br + bl) * 0.25;
-            if (avg >= level) {
-              emit(3, 0);
-              emit(2, 1);
-            } else {
-              emit(3, 2);
-              emit(0, 1);
-            }
-            break;
-          }
-          case 6:
-          case 9:
-            emit(0, 2);
-            break;
-          case 7:
-          case 8:
-            emit(3, 0);
-            break;
-          case 10: {
-            const avg = (tl + tr + br + bl) * 0.25;
-            if (avg >= level) {
-              emit(0, 1);
-              emit(3, 2);
-            } else {
-              emit(3, 0);
-              emit(2, 1);
-            }
-            break;
-          }
-        }
-      }
-    }
-
-    const chains = stitchSegments(segments);
+    const segments = extractLevelSegments(field, cols, rows, dx, dy, minE + t * span);
     const isIndex = l % 4 === 1;
-    for (const chain of chains) {
-      const d = smoothPolyline(chain.pts, chain.closed);
-      if (d) paths.push({ d, level: l, isIndex });
+    for (const chain of stitchSegments(segments)) {
+      paths.push({ d: smoothPolyline(chain.pts, chain.closed), level: l, isIndex });
     }
   }
 

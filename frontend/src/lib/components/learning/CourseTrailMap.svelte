@@ -13,6 +13,7 @@
     isSmallPunctuation,
     isTallPunctuation
   } from './course-trail';
+  import type { TrailNodeLayout } from './trail-geometry';
   import { generateTopoContours } from './topo-contours';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -32,7 +33,7 @@
   }
 
   let {
-    currentStep = 1,
+    currentStep,
     unlockedStep = currentStep,
     selectedStep = null,
     masteryMap = new Map(),
@@ -41,7 +42,7 @@
     courseComplete = false,
     routeSeed = DEFAULT_ROUTE_SEED,
     stickyTopInset = 0,
-    onSelectStep = () => {},
+    onSelectStep,
     onPreviewLocked,
     onActiveVisibilityChange
   }: Props = $props();
@@ -52,9 +53,10 @@
   let scrolledForStep = 0;
 
   function syncTrailWidth() {
-    if (canvasEl && canvasEl.clientWidth > 0 && canvasEl.clientWidth !== trailWidth) {
+    const nextWidth = canvasEl?.clientWidth ?? 0;
+    if (nextWidth > 0 && nextWidth !== trailWidth) {
       flushSync(() => {
-        trailWidth = canvasEl!.clientWidth;
+        trailWidth = nextWidth;
       });
     }
   }
@@ -75,15 +77,6 @@
     deriveLessonUnlockProgress(currentStep, masteryMap, remainingMasteries, courseComplete)
   );
 
-  function statusFor(stepNum: number, chars: string): CoursePathItemStatus {
-    return deriveCoursePathItemStatus(stepNum, chars, {
-      currentStep,
-      unlockedStep,
-      masteryMap,
-      suggestedStep
-    });
-  }
-
   function ariaStatusText(status: CoursePathItemStatus, isCurrent: boolean): string {
     if (status === 'locked') return m.learn_roadmap_locked();
     if (isCurrent) return m.learn_status_current();
@@ -94,13 +87,12 @@
   }
 
   function nodeAriaLabel(stepNum: number, chars: string, status: CoursePathItemStatus): string {
-    const isCurrent = stepNum === currentStep;
     const characters =
       stepNum === 1 ? chars.split('').join(', ') : m.learn_lesson_adds({ characters: chars });
     return m.learn_path_lesson_label({
       step: stepNum,
       characters,
-      status: ariaStatusText(status, isCurrent)
+      status: ariaStatusText(status, stepNum === currentStep)
     });
   }
 
@@ -131,57 +123,102 @@
     return 'locked';
   }
 
-  function handleNodeClick(stepNum: number) {
-    onSelectStep(stepNum);
+  function buildNodeView(node: TrailNodeLayout) {
+    const status = deriveCoursePathItemStatus(node.step, node.chars, {
+      currentStep,
+      unlockedStep,
+      masteryMap,
+      suggestedStep
+    });
+    const state = nodeState(node.step, status);
+    const isCurrent = state === 'current';
+    const isLocked = status === 'locked';
+    const isSelected = selectedStep === node.step;
+    const discDiameter = visualDiscDiameter(state, node.diameter, isSelected, compact);
+    const isHorizAnchor = node.labelAnchor === 'left' || node.labelAnchor === 'right';
+    const liveDx = isHorizAnchor
+      ? Math.max(node.labelDxPx, discDiameter / 2 + node.labelOffsetPx)
+      : node.labelDxPx;
+    const availW = node.labelSide === 'right' ? layout.width - (node.x + liveDx) : node.x - liveDx;
+
+    return {
+      node,
+      status,
+      state,
+      isCurrent,
+      isLocked,
+      isSelected,
+      discDiameter,
+      hitDiameter: Math.max(44, discDiameter),
+      liveDx,
+      liveMaxPx: Math.max(48, Math.floor(availW - 6)),
+      isSmallPunct: isSmallPunctuation(node.chars),
+      formattedChars: node.chars.length > 1 ? node.chars.split('').join(' ') : node.chars,
+      ariaLabel: nodeAriaLabel(node.step, node.chars, status)
+    };
   }
 
-  function handleNodeFocus(stepNum: number, isLocked: boolean) {
-    if (isLocked) {
-      onPreviewLocked?.(stepNum);
+  let nodeViews = $derived(layout.nodes.map(buildNodeView));
+
+  function trackActiveNode(el: HTMLButtonElement, active: boolean) {
+    const sync = (isActive: boolean) => {
+      if (isActive) activeNodeEl = el;
+      else if (activeNodeEl === el) activeNodeEl = null;
+    };
+    sync(active);
+    return {
+      update: sync,
+      destroy: () => {
+        if (activeNodeEl === el) activeNodeEl = null;
+      }
+    };
+  }
+
+  function isDesktopViewport(): boolean {
+    return window.matchMedia('(min-width: 960px)').matches;
+  }
+
+  function getViewportInsets(inset = stickyTopInset): { top: number; bottom: number } {
+    let top: number;
+    if (isDesktopViewport()) {
+      const rect = document.querySelector<HTMLElement>('.navbar')?.getBoundingClientRect();
+      top = rect && rect.height > 0 && rect.bottom > 0 ? rect.bottom : 0;
+    } else if (inset > 0) {
+      top = inset;
+    } else {
+      top =
+        document.querySelector<HTMLElement>('.course-progress')?.getBoundingClientRect().height ??
+        0;
     }
-  }
 
-  function getTopInset(inset = stickyTopInset): number {
-    if (typeof window === 'undefined') return 0;
-    if (window.matchMedia('(min-width: 960px)').matches) {
-      const nav = document.querySelector<HTMLElement>('.navbar');
-      const rect = nav?.getBoundingClientRect();
-      return rect && rect.height > 0 && rect.bottom > 0 ? rect.bottom : 0;
-    }
-    if (inset > 0) return inset;
-    const progress = document.querySelector<HTMLElement>('.course-progress');
-    return progress ? progress.getBoundingClientRect().height : 0;
-  }
-
-  function getBottomInset(): number {
-    if (typeof window === 'undefined') return 0;
     const selectors =
       window.innerWidth < 960
         ? ['.bottom-nav', '[data-test-environment="indicator"]']
         : ['.bottom-nav'];
-    let inset = 0;
+    let bottom = 0;
     for (const selector of selectors) {
-      const bar = document.querySelector<HTMLElement>(selector);
-      if (!bar) continue;
-      const rect = bar.getBoundingClientRect();
-      if (rect.height > 0 && rect.top < window.innerHeight) {
-        inset = Math.max(inset, window.innerHeight - rect.top);
+      const rect = document.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+      if (rect && rect.height > 0 && rect.top < window.innerHeight) {
+        bottom = Math.max(bottom, window.innerHeight - rect.top);
       }
     }
-    return inset;
+    return { top, bottom };
   }
 
   export function scrollToActive(smooth = true) {
-    if (!activeNodeEl || typeof window === 'undefined') return;
+    if (!activeNodeEl) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const behavior: ScrollBehavior = smooth && !reduced ? 'smooth' : 'auto';
 
     const nodeRect = activeNodeEl.getBoundingClientRect();
-    const labelEl = activeNodeEl.parentElement?.querySelector<HTMLElement>('.trail-label');
-    const labelRect = labelEl ? labelEl.getBoundingClientRect() : null;
+    const labelRect =
+      activeNodeEl.parentElement
+        ?.querySelector<HTMLElement>('.trail-label')
+        ?.getBoundingClientRect() ?? null;
 
-    const topClearance = getTopInset() + 24;
-    const bottomClearance = getBottomInset() + 24;
+    const { top, bottom } = getViewportInsets();
+    const topClearance = top + 24;
+    const bottomClearance = bottom + 24;
     const groupTop = labelRect ? Math.min(nodeRect.top, labelRect.top) : nodeRect.top;
     const groupBottom = labelRect ? Math.max(nodeRect.bottom, labelRect.bottom) : nodeRect.bottom;
     const groupCenter = (groupTop + groupBottom) / 2;
@@ -190,10 +227,9 @@
 
     const centeredScrollTop = window.scrollY + (groupCenter - targetCenter);
     const maxScrollTopForTopClearance = window.scrollY + (groupTop - topClearance);
-    const targetScrollTop = Math.max(0, Math.min(centeredScrollTop, maxScrollTopForTopClearance));
 
     window.scrollTo({
-      top: targetScrollTop,
+      top: Math.max(0, Math.min(centeredScrollTop, maxScrollTopForTopClearance)),
       behavior
     });
   }
@@ -201,7 +237,7 @@
   $effect(() => {
     const el = activeNodeEl;
     const inset = stickyTopInset;
-    if (!el || typeof window === 'undefined') {
+    if (!el) {
       onActiveVisibilityChange?.({ offscreen: false, above: false });
       return;
     }
@@ -211,8 +247,8 @@
       rafId = 0;
       if (!el.isConnected) return;
       const rect = el.getBoundingClientRect();
-      const visibleTop = getTopInset(inset);
-      const visibleBottom = Math.max(visibleTop, window.innerHeight - getBottomInset());
+      const { top: visibleTop, bottom: bottomInset } = getViewportInsets(inset);
+      const visibleBottom = Math.max(visibleTop, window.innerHeight - bottomInset);
       onActiveVisibilityChange?.({
         offscreen: rect.top < visibleTop || rect.bottom > visibleBottom,
         above: rect.top < visibleTop
@@ -220,36 +256,31 @@
     };
 
     const scheduleUpdate = () => {
-      if (rafId === 0) {
-        rafId = requestAnimationFrame(updateVisibility);
-      }
+      if (rafId === 0) rafId = requestAnimationFrame(updateVisibility);
     };
 
     updateVisibility();
 
-    const observer =
-      typeof IntersectionObserver !== 'undefined'
-        ? new IntersectionObserver(() => scheduleUpdate(), { threshold: [0, 0.5, 1] })
-        : null;
-    observer?.observe(el);
-
+    const observer = new IntersectionObserver(scheduleUpdate, { threshold: [0, 0.5, 1] });
+    observer.observe(el);
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
 
-    const step = currentStep;
-    if (step >= 6 && scrolledForStep !== step && window.matchMedia('(min-width: 960px)').matches) {
-      scrolledForStep = step;
-      untrack(() => {
-        requestAnimationFrame(() => scrollToActive(false));
-      });
-    }
-
     return () => {
       if (rafId !== 0) cancelAnimationFrame(rafId);
-      observer?.disconnect();
+      observer.disconnect();
       window.removeEventListener('scroll', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
     };
+  });
+
+  $effect(() => {
+    const step = currentStep;
+    if (!activeNodeEl || step < 6 || scrolledForStep === step || !isDesktopViewport()) return;
+    scrolledForStep = step;
+    untrack(() => {
+      requestAnimationFrame(() => scrollToActive(false));
+    });
   });
 </script>
 
@@ -267,6 +298,43 @@
     ]}
     aria-hidden="true">{formatted}</span
   >
+{/snippet}
+
+{#snippet progressRing(diameter: number)}
+  {@const r = diameter / 2 - 2.5}
+  {@const c = 2 * Math.PI * r}
+  <svg
+    class="progress-ring"
+    width={diameter}
+    height={diameter}
+    viewBox={`0 0 ${diameter} ${diameter}`}
+    aria-hidden="true"
+  >
+    <circle
+      class="progress-ring-track"
+      cx={diameter / 2}
+      cy={diameter / 2}
+      {r}
+      fill="none"
+      stroke-width="2.5"
+    />
+    {#if activeProgress > 0}
+      <circle
+        class="progress-ring-arc"
+        cx={diameter / 2}
+        cy={diameter / 2}
+        {r}
+        fill="none"
+        stroke-width="3"
+        stroke-linecap="round"
+        stroke-dasharray={c}
+        stroke-dashoffset={c * (1 - activeProgress)}
+        transform={`rotate(-90 ${diameter / 2} ${diameter / 2})`}
+      />
+    {:else}
+      <circle class="progress-ring-start-cap" cx={diameter / 2} cy={diameter / 2 - r} r="2" />
+    {/if}
+  </svg>
 {/snippet}
 
 <section
@@ -342,131 +410,53 @@
 
     <!-- All 39 arc-length circular waypoints + collision-free cartographic labels -->
     <ol class="trail-nodes list-none m-0 p-0" role="list">
-      {#each layout.nodes as node (node.step)}
-        {@const status = statusFor(node.step, node.chars)}
-        {@const state = nodeState(node.step, status)}
-        {@const isCurrent = state === 'current'}
-        {@const isLocked = status === 'locked'}
-        {@const isSelected = selectedStep === node.step}
-        {@const discDiameter = visualDiscDiameter(state, node.diameter, isSelected, compact)}
-        {@const hitDiameter = Math.max(44, discDiameter)}
-        {@const isHorizAnchor = node.labelAnchor === 'left' || node.labelAnchor === 'right'}
-        {@const liveDx = isHorizAnchor
-          ? Math.max(node.labelDxPx, discDiameter / 2 + node.labelOffsetPx)
-          : node.labelDxPx}
-        {@const liveMaxPx = Math.max(
-          48,
-          Math.floor(
-            (node.labelSide === 'right' ? layout.width - (node.x + liveDx) : node.x - liveDx) - 6
-          )
-        )}
-        {@const isSmallPunct = isSmallPunctuation(node.chars)}
-        {@const formattedChars =
-          node.chars.length > 1 ? node.chars.split('').join(' ') : node.chars}
-        {@const ringR = discDiameter / 2 - 2.5}
-        {@const ringC = 2 * Math.PI * ringR}
-        {@const ringDash = ringC * (1 - activeProgress)}
+      {#each nodeViews as view (view.node.step)}
+        {@const { node, status, state, isCurrent, isLocked, isSelected } = view}
         <li
           class="trail-node-item"
           style:left={`${node.xPct}%`}
           style:top={`${node.y}px`}
-          style:--hit-diameter={`${hitDiameter}px`}
-          style:--visual-diameter={`${discDiameter}px`}
+          style:--hit-diameter={`${view.hitDiameter}px`}
+          style:--visual-diameter={`${view.discDiameter}px`}
         >
-          {#if isCurrent}
-            <button
-              bind:this={activeNodeEl}
-              type="button"
-              class={[
-                'trail-node',
-                'is-current',
-                `tier-${node.tier}`,
-                isSelected && 'is-selected',
-                activeProgress > 0 && 'has-progress'
-              ]}
-              data-step={node.step}
-              data-state={state}
-              data-tier={node.tier}
-              data-selected={isSelected ? 'true' : undefined}
-              data-progress={Math.round(activeProgress * 100)}
-              aria-current="step"
-              aria-label={nodeAriaLabel(node.step, node.chars, status)}
-              onclick={() => handleNodeClick(node.step)}
-            >
-              <span class="node-disc">
-                <svg
-                  class="progress-ring"
-                  width={discDiameter}
-                  height={discDiameter}
-                  viewBox={`0 0 ${discDiameter} ${discDiameter}`}
-                  aria-hidden="true"
-                >
-                  <circle
-                    class="progress-ring-track"
-                    cx={discDiameter / 2}
-                    cy={discDiameter / 2}
-                    r={ringR}
-                    fill="none"
-                    stroke-width="2.5"
-                  />
-                  {#if activeProgress > 0}
-                    <circle
-                      class="progress-ring-arc"
-                      cx={discDiameter / 2}
-                      cy={discDiameter / 2}
-                      r={ringR}
-                      fill="none"
-                      stroke-width="3"
-                      stroke-linecap="round"
-                      stroke-dasharray={ringC}
-                      stroke-dashoffset={ringDash}
-                      transform={`rotate(-90 ${discDiameter / 2} ${discDiameter / 2})`}
-                    />
-                  {:else}
-                    <circle
-                      class="progress-ring-start-cap"
-                      cx={discDiameter / 2}
-                      cy={discDiameter / 2 - ringR}
-                      r="2"
-                    />
-                  {/if}
-                </svg>
-                {@render nodeGlyph(node.chars, formattedChars)}
-              </span>
-            </button>
-          {:else}
-            <button
-              type="button"
-              class={[
-                'trail-node',
-                `is-${state}`,
-                `tier-${node.tier}`,
-                status === 'stable' && 'is-stable',
-                status === 'review' && 'is-review',
-                isSelected && 'is-selected'
-              ]}
-              data-step={node.step}
-              data-state={state}
-              data-tier={node.tier}
-              data-selected={isSelected ? 'true' : undefined}
-              aria-label={nodeAriaLabel(node.step, node.chars, status)}
-              onfocus={() => handleNodeFocus(node.step, isLocked)}
-              onclick={() => handleNodeClick(node.step)}
-            >
-              <span class="node-disc">
-                {@render nodeGlyph(node.chars, formattedChars)}
-                {#if !isLocked && status === 'stable'}
-                  <span class="node-rim-badge is-stable" aria-hidden="true">
-                    <Check size={10} strokeWidth={2.25} />
-                  </span>
-                {:else if !isLocked && status === 'review'}
-                  <span class="node-rim-badge is-review" aria-hidden="true">
-                    <RotateCcw size={9} strokeWidth={2.25} />
-                  </span>
-                {/if}
-              </span>
-            </button>
-          {/if}
+          <button
+            use:trackActiveNode={isCurrent}
+            type="button"
+            class={[
+              'trail-node',
+              `is-${state}`,
+              `tier-${node.tier}`,
+              !isCurrent && status === 'stable' && 'is-stable',
+              !isCurrent && status === 'review' && 'is-review',
+              isSelected && 'is-selected',
+              isCurrent && activeProgress > 0 && 'has-progress'
+            ]}
+            data-step={node.step}
+            data-state={state}
+            data-tier={node.tier}
+            data-selected={isSelected ? 'true' : undefined}
+            data-progress={isCurrent ? Math.round(activeProgress * 100) : undefined}
+            aria-current={isCurrent ? 'step' : undefined}
+            aria-label={view.ariaLabel}
+            onfocus={isLocked ? () => onPreviewLocked?.(node.step) : undefined}
+            onclick={() => onSelectStep(node.step)}
+          >
+            <span class="node-disc">
+              {#if isCurrent}
+                {@render progressRing(view.discDiameter)}
+              {/if}
+              {@render nodeGlyph(node.chars, view.formattedChars)}
+              {#if !isCurrent && !isLocked && status === 'stable'}
+                <span class="node-rim-badge is-stable" aria-hidden="true">
+                  <Check size={10} strokeWidth={2.25} />
+                </span>
+              {:else if !isCurrent && !isLocked && status === 'review'}
+                <span class="node-rim-badge is-review" aria-hidden="true">
+                  <RotateCcw size={9} strokeWidth={2.25} />
+                </span>
+              {/if}
+            </span>
+          </button>
 
           <span
             class={[
@@ -480,36 +470,31 @@
             data-label-anchor={node.labelAnchor}
             data-label-side={node.labelSide}
             style:--label-dy={`${node.labelDyPx}px`}
-            style:--live-dx={`${liveDx}px`}
-            style:max-width={`${liveMaxPx}px`}
+            style:--live-dx={`${view.liveDx}px`}
+            style:max-width={`${view.liveMaxPx}px`}
             aria-hidden="true"
           >
             <span class="trail-label-main">
-              {#if isCurrent}
-                <span class="trail-label-head">
+              <span class="trail-label-head">
+                {#if isCurrent}
                   <span class="current-dot"></span>
-                  <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
-                </span>
-                <span class="trail-label-tail">
-                  <span class="trail-label-sep">·</span>
+                {:else if isLocked}
+                  <span class="trail-label-lock">
+                    <LockKeyhole size={10.5} strokeWidth={1.85} />
+                  </span>
+                {/if}
+                <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
+              </span>
+              <span class="trail-label-tail">
+                <span class="trail-label-sep">·</span>
+                {#if isCurrent}
                   <span class="trail-label-current">{m.learn_trail_current()}</span>
-                </span>
-              {:else}
-                <span class="trail-label-head">
-                  {#if isLocked}
-                    <span class="trail-label-lock">
-                      <LockKeyhole size={10.5} strokeWidth={1.85} />
-                    </span>
-                  {/if}
-                  <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
-                </span>
-                <span class="trail-label-tail">
-                  <span class="trail-label-sep">·</span>
-                  <span class={['trail-label-char', isSmallPunct && 'is-small-punct']}
-                    >{formattedChars}</span
+                {:else}
+                  <span class={['trail-label-char', view.isSmallPunct && 'is-small-punct']}
+                    >{view.formattedChars}</span
                   >
-                </span>
-              {/if}
+                {/if}
+              </span>
             </span>
             {#if !isCurrent && status === 'stable'}
               <span class="trail-label-sub is-stable">{m.progress_mastery_mastered()}</span>
@@ -688,6 +673,10 @@
       color var(--transition-fast) var(--ease-smooth);
   }
 
+  .trail-node:hover .node-disc {
+    background-color: var(--bg-inset);
+  }
+
   .node-glyph {
     font-family: var(--font-mono);
     font-size: 0.92rem;
@@ -803,17 +792,12 @@
 
   /* Current active frontier node */
   .trail-node.is-current .node-disc {
-    background-color: var(--bg-surface);
     border: 2px solid transparent;
     color: var(--text-primary);
   }
 
   .trail-node.is-current .node-glyph {
     font-weight: 700;
-  }
-
-  .trail-node.is-current:hover .node-disc {
-    background-color: var(--bg-inset);
   }
 
   .progress-ring {
@@ -837,7 +821,6 @@
 
   /* Completed / unlocked past nodes */
   .trail-node.is-unlocked .node-disc {
-    background-color: var(--bg-surface);
     border: 1.5px solid var(--border-control);
     color: var(--text-primary);
   }
@@ -847,7 +830,6 @@
   }
 
   .trail-node.is-unlocked:hover .node-disc {
-    background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
   }
 
@@ -880,7 +862,6 @@
 
   /* Next unlock target: compact opaque matte circle with subtle dashed ring */
   .trail-node.is-next .node-disc {
-    background-color: var(--bg-surface);
     border: 1.5px dashed var(--border-control);
     color: var(--text-label);
   }
@@ -894,7 +875,6 @@
   }
 
   .trail-node.is-next:hover .node-disc {
-    background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
@@ -909,7 +889,6 @@
 
   /* Locked future nodes: sleek compact opaque matte circle showing only the glyph */
   .trail-node.is-locked .node-disc {
-    background-color: var(--bg-surface);
     border: 1.5px solid color-mix(in oklab, var(--border-control) 75%, var(--border-card));
     color: var(--text-secondary);
   }
@@ -936,7 +915,6 @@
   }
 
   .trail-node.is-locked:hover .node-disc {
-    background-color: var(--bg-inset);
     border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
@@ -962,48 +940,48 @@
     line-height: 1.25;
   }
 
-  .trail-label.anchor-right {
-    left: calc(50% + var(--live-dx, 28px));
-    top: 50%;
-    transform: translateY(-50%);
+  .trail-label.side-right {
     text-align: left;
     align-items: flex-start;
+  }
+
+  .trail-label.side-left {
+    text-align: right;
+    align-items: flex-end;
+  }
+
+  .trail-label.anchor-right,
+  .trail-label.anchor-left {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  .trail-label.anchor-right {
+    left: calc(50% + var(--live-dx, 28px));
   }
 
   .trail-label.anchor-left {
     right: calc(50% + var(--live-dx, 28px));
-    top: 50%;
-    transform: translateY(-50%);
-    text-align: right;
-    align-items: flex-end;
   }
 
-  .trail-label.anchor-top-right {
-    left: calc(50% + var(--live-dx, 4px));
-    bottom: calc(50% + var(--eff-dy));
-    text-align: left;
-    align-items: flex-start;
-  }
-
+  .trail-label.anchor-top-right,
   .trail-label.anchor-bottom-right {
     left: calc(50% + var(--live-dx, 4px));
-    top: calc(50% + var(--eff-dy));
-    text-align: left;
-    align-items: flex-start;
   }
 
-  .trail-label.anchor-top-left {
-    right: calc(50% + var(--live-dx, 4px));
-    bottom: calc(50% + var(--eff-dy));
-    text-align: right;
-    align-items: flex-end;
-  }
-
+  .trail-label.anchor-top-left,
   .trail-label.anchor-bottom-left {
     right: calc(50% + var(--live-dx, 4px));
+  }
+
+  .trail-label.anchor-top-right,
+  .trail-label.anchor-top-left {
+    bottom: calc(50% + var(--eff-dy));
+  }
+
+  .trail-label.anchor-bottom-right,
+  .trail-label.anchor-bottom-left {
     top: calc(50% + var(--eff-dy));
-    text-align: right;
-    align-items: flex-end;
   }
 
   .trail-label-main {

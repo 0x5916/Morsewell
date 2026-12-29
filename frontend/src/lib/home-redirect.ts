@@ -87,33 +87,18 @@ export function hasTrainingSessionProgress(session: HistorySessionRecord): boole
   );
 }
 
-/**
- * Checks whether the current local owner has any recorded training progress:
- * attempts (even a single answer mid-lesson), completed/active/legacy sessions,
- * saved checkpoints, unlocked lesson > 1, persisted per-character mastery,
- * prospective training evidence, or legacy localStorage progress.
- */
-export async function hasLocalTrainingProgress(owner: string): Promise<boolean> {
-  if (owner === 'unclaimed' && readTrainingStarted()) return true;
-  if (hasLegacyLearningActivity()) return true;
-
-  let trainingDb: IDBDatabase | null = null;
+async function hasTrainingDbProgress(owner: string): Promise<boolean> {
+  let db: IDBDatabase | null = null;
   try {
-    trainingDb = await openTrainingDb();
-    const attemptRepo = createAttemptRepository(trainingDb, owner);
-    const sessionRepo = createSessionRepository(trainingDb, owner);
+    db = await openTrainingDb();
     const [attemptCount, sessions, masteryCount, suggestedStep] = await Promise.all([
-      attemptRepo.countAttempts(),
-      sessionRepo.getSessions(),
-      trainingDb.objectStoreNames.contains(OWNED_STORES.mastery)
-        ? withTransaction(trainingDb, OWNED_STORES.mastery, 'readonly', (stores) =>
-            reqToPromise(
-              stores[OWNED_STORES.mastery].count(IDBKeyRange.bound([owner], [owner, []]))
-            )
-          )
-        : Promise.resolve(0),
-      owner === 'unclaimed' && trainingDb.objectStoreNames.contains(TRAINING_STORES.settings)
-        ? withTransaction(trainingDb, TRAINING_STORES.settings, 'readonly', async (stores) => {
+      createAttemptRepository(db, owner).countAttempts(),
+      createSessionRepository(db, owner).getSessions(),
+      withTransaction(db, OWNED_STORES.mastery, 'readonly', (stores) =>
+        reqToPromise(stores[OWNED_STORES.mastery].count(IDBKeyRange.bound([owner], [owner, []])))
+      ),
+      owner === 'unclaimed'
+        ? withTransaction(db, TRAINING_STORES.settings, 'readonly', async (stores) => {
             const record = await reqToPromise<{ key: string; value?: unknown } | undefined>(
               stores[TRAINING_STORES.settings].get('suggestedStep')
             );
@@ -121,32 +106,44 @@ export async function hasLocalTrainingProgress(owner: string): Promise<boolean> 
           })
         : Promise.resolve(1)
     ]);
-    if (
+    return (
       attemptCount > 0 ||
       masteryCount > 0 ||
       suggestedStep > 1 ||
       sessions.some(hasTrainingSessionProgress)
-    ) {
-      return true;
-    }
-  } catch {
-    // Fall through to check the evidence database if the training database fails.
-  } finally {
-    if (trainingDb) closeTrainingDb(trainingDb);
-  }
-
-  let evidenceDb: IDBDatabase | null = null;
-  try {
-    evidenceDb = await openLearningEvidenceDb();
-    const repo = createLearningEvidenceRepository(evidenceDb, owner);
-    const [checkpoints, records] = await Promise.all([repo.checkpoints(), repo.all()]);
-    if (checkpoints.some(validCheckpoint)) return true;
-    return records.some(isTrainingEvidenceRecord);
+    );
   } catch {
     return false;
   } finally {
-    evidenceDb?.close();
+    if (db) closeTrainingDb(db);
   }
+}
+
+async function hasEvidenceDbProgress(owner: string): Promise<boolean> {
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openLearningEvidenceDb();
+    const repo = createLearningEvidenceRepository(db, owner);
+    const [checkpoints, records] = await Promise.all([repo.checkpoints(), repo.all()]);
+    return checkpoints.some(validCheckpoint) || records.some(isTrainingEvidenceRecord);
+  } catch {
+    return false;
+  } finally {
+    db?.close();
+  }
+}
+
+/**
+ * Checks whether the current local owner has any recorded training progress:
+ * attempts (even a single answer mid-lesson), completed/active/legacy sessions,
+ * saved checkpoints, unlocked lesson > 1, persisted per-character mastery,
+ * prospective training evidence, or legacy localStorage progress.
+ */
+export async function hasLocalTrainingProgress(owner: string): Promise<boolean> {
+  if ((owner === 'unclaimed' && readTrainingStarted()) || hasLegacyLearningActivity()) {
+    return true;
+  }
+  return (await hasTrainingDbProgress(owner)) || (await hasEvidenceDbProgress(owner));
 }
 
 export interface LocalTrainingProgressUpdate {
@@ -208,7 +205,6 @@ export function observeLocalTrainingProgress(
     refresh,
     dispose: () => {
       alive = false;
-      checkVersion++;
       stopData();
       stopSync();
     }

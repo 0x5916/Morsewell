@@ -27,7 +27,7 @@
   }
 
   let {
-    currentStep = 1,
+    currentStep,
     unlockedStep = currentStep,
     selectedStep = null,
     current,
@@ -38,7 +38,7 @@
     suggestedStep,
     courseComplete = false,
     routeSeed = DEFAULT_ROUTE_SEED,
-    onSelectStep = () => {},
+    onSelectStep,
     onPreviewLocked,
     onNewRoute
   }: Props = $props();
@@ -46,18 +46,21 @@
   const desktopQuery = new MediaQuery('(min-width: 960px)', false);
 
   let trailMapRef = $state<CourseTrailMap | null>(null);
-  let activeOffscreen = $state(false);
-  let activeAbove = $state(false);
+  let activeVisibility = $state({ offscreen: false, above: false });
   let stickyProgressHeight = $state(0);
-  let routeChangedCount = $state(0);
+  let routeChanged = $state(false);
 
   let coursePercent = $derived(
     Math.max(0, Math.min(100, Math.round((unlockedStep / LESSONS.length) * 100)))
   );
-  let hasOtherSelected = $derived(selectedStep !== null && selectedStep !== currentStep);
-  let showJumpCurrent = $derived(activeOffscreen || (!desktopQuery.current && hasOtherSelected));
+  let showJumpCurrent = $derived(
+    activeVisibility.offscreen ||
+      (!desktopQuery.current && selectedStep !== null && selectedStep !== currentStep)
+  );
   let jumpPointsUp = $derived(
-    activeOffscreen ? activeAbove : selectedStep !== null ? selectedStep > currentStep : true
+    activeVisibility.offscreen
+      ? activeVisibility.above
+      : selectedStep === null || selectedStep > currentStep
   );
   let mobileStickyInset = $derived(desktopQuery.current ? 0 : stickyProgressHeight);
 
@@ -68,7 +71,7 @@
   }
 
   function handleNewRouteClick() {
-    routeChangedCount += 1;
+    routeChanged = true;
     onNewRoute?.();
   }
 </script>
@@ -109,7 +112,7 @@
     </div>
     {#if onNewRoute}
       <p class="sr-only" role="status" aria-live="polite">
-        {#if routeChangedCount > 0}
+        {#if routeChanged}
           {m.learn_new_route_announced()}
         {/if}
       </p>
@@ -147,10 +150,7 @@
         stickyTopInset={mobileStickyInset}
         {onSelectStep}
         {onPreviewLocked}
-        onActiveVisibilityChange={({ offscreen, above }) => {
-          activeOffscreen = offscreen;
-          activeAbove = above;
-        }}
+        onActiveVisibilityChange={(next) => (activeVisibility = next)}
       />
     </div>
   {/if}
