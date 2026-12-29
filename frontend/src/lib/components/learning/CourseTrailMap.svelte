@@ -255,6 +255,20 @@
 
 <svelte:window onresize={syncTrailWidth} />
 
+{#snippet nodeGlyph(chars: string, formatted: string)}
+  <span
+    class={[
+      'node-glyph',
+      chars.length > 1 && 'is-pair',
+      isSmallPunctuation(chars) && 'is-small-punct',
+      chars === '.' && 'is-punct-dot',
+      chars === ',' && 'is-punct-comma',
+      isTallPunctuation(chars) && 'is-tall-punct'
+    ]}
+    aria-hidden="true">{formatted}</span
+  >
+{/snippet}
+
 <section
   class="trail-map"
   aria-label={m.lessons_course_heading()}
@@ -265,7 +279,6 @@
     class={['trail-canvas', compact && 'is-compact']}
     data-route-seed={routeSeed}
     style:height={`${layout.totalHeight}px`}
-    style:--node-size={`${layout.nodeSize}px`}
     bind:clientWidth={trailWidth}
   >
     <!-- Edge-to-edge Koch- & spline-coupled Marching Squares topographic contours -->
@@ -313,7 +326,7 @@
     <!-- Quiet unboxed trail-anchored stage markers (no full-width rules) -->
     {#each layout.dividers as divider (divider.stage.number)}
       <div
-        class={['stage-divider', divider.isFirst && 'is-first']}
+        class="stage-divider"
         style:left={`${divider.x}px`}
         style:top={`${divider.y}px`}
         aria-hidden="true"
@@ -347,12 +360,9 @@
             (node.labelSide === 'right' ? layout.width - (node.x + liveDx) : node.x - liveDx) - 6
           )
         )}
-        {@const isPair = node.chars.length > 1}
         {@const isSmallPunct = isSmallPunctuation(node.chars)}
-        {@const isPunctDot = node.chars === '.'}
-        {@const isPunctComma = node.chars === ','}
-        {@const isTallPunct = isTallPunctuation(node.chars)}
-        {@const formattedChars = isPair ? node.chars.split('').join(' ') : node.chars}
+        {@const formattedChars =
+          node.chars.length > 1 ? node.chars.split('').join(' ') : node.chars}
         {@const ringR = discDiameter / 2 - 2.5}
         {@const ringC = 2 * Math.PI * ringR}
         {@const ringDash = ringC * (1 - activeProgress)}
@@ -360,7 +370,6 @@
           class="trail-node-item"
           style:left={`${node.xPct}%`}
           style:top={`${node.y}px`}
-          style:--x-pct={node.xPct}
           style:--hit-diameter={`${hitDiameter}px`}
           style:--visual-diameter={`${discDiameter}px`}
         >
@@ -422,17 +431,7 @@
                     />
                   {/if}
                 </svg>
-                <span
-                  class={[
-                    'node-glyph',
-                    isPair && 'is-pair',
-                    isSmallPunct && 'is-small-punct',
-                    isPunctDot && 'is-punct-dot',
-                    isPunctComma && 'is-punct-comma',
-                    isTallPunct && 'is-tall-punct'
-                  ]}
-                  aria-hidden="true">{formattedChars}</span
-                >
+                {@render nodeGlyph(node.chars, formattedChars)}
               </span>
             </button>
           {:else}
@@ -455,17 +454,7 @@
               onclick={() => handleNodeClick(node.step)}
             >
               <span class="node-disc">
-                <span
-                  class={[
-                    'node-glyph',
-                    isPair && 'is-pair',
-                    isSmallPunct && 'is-small-punct',
-                    isPunctDot && 'is-punct-dot',
-                    isPunctComma && 'is-punct-comma',
-                    isTallPunct && 'is-tall-punct'
-                  ]}
-                  aria-hidden="true">{formattedChars}</span
-                >
+                {@render nodeGlyph(node.chars, formattedChars)}
                 {#if !isLocked && status === 'stable'}
                   <span class="node-rim-badge is-stable" aria-hidden="true">
                     <Check size={10} strokeWidth={2.25} />
@@ -490,9 +479,7 @@
             ]}
             data-label-anchor={node.labelAnchor}
             data-label-side={node.labelSide}
-            style:--label-dx={`${node.labelDxPx}px`}
             style:--label-dy={`${node.labelDyPx}px`}
-            style:--label-gap={`${node.labelOffsetPx}px`}
             style:--live-dx={`${liveDx}px`}
             style:max-width={`${liveMaxPx}px`}
             aria-hidden="true"

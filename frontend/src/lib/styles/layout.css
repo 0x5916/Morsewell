@@ -30,7 +30,7 @@
   margin-right: auto;
 }
 
-/* Follow the rendered Home view, including the pre-hydration dashboard hints. */
+/* Follow the rendered Home view, including the pre-hydration redirect hints. */
 .page-content--home:not(:has(.welcome)) + .site-footer--full,
 html[data-auth-hint='present'] .page-content--home + .site-footer--full,
 html[data-home-hint='history'] .page-content--home + .site-footer--full,
@@ -608,7 +608,7 @@ html[data-auth-hint='present'] .welcome,
 html[data-home-hint='history'] .welcome {
   display: none;
 }
-/* Keep the dashboard shell instead of the landing shell while auth resolves. */
+/* Keep the app shell instead of the landing shell while auth/history redirect resolves. */
 html[data-auth-hint='present'] .page-content:has(.welcome),
 html[data-home-hint='history'] .page-content:has(.welcome) {
   max-width: var(--max-width-container);

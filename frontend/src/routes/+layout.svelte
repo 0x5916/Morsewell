@@ -6,23 +6,27 @@
   import { createSessionScope } from '#lib/session-scope.ts';
   import { AUTH_STORAGE_KEYS, UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
   import { hasPendingTrainingPersistence } from '#lib/pending-training-persistence.ts';
-  import { initializeTrainingSync, subscribeTrainingSync } from '#lib/training-sync.svelte.ts';
+  import { initializeTrainingSync } from '#lib/training-sync.svelte.ts';
   import { initializeLearningSync } from '#lib/learning-sync.svelte.ts';
   import {
     initializeLearningData,
     learningData,
     primeLearningData
   } from '#lib/learning-data-state.svelte.ts';
-  import { hasLocalTrainingProgress, hasSnapshotTrainingProgress } from '#lib/home-redirect.ts';
+  import {
+    hasSnapshotTrainingProgress,
+    observeLocalTrainingProgress,
+    type LocalTrainingProgressObserver
+  } from '#lib/home-redirect.ts';
   import {
     HOME_HISTORY_HINT_KEY,
     TRAINING_STARTED_KEY,
+    clearPrePaintHint,
     readHomeHistoryHint,
     readTrainingStarted,
     subscribeTrainingStarted,
     writeHomeHistoryHint
   } from '#lib/home-history-hint.ts';
-  import { subscribeTrainingDataChanges } from '#lib/data/training-data-events.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import { reconcileSettingsWithServer } from '#lib/cwSync.ts';
   import {
@@ -139,8 +143,7 @@
     initAuth();
     // The pre-paint session hint only suppresses guest chrome; once auth is
     // resolved the real state owns rendering. Clear the fail-open timer too.
-    if (typeof document !== 'undefined') delete document.documentElement.dataset.authHint;
-    if (typeof window !== 'undefined') clearTimeout(window.__morsewellAuthHintTimer);
+    clearPrePaintHint('auth');
   });
 
   $effect(() => {
@@ -178,8 +181,7 @@
   $effect(() => {
     if (typeof window === 'undefined') return;
     if (!isHome) {
-      delete document.documentElement.dataset.homeHint;
-      clearTimeout(window.__morsewellHomeHintTimer);
+      clearPrePaintHint('home');
     }
     if (learningData.ownerKey !== 'unclaimed') {
       writeHomeHistoryHint(false);
@@ -214,52 +216,27 @@
     let stopLearningData = () => {};
     let stopTraining = () => {};
     let stopLearning = () => {};
-    let stopLocalProgressCheck = () => {};
-    let stopDataProgressCheck = () => {};
-    let alive = true;
-    let progressCheckVersion = 0;
-    let lastRevision = '';
-    const checkProgressForOwner = (owner: string) => {
-      const checkId = ++progressCheckVersion;
-      hasLegacyProgress = hasLegacyLearningActivity();
-      void hasLocalTrainingProgress(owner).then((found) => {
-        if (!alive || checkId !== progressCheckVersion) return;
-        hasLocalProgress = found;
-        localProgressChecked = true;
-      });
-    };
-    triggerLocalProgressCheck = () => {
-      const resolved = tryGetTrainingOwner();
-      if (resolved.ok) checkProgressForOwner(resolved.owner);
-    };
+    let progressObserver: LocalTrainingProgressObserver | null = null;
     try {
       stopLearningData = initializeLearningData();
       stopTraining = initializeTrainingSync();
       stopLearning = initializeLearningSync();
-      stopLocalProgressCheck = subscribeTrainingSync(({ owner, version }) => {
-        const next = `${owner}:${version}`;
-        if (lastRevision === next) return;
-        lastRevision = next;
-        checkProgressForOwner(owner);
+      progressObserver = observeLocalTrainingProgress(({ hasLocalActivity, hasLegacyActivity }) => {
+        hasLocalProgress = hasLocalActivity;
+        hasLegacyProgress = hasLegacyActivity;
+        localProgressChecked = true;
       });
-      stopDataProgressCheck = subscribeTrainingDataChanges(({ ownerKey, scope }) => {
-        if (scope !== 'checkpoint' && scope !== 'learning-evidence') return;
-        const resolved = tryGetTrainingOwner();
-        if (!resolved.ok || resolved.owner !== ownerKey) return;
-        checkProgressForOwner(ownerKey);
-      });
+      triggerLocalProgressCheck = progressObserver.refresh;
     } catch {
       // Blocked storage can throw from the runtimes' owner resolution; render
       // the recovery surface instead of an uncaught error in the layout effect.
       ownerError = true;
     }
     return () => {
-      alive = false;
       triggerLocalProgressCheck = null;
       unsubscribeTrainingStarted();
       unsubscribeEpoch();
-      stopDataProgressCheck();
-      stopLocalProgressCheck();
+      progressObserver?.dispose();
       stopLearning();
       stopTraining();
       stopLearningData();
@@ -374,6 +351,40 @@
   {/each}
 </svelte:head>
 
+{#snippet accountDropdown(id: string, label: string, signedIn: boolean)}
+  <Dropdown {id} {label}>
+    {#snippet trigger()}
+      <span class="nav-account-label">{label}</span>
+      <User class="nav-icon" aria-hidden="true" />
+    {/snippet}
+    {#snippet menu()}
+      <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
+        ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
+      >
+      {#if signedIn && adminMail.owner}
+        <a href={href('/admin')} class="user-dropdown-item" role="menuitem"
+          ><ShieldUser size={14} /> {m.admin_title()}</a
+        >
+      {/if}
+      <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
+        ><Settings size={14} /> {m.nav_settings()}</a
+      >
+      {#if signedIn}
+        <button type="button" onclick={logoutToHome} class="user-dropdown-item" role="menuitem"
+          ><LogOut size={14} /> {m.nav_logout()}</button
+        >
+      {:else}
+        <a href={href('/login')} class="user-dropdown-item" role="menuitem"
+          ><LogIn size={14} /> {m.nav_login()}</a
+        >
+        <a href={href('/register')} class="user-dropdown-item" role="menuitem"
+          ><UserPlus size={14} /> {m.nav_register()}</a
+        >
+      {/if}
+    {/snippet}
+  </Dropdown>
+{/snippet}
+
 <div class="page-wrapper" style:--bottom-nav-height={`${bottomNavHeight}px`}>
   {#if !isTrainingSession}
     <a class="skip-link" href="#main-content">{m.nav_skip_to_content()}</a>
@@ -409,53 +420,10 @@
           <div class="navbar-account">
             <span class="navbar-auth-placeholder" aria-hidden="true"></span>
             {#if $user}
-              <Dropdown id="user-menu" label={$user.username}>
-                {#snippet trigger()}
-                  <span class="nav-account-label">{$user.username}</span>
-                  <User class="nav-icon" aria-hidden="true" />
-                {/snippet}
-                {#snippet menu()}
-                  <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
-                    ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
-                  >
-                  {#if adminMail.owner}
-                    <a href={href('/admin')} class="user-dropdown-item" role="menuitem"
-                      ><ShieldUser size={14} /> {m.admin_title()}</a
-                    >
-                  {/if}
-                  <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
-                    ><Settings size={14} /> {m.nav_settings()}</a
-                  >
-                  <button
-                    type="button"
-                    onclick={logoutToHome}
-                    class="user-dropdown-item"
-                    role="menuitem"><LogOut size={14} /> {m.nav_logout()}</button
-                  >
-                {/snippet}
-              </Dropdown>
+              {@render accountDropdown('user-menu', $user.username, true)}
             {:else}
               <div class="navbar-guest">
-                <Dropdown id="guest-menu" label={m.nav_guest()}>
-                  {#snippet trigger()}
-                    <span class="nav-account-label">{m.nav_guest()}</span>
-                    <User class="nav-icon" aria-hidden="true" />
-                  {/snippet}
-                  {#snippet menu()}
-                    <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
-                      ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
-                    >
-                    <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
-                      ><Settings size={14} /> {m.nav_settings()}</a
-                    >
-                    <a href={href('/login')} class="user-dropdown-item" role="menuitem"
-                      ><LogIn size={14} /> {m.nav_login()}</a
-                    >
-                    <a href={href('/register')} class="user-dropdown-item" role="menuitem"
-                      ><UserPlus size={14} /> {m.nav_register()}</a
-                    >
-                  {/snippet}
-                </Dropdown>
+                {@render accountDropdown('guest-menu', m.nav_guest(), false)}
               </div>
             {/if}
           </div>
@@ -506,7 +474,7 @@
     {/if}
     <SiteFooter variant="minimal" primaryLinks={PRIMARY_NAV} />
 
-    <!-- The compact shell uses bottom tabs for internal views, including the Home dashboard. -->
+    <!-- The compact shell uses bottom tabs for internal views. -->
     <nav class="bottom-nav" aria-label={m.nav_primary()} bind:offsetHeight={bottomNavHeight}>
       {#each TAB_NAV as item (item.path)}
         <a

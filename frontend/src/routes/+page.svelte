@@ -8,12 +8,12 @@
   import HomeLanding from '#lib/components/home/HomeLanding.svelte';
   import WhatsNew from '#lib/components/WhatsNew.svelte';
   import {
-    hasLocalTrainingProgress,
     hasSnapshotTrainingProgress,
+    observeLocalTrainingProgress,
     shouldRedirectHomeToLearn
   } from '#lib/home-redirect.ts';
-  import { subscribeTrainingDataChanges } from '#lib/data/training-data-events.ts';
   import {
+    clearPrePaintHint,
     readHomeHistoryHint,
     readTrainingStarted,
     writeHomeHistoryHint
@@ -21,8 +21,6 @@
   import { hasPendingLocaleCanonicalization, localizedHref as href } from '#lib/i18n.svelte.ts';
   import { learningData } from '#lib/learning-data-state.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
-  import { getTrainingOwner, tryGetTrainingOwner } from '#lib/training-owner.ts';
-  import { subscribeTrainingSync } from '#lib/training-sync.svelte.ts';
   import { consumeTrainingVisit, hasLegacyLearningActivity } from '#lib/whats-new.ts';
 
   const snapshot = $derived(learningData.snapshot);
@@ -42,7 +40,6 @@
   let afterTraining = $state(false);
   let whatsNewReady = $state(false);
   let redirected = $state(false);
-  let checkVersion = 0;
 
   const shouldRedirect = $derived(
     shouldRedirectHomeToLearn({
@@ -61,37 +58,11 @@
       (redirected || shouldRedirect || (checkingProgress && readHomeHistoryHint()))
   );
 
-  function clearHomeHintAttribute() {
-    if (typeof document !== 'undefined') delete document.documentElement.dataset.homeHint;
-    if (typeof window !== 'undefined') clearTimeout(window.__morsewellHomeHintTimer);
-  }
-
-  function clearAuthHintAttribute() {
-    if (typeof document !== 'undefined') delete document.documentElement.dataset.authHint;
-    if (typeof window !== 'undefined') clearTimeout(window.__morsewellAuthHintTimer);
-  }
-
-  async function checkLocalProgress() {
-    const resolved = tryGetTrainingOwner();
-    if (!resolved.ok) {
-      hasLocalDbActivity = false;
-      checkingProgress = false;
-      return;
-    }
-    const owner = resolved.owner;
-    const version = ++checkVersion;
-    const current = () => mounted && version === checkVersion && owner === getTrainingOwner();
-    const found = await hasLocalTrainingProgress(owner);
-    if (!current()) return;
-    hasLocalDbActivity = found;
-    checkingProgress = false;
-  }
-
   $effect(() => {
     if (!browser) return;
     if (preserveLandingNotice) {
-      clearHomeHintAttribute();
-      clearAuthHintAttribute();
+      clearPrePaintHint('home');
+      clearPrePaintHint('auth');
       return;
     }
     if (hasPendingLocaleCanonicalization()) return;
@@ -104,7 +75,7 @@
       return;
     }
     if (!checkingProgress && learningSettled && !shouldRedirect) {
-      clearHomeHintAttribute();
+      clearPrePaintHint('home');
       if (learningData.ownerKey === 'unclaimed' && !$user) {
         writeHomeHistoryHint(false);
       }
@@ -122,11 +93,10 @@
 
     if (preserveLandingNotice) {
       checkingProgress = false;
-      clearHomeHintAttribute();
-      clearAuthHintAttribute();
+      clearPrePaintHint('home');
+      clearPrePaintHint('auth');
       return () => {
         mounted = false;
-        checkVersion++;
       };
     }
 
@@ -139,25 +109,16 @@
       checkingProgress = false;
     }
 
-    let revision = '';
-    const unsubscribe = subscribeTrainingSync(({ owner, version }) => {
-      const next = `${owner}:${version}`;
-      if (revision === next) return;
-      revision = next;
-      hasLegacyActivity = hasLegacyLearningActivity();
-      void checkLocalProgress();
-    });
-    const unsubscribeData = subscribeTrainingDataChanges(({ ownerKey, scope }) => {
-      if (scope !== 'checkpoint' && scope !== 'learning-evidence') return;
-      const resolved = tryGetTrainingOwner();
-      if (!resolved.ok || resolved.owner !== ownerKey) return;
-      void checkLocalProgress();
-    });
+    const observer = observeLocalTrainingProgress(
+      ({ hasLocalActivity, hasLegacyActivity: legacy }) => {
+        hasLocalDbActivity = hasLocalActivity;
+        hasLegacyActivity = legacy;
+        checkingProgress = false;
+      }
+    );
     return () => {
-      unsubscribe();
-      unsubscribeData();
+      observer.dispose();
       mounted = false;
-      checkVersion++;
     };
   });
 </script>

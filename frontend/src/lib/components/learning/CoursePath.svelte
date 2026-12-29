@@ -221,27 +221,44 @@
     color: var(--text-primary);
   }
 
-  .course-jump-btn {
+  .course-jump-btn,
+  .course-reroll-btn {
     position: relative;
     min-width: 2.75rem;
     min-height: 2.75rem;
-    margin-block: -0.6875rem -0.8125rem;
     margin-inline-start: auto;
-    padding-inline: 0.5rem;
-    margin-inline-end: -0.5rem;
-    color: var(--text-secondary);
+    border: 0;
+    background: transparent;
+    font-family: var(--font-ui);
     font-size: var(--text-xs);
     font-weight: 500;
     white-space: nowrap;
   }
 
+  .course-jump-btn {
+    margin-block: -0.6875rem -0.8125rem;
+    padding-inline: 0.5rem;
+    margin-inline-end: -0.5rem;
+    color: var(--text-secondary);
+  }
+
+  .course-reroll-btn {
+    margin-block: -0.8125rem;
+    padding-inline: 0.45rem;
+    margin-inline-end: -0.45rem;
+    color: var(--text-muted);
+  }
+
   .course-jump-btn:hover,
-  .course-jump-btn:focus-visible {
+  .course-jump-btn:focus-visible,
+  .course-reroll-btn:hover:not(:disabled),
+  .course-reroll-btn:focus-visible {
     color: var(--text-primary);
     background-color: transparent;
   }
 
-  .course-jump-btn:focus-visible {
+  .course-jump-btn:focus-visible,
+  .course-reroll-btn:focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: -4px;
     border-radius: var(--radius-xs);
@@ -279,35 +296,6 @@
     background-color: var(--accent);
     border-radius: var(--radius-xs);
     transition: width var(--transition-base) var(--ease-smooth);
-  }
-
-  .course-reroll-btn {
-    position: relative;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    margin-block: -0.8125rem;
-    margin-inline-start: auto;
-    padding-inline: 0.45rem;
-    margin-inline-end: -0.45rem;
-    border: 0;
-    background: transparent;
-    font-family: var(--font-ui);
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
-  .course-reroll-btn:hover:not(:disabled),
-  .course-reroll-btn:focus-visible {
-    color: var(--text-primary);
-    background-color: transparent;
-  }
-
-  .course-reroll-btn:focus-visible {
-    outline: 2px solid var(--focus-color);
-    outline-offset: -4px;
-    border-radius: var(--radius-xs);
   }
 
   .course-trail-column {
@@ -390,7 +378,7 @@
       gap: var(--space-3);
     }
 
-    .course-path.is-ready .lesson-cockpit :global(.learn-hero-card.is-embedded) {
+    .course-path.is-ready .lesson-cockpit :global(.learn-hero-card) {
       gap: var(--space-3);
     }
 

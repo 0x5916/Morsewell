@@ -42,6 +42,7 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { Play } from '@lucide/svelte';
+  import { readStorage, writeStorage } from '#lib/browser-storage.ts';
   import { createAttemptRepository } from '#lib/data/attempt-repository.ts';
   import { migrateLegacyLocalStorage } from '#lib/data/legacy-migration.ts';
   import { createSessionRepository, type SessionRepository } from '#lib/data/session-repository.ts';
@@ -76,15 +77,14 @@
   import {
     DEFAULT_ROUTE_SEED,
     ROUTE_SEED_STORAGE_KEY,
-    isSmallPunctuation,
     lessonHasPartialProgress,
     nextRouteSeed,
     normalizeRouteSeed
   } from '#lib/components/learning/course-trail.ts';
   import { getKochLessonTerrain } from '#lib/components/learning/koch-terrain.ts';
-  import { formatTerrainHint } from '#lib/components/learning/terrain-copy.ts';
   import CoursePath from '#lib/components/learning/CoursePath.svelte';
   import LearnHero, { type HeroStateKind } from '#lib/components/learning/LearnHero.svelte';
+  import LessonHeading from '#lib/components/learning/LessonHeading.svelte';
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
   import LessonRequirements from '#lib/components/learning/LessonRequirements.svelte';
   import SavedSessions from '#lib/components/learning/SavedSessions.svelte';
@@ -93,8 +93,6 @@
   import WhatsNew from '#lib/components/WhatsNew.svelte';
   import { isHistoryReady } from '#lib/learning-history-status.ts';
   import { consumeTrainingVisit, hasLegacyLearningActivity } from '#lib/whats-new.ts';
-
-  const CHAR_TOKEN = '\u0000';
 
   const initialOwner = (() => {
     const resolved = tryGetTrainingOwner();
@@ -223,22 +221,9 @@
   let isInspectingPast = $derived(
     selectedStep !== null && selectedStatus !== 'locked' && selectedStep !== activeStep
   );
-  let selectedTerrainNote = $derived(
-    selectedStep !== null ? formatTerrainHint(getKochLessonTerrain(selectedStep).terrainHint) : null
+  let selectedTerrainHint = $derived(
+    selectedStep !== null ? getKochLessonTerrain(selectedStep).terrainHint : undefined
   );
-
-  function lessonTitleParts(lessonStep: number) {
-    const template =
-      lessonStep === 1
-        ? m.home_lesson_title({ step: lessonStep, characters: CHAR_TOKEN })
-        : m.learn_lesson_adds_title({ step: lessonStep, characters: CHAR_TOKEN });
-    const index = template.indexOf(CHAR_TOKEN);
-    if (index === -1) return { before: template, after: '' };
-    return {
-      before: template.slice(0, index),
-      after: template.slice(index + CHAR_TOKEN.length)
-    };
-  }
 
   function pastStatusCopy(status: typeof selectedStatus): string {
     if (status === 'stable') return m.learn_status_stable();
@@ -367,13 +352,9 @@
     mounted = true;
     legacyActivity = hasLegacyLearningActivity();
     afterTraining = consumeTrainingVisit();
-    try {
-      const savedSeed = window.localStorage.getItem(ROUTE_SEED_STORAGE_KEY);
-      if (savedSeed !== null) {
-        routeSeed = normalizeRouteSeed(savedSeed);
-      }
-    } catch {
-      // Ignore unavailable storage (private browsing / restricted iframe).
+    const savedSeed = readStorage('local', ROUTE_SEED_STORAGE_KEY);
+    if (savedSeed !== null) {
+      routeSeed = normalizeRouteSeed(savedSeed);
     }
     let revision = '';
     const unsubscribe = subscribeTrainingSync((state) => {
@@ -410,17 +391,13 @@
   function handleNewRoute() {
     const next = nextRouteSeed(routeSeed);
     routeSeed = next;
-    try {
-      window.localStorage.setItem(ROUTE_SEED_STORAGE_KEY, String(next));
-    } catch {
-      // In-memory route still updates when localStorage is unavailable.
-    }
+    writeStorage('local', ROUTE_SEED_STORAGE_KEY, String(next));
   }
 
   async function handleResumeSession() {
     const s = inProgressSession?.step ?? currentStep;
     if (!(await handleDiscardResume())) return;
-    void goto(localizedHref(`/morse/learn/session?step=${s}`));
+    handleStartLesson(s);
   }
 
   async function handleDiscardResume(): Promise<boolean> {
@@ -461,7 +438,6 @@
 
 {#snippet lessonHero(secondary: boolean)}
   <LearnHero
-    embedded
     {secondary}
     hasPartialProgress={activeHasPartialProgress}
     hint={answerSummary}
@@ -481,69 +457,31 @@
 {/snippet}
 
 {#snippet currentLesson()}
-  {#if !loading && !heroError && isInspectingLocked && selectedStep !== null}
-    {@const lockedStep = selectedStep}
-    {@const lockedChars = (LESSONS[lockedStep - 1] ?? '').split('')}
-    {@const titleParts = lessonTitleParts(lockedStep)}
+  {#if !loading && !heroError && (isInspectingLocked || isInspectingPast) && selectedStep !== null}
+    {@const previewStep = selectedStep}
     <div class="cockpit-preview" role="region" aria-live="polite">
-      <div class="cockpit-preview-heading">
-        <h2 class="cockpit-preview-title">
-          {titleParts.before}{#each lockedChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
-              class={['cockpit-char', isSmallPunctuation(ch) && 'is-small-punct']}>{ch}</span
-            >{/each}{titleParts.after}
-        </h2>
+      <LessonHeading
+        step={previewStep}
+        characters={LESSONS[previewStep - 1] ?? ''}
+        terrainHint={selectedTerrainHint}
+      >
         <p class="cockpit-preview-status">
-          {m.learn_locked_prerequisite({ step: Math.max(1, lockedStep - 1) })}
+          {isInspectingLocked
+            ? m.learn_locked_prerequisite({ step: Math.max(1, previewStep - 1) })
+            : pastStatusCopy(selectedStatus)}
         </p>
-        {#if selectedTerrainNote}
-          <p class="cockpit-terrain-note">
-            {selectedTerrainNote.before}{#if selectedTerrainNote.character}<span
-                class={[
-                  'cockpit-terrain-char',
-                  isSmallPunctuation(selectedTerrainNote.character) && 'is-small-punct'
-                ]}>{selectedTerrainNote.character}</span
-              >{/if}{selectedTerrainNote.after}
-          </p>
-        {/if}
-      </div>
+      </LessonHeading>
       <div class="cockpit-preview-actions">
-        <button type="button" class="btn-ghost" onclick={handleReturnToActive}>
-          {m.learn_go_to_lesson({ step: unlockedStep })}
-        </button>
-      </div>
-    </div>
-  {:else if !loading && !heroError && isInspectingPast && selectedStep !== null}
-    {@const pastStep = selectedStep}
-    {@const pastChars = (LESSONS[pastStep - 1] ?? '').split('')}
-    {@const titleParts = lessonTitleParts(pastStep)}
-    <div class="cockpit-preview" role="region" aria-live="polite">
-      <div class="cockpit-preview-heading">
-        <h2 class="cockpit-preview-title">
-          {titleParts.before}{#each pastChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
-              class={['cockpit-char', isSmallPunctuation(ch) && 'is-small-punct']}>{ch}</span
-            >{/each}{titleParts.after}
-        </h2>
-        <p class="cockpit-preview-status">{pastStatusCopy(selectedStatus)}</p>
-        {#if selectedTerrainNote}
-          <p class="cockpit-terrain-note">
-            {selectedTerrainNote.before}{#if selectedTerrainNote.character}<span
-                class={[
-                  'cockpit-terrain-char',
-                  isSmallPunctuation(selectedTerrainNote.character) && 'is-small-punct'
-                ]}>{selectedTerrainNote.character}</span
-              >{/if}{selectedTerrainNote.after}
-          </p>
+        {#if isInspectingPast}
+          <button
+            type="button"
+            class="btn-cta training-start"
+            onclick={() => handleStartLesson(previewStep)}
+          >
+            <Play size={18} aria-hidden="true" />
+            <span>{m.learn_practice_action({ step: previewStep })}</span>
+          </button>
         {/if}
-      </div>
-      <div class="cockpit-preview-actions">
-        <button
-          type="button"
-          class="btn-cta training-start"
-          onclick={() => handleStartLesson(pastStep)}
-        >
-          <Play size={18} aria-hidden="true" />
-          <span>{m.learn_practice_action({ step: pastStep })}</span>
-        </button>
         <button type="button" class="btn-ghost" onclick={handleReturnToActive}>
           {m.learn_go_to_lesson({ step: unlockedStep })}
         </button>
@@ -675,57 +613,11 @@
     gap: var(--space-4);
     min-width: 0;
   }
-  .cockpit-preview-heading {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    min-width: 0;
-  }
-  .cockpit-preview-title {
-    margin: 0;
-    font-variant-numeric: tabular-nums;
-    font-size: 1.5rem;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-    color: var(--text-primary);
-    line-height: var(--leading-tight);
-  }
-  .cockpit-preview-title:lang(ja),
-  .cockpit-preview-title:lang(zh) {
-    letter-spacing: normal;
-  }
-  .cockpit-char {
-    font-family: var(--font-mono);
-    font-size: 0.94em;
-    font-weight: 700;
-    letter-spacing: normal;
-  }
-  .cockpit-char.is-small-punct {
-    font-size: 1.15em;
-  }
   .cockpit-preview-status {
     margin: 0;
     font-size: var(--text-sm);
     color: var(--text-muted);
     line-height: var(--leading-normal);
-  }
-  .cockpit-terrain-note {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: var(--text-secondary);
-    line-height: var(--leading-normal);
-  }
-  .cockpit-terrain-char {
-    font-family: var(--font-mono);
-    font-size: 0.94em;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-  .cockpit-terrain-char.is-small-punct {
-    font-size: 1.15em;
   }
   .cockpit-preview-actions {
     display: flex;
@@ -735,9 +627,6 @@
     width: 100%;
   }
   @media (max-width: 599px) {
-    .cockpit-preview-title {
-      font-size: 1.375rem;
-    }
     .cockpit-preview-actions > .btn-ghost {
       width: 100%;
     }

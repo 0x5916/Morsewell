@@ -109,24 +109,23 @@
   </div>
 {/snippet}
 
+{#snippet formattedTitle(text: string, parts: ReturnType<typeof splitTitle>)}
+  {#if parts}{parts.before}{#each parts.chars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
+        class="unlock-char">{ch}</span
+      >{/each}{parts.after}{:else}{text}{/if}
+{/snippet}
+
 {#if showExpanded}
   <section class="unlock-checks is-expanded text-start" aria-label={headingText}>
     <h3 class="unlock-expanded-title">
-      {#if headingParts}{headingParts.before}{#each headingParts.chars as ch, i (ch)}{i > 0
-            ? ', '
-            : ''}<span class="unlock-char">{ch}</span
-          >{/each}{headingParts.after}{:else}{headingText}{/if}
+      {@render formattedTitle(headingText, headingParts)}
     </h3>
     {@render requirementsBody(true)}
   </section>
 {:else}
   <details open={defaultOpen} class="unlock-checks text-start">
     <summary class="training-disclosure">
-      <span class="unlock-summary-title"
-        >{#if titleParts}{titleParts.before}{#each titleParts.chars as ch, i (ch)}{i > 0
-              ? ', '
-              : ''}<span class="unlock-char">{ch}</span
-            >{/each}{titleParts.after}{:else}{unlockTitle}{/if}</span
+      <span class="unlock-summary-title">{@render formattedTitle(unlockTitle, titleParts)}</span
       >{#if summaryProgress}<span class="unlock-summary-meta" aria-hidden="true"
           >{summaryProgress}</span
         >{/if}

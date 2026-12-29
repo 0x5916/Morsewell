@@ -1,26 +1,14 @@
 import { browser } from '$app/env';
 import { MediaQuery } from 'svelte/reactivity';
+import { readStorage, writeStorage } from '../browser-storage';
 import { UI_STORAGE_KEYS } from '../storageKeys';
 
 let choice = $state<'app' | 'system'>();
 
-function remember(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Keep the choice for this tab when storage is unavailable.
-  }
-}
-
 export function phoneKeyboard() {
   const touch = new MediaQuery('(pointer: coarse) and (hover: none)', false);
   if (browser && choice === undefined) {
-    try {
-      choice =
-        localStorage.getItem(UI_STORAGE_KEYS.trainingKeyboard) === 'system' ? 'system' : 'app';
-    } catch {
-      choice = 'app';
-    }
+    choice = readStorage('local', UI_STORAGE_KEYS.trainingKeyboard) === 'system' ? 'system' : 'app';
   }
   return {
     get available() {
@@ -31,7 +19,7 @@ export function phoneKeyboard() {
     },
     switchMode() {
       choice = choice === 'system' ? 'app' : 'system';
-      remember(UI_STORAGE_KEYS.trainingKeyboard, choice);
+      writeStorage('local', UI_STORAGE_KEYS.trainingKeyboard, choice);
     }
   };
 }

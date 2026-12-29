@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowLeft, ArrowRight, Check, X } from '@lucide/svelte';
+  import { readStorage } from '#lib/browser-storage.ts';
   import * as m from '#lib/paraglide/messages.js';
   import { PUBLIC_DISCORD_INVITE_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
   import { TEST_ENVIRONMENT_NOTICE_STORAGE_KEY } from '#lib/test-environment.ts';
@@ -47,15 +48,11 @@
   $effect(() => {
     if (!automatic || autoChecked || !ready) return;
     if (typeof window === 'undefined' || hasPendingLocaleCanonicalization()) return;
-    try {
-      if (
-        PUBLIC_TEST_ENVIRONMENT === 'true' &&
-        sessionStorage.getItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) !== '1'
-      )
-        return;
-    } catch {
+    if (
+      PUBLIC_TEST_ENVIRONMENT === 'true' &&
+      readStorage('session', TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) !== '1'
+    )
       return;
-    }
     autoChecked = true;
     if (
       shouldAutoOpenWhatsNew({

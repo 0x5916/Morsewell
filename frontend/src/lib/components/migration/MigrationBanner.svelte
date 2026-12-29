@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, type Snippet } from 'svelte';
   import { CircleAlert, CloudUpload, HardDrive, Megaphone, X } from '@lucide/svelte';
+  import { getBrowserStorage } from '#lib/browser-storage.ts';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
   import {
@@ -79,14 +80,9 @@
 
   const bannerState = $derived(resolveMigrationBanner(input));
 
-  const storage = $derived.by(() => {
-    if (!bannerState) return null;
-    try {
-      return bannerState.critical ? sessionStorage : localStorage;
-    } catch {
-      return null;
-    }
-  });
+  const storage = $derived(
+    bannerState ? getBrowserStorage(bannerState.critical ? 'session' : 'local') : null
+  );
 
   const dismissedInStorage = $derived.by(() => {
     void dismissalNonce;
@@ -261,9 +257,8 @@
 </script>
 
 {#snippet recoveryLink()}
-  <a
-    class="link recovery-link standalone-target"
-    href={`${localizedHref('/settings')}#device-recovery`}>{m.domain_recovery_title()}</a
+  <a class="link recovery-link standalone-target" href={localizedHref('/settings#device-recovery')}
+    >{m.domain_recovery_title()}</a
   >
 {/snippet}
 
@@ -285,7 +280,7 @@
         <div class="migration-actions">
           <a
             class="link recovery-link standalone-target"
-            href={`${localizedHref('/settings')}#device-recovery`}>{m.migration_recover_cta()}</a
+            href={localizedHref('/settings#device-recovery')}>{m.migration_recover_cta()}</a
           >
           <span aria-hidden="true">·</span>
           <a class="link standalone-target" href={localizedHref('/register')}
@@ -300,7 +295,7 @@
           </p>
         </div>
         <div class="migration-actions">
-          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
+          <a class="link standalone-target" href={localizedHref('/settings#sync-storage')}
             >{m.migration_sync_details_cta()}</a
           >
           {@render recoveryLink()}
@@ -343,7 +338,7 @@
           {/if}
           <a
             class={!showRetry && !showRegister ? 'btn-primary' : 'link standalone-target'}
-            href={`${localizedHref('/settings')}#sync-storage`}>{m.migration_sync_details_cta()}</a
+            href={localizedHref('/settings#sync-storage')}>{m.migration_sync_details_cta()}</a
           >
           {@render recoveryLink()}
         </div>

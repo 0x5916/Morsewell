@@ -1,4 +1,5 @@
 /** Prospective evidence only: no migration or promotion of historical attempts. */
+import { readStorage, writeStorage } from '../browser-storage';
 import { writeHomeHistoryHint } from '../home-history-hint';
 import { getIndexedDbFactory, openDatabase, reqToPromise } from './training-db';
 import { notifyTrainingDataChange } from './training-data-events';
@@ -30,15 +31,6 @@ let previousProcessId: string | null | undefined;
 const PROCESS_KEY = 'opencw:learning-evidence-process';
 const SHUTDOWN_KEY = 'opencw:learning-evidence-shutdown';
 
-const sessionStorageSafe = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.sessionStorage ?? null;
-  } catch {
-    return null;
-  }
-};
-
 /**
  * Session storage survives a reload in the same tab, but browsers also clone
  * it when duplicating a tab or opening a window. The stored id is therefore an
@@ -47,8 +39,9 @@ const sessionStorageSafe = () => {
  * distinguished from a live cloned sibling.
  */
 export const previousCaptureProcessId = () => {
-  if (previousProcessId === undefined)
-    previousProcessId = sessionStorageSafe()?.getItem(PROCESS_KEY) ?? null;
+  if (previousProcessId === undefined) {
+    previousProcessId = typeof window === 'undefined' ? null : readStorage('session', PROCESS_KEY);
+  }
   return previousProcessId;
 };
 
@@ -58,30 +51,17 @@ export const previousCaptureProcessId = () => {
  * never mistake itself for the document that wrote it.
  */
 export const markCaptureCleanShutdown = (process = captureProcessId()) => {
-  try {
-    sessionStorageSafe()?.setItem(SHUTDOWN_KEY, process);
-  } catch {
-    /* Private browsing or an unavailable session store. */
-  }
+  if (typeof window !== 'undefined') writeStorage('session', SHUTDOWN_KEY, process);
 };
 
-export const previousCaptureWasClean = (process: string) => {
-  try {
-    return sessionStorageSafe()?.getItem(SHUTDOWN_KEY) === process;
-  } catch {
-    return false;
-  }
-};
+export const previousCaptureWasClean = (process: string) =>
+  typeof window !== 'undefined' && readStorage('session', SHUTDOWN_KEY) === process;
 
 export const captureProcessId = () => {
   if (processId) return processId;
-  previousProcessId = sessionStorageSafe()?.getItem(PROCESS_KEY) ?? null;
+  previousProcessId = typeof window === 'undefined' ? null : readStorage('session', PROCESS_KEY);
   processId = crypto.randomUUID();
-  try {
-    sessionStorageSafe()?.setItem(PROCESS_KEY, processId);
-  } catch {
-    /* Private browsing or an unavailable session store. */
-  }
+  if (typeof window !== 'undefined') writeStorage('session', PROCESS_KEY, processId);
   return processId;
 };
 

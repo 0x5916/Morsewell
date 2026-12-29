@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { readStorage, writeStorage } from '#lib/browser-storage.ts';
   import { PUBLIC_OFFICIAL_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
   import ExitSessionDialog from './learning/ExitSessionDialog.svelte';
   import {
@@ -28,20 +29,12 @@
 
   onMount(() => {
     hydrated = true;
-    try {
-      dismissed = sessionStorage.getItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) === '1';
-    } catch {
-      // Storage can be unavailable; keep the notice per page in that case.
-    }
+    dismissed = readStorage('session', TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) === '1';
   });
 
   function dismiss() {
     dismissed = true;
-    try {
-      sessionStorage.setItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY, '1');
-    } catch {
-      // The in-memory dismissal still applies for this page.
-    }
+    writeStorage('session', TEST_ENVIRONMENT_NOTICE_STORAGE_KEY, '1');
   }
 
   const officialHost = $derived(officialSiteHost(officialUrl));

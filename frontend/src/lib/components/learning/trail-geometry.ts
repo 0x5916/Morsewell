@@ -54,7 +54,7 @@ export interface Point2D {
   y: number;
 }
 
-export interface CubicPiece {
+interface CubicPiece {
   p0: Point2D;
   c1: Point2D;
   c2: Point2D;
@@ -116,7 +116,7 @@ export interface TrailNodeLayout {
   labelDxPx: number;
   /** Vertical offset from waypoint center for top/bottom anchors (px, 0 for left/right). */
   labelDyPx: number;
-  /** Legacy alias for gap from outer edge. */
+  /** Gap between waypoint disc outer edge and label edge (px). */
   labelOffsetPx: number;
   /** Safe max width inside canvas edges (px). */
   labelMaxPx: number;
@@ -218,7 +218,7 @@ export function isTallPunctuation(chars: string): boolean {
   return chars === '/' || chars === '?';
 }
 
-export function stageForStep(step: number): KochStage {
+function stageForStep(step: number): KochStage {
   return (
     KOCH_STAGES.find((stage) => step >= stage.startStep && step <= stage.endStep) ??
     KOCH_STAGES[KOCH_STAGES.length - 1]
@@ -231,7 +231,7 @@ export function stageForStep(step: number): KochStage {
  * unlocked past waypoints use `42px` / `40px`, and interactive buttons always keep
  * `>= 44×44px` hit area regardless of compact disc size.
  */
-export function nodeDiameterForTier(tier: KochTerrainTier, compact: boolean): number {
+function nodeDiameterForTier(tier: KochTerrainTier, compact: boolean): number {
   if (compact) {
     if (tier === 'breather') return 32;
     if (tier === 'ridge') return 38;
@@ -288,7 +288,7 @@ function dist(a: Point2D, b: Point2D): number {
 }
 
 /** Deterministic, zero-dependency 32-bit mulberry32 PRNG. */
-export function mulberry32(seed: number): () => number {
+function mulberry32(seed: number): () => number {
   let state = (seed | 0) >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) | 0;

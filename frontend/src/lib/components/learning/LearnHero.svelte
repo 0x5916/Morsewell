@@ -2,9 +2,8 @@
   import { Play, RotateCcw, AlertCircle } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
   import { LESSONS } from '#lib/training/sequence.ts';
-  import { isSmallPunctuation } from './course-trail';
   import type { KochTerrainHint } from './koch-terrain';
-  import { formatTerrainHint } from './terrain-copy';
+  import LessonHeading from './LessonHeading.svelte';
 
   export type HeroStateKind =
     'new' | 'next' | 'review-due' | 'resume' | 'complete' | 'loading' | 'error';
@@ -17,7 +16,6 @@
     resumableSessionId?: string;
     errorMessage?: string;
     sessionActionPending?: boolean;
-    embedded?: boolean;
     secondary?: boolean;
     hasPartialProgress?: boolean;
     hint?: string;
@@ -36,7 +34,6 @@
     resumableSessionId,
     errorMessage = '',
     sessionActionPending = false,
-    embedded = false,
     secondary = false,
     hasPartialProgress = false,
     hint = '',
@@ -47,27 +44,7 @@
     onDiscardResume = () => {}
   }: Props = $props();
 
-  const CHAR_TOKEN = '\u0000';
-
-  const actionClass = $derived([
-    secondary ? 'btn-ghost' : 'btn-cta',
-    embedded ? 'training-start' : 'hero-btn'
-  ]);
-
-  function lessonTitleParts(lessonStep: number) {
-    const template =
-      lessonStep === 1
-        ? m.home_lesson_title({ step: lessonStep, characters: CHAR_TOKEN })
-        : m.learn_lesson_adds_title({ step: lessonStep, characters: CHAR_TOKEN });
-    const index = template.indexOf(CHAR_TOKEN);
-    if (index === -1) return { before: template, after: '' };
-    return {
-      before: template.slice(0, index),
-      after: template.slice(index + CHAR_TOKEN.length)
-    };
-  }
-
-  const terrainNote = $derived(formatTerrainHint(terrainHint));
+  const actionClass = $derived([secondary ? 'btn-ghost' : 'btn-cta', 'training-start']);
 
   const statParts = $derived.by(() => {
     if (!recentAnswers || recentAnswers.total <= 0) return null;
@@ -84,14 +61,7 @@
 </script>
 
 {#snippet startLesson(lessonStep: number, characters: string, showInstruction = false)}
-  {@const titleParts = lessonTitleParts(lessonStep)}
-  {@const titleChars = characters.split('')}
-  <div class="learn-lesson-heading">
-    <h2 class="hero-title">
-      {titleParts.before}{#each titleChars as ch, i (ch)}{i > 0 ? ', ' : ''}<span
-          class={['hero-char', isSmallPunctuation(ch) && 'is-small-punct']}>{ch}</span
-        >{/each}{titleParts.after}
-    </h2>
+  <LessonHeading step={lessonStep} {characters} {terrainHint}>
     {#if statParts}
       <p class="learn-stat-line">
         {statParts.before}<span class="learn-stat-num">{statParts.ratio}</span>{statParts.after}
@@ -99,17 +69,7 @@
     {:else if hint || showInstruction}
       <p class="hero-desc">{hint || m.learn_new_description()}</p>
     {/if}
-    {#if terrainNote}
-      <p class="hero-terrain-note">
-        {terrainNote.before}{#if terrainNote.character}<span
-            class={[
-              'hero-terrain-char',
-              isSmallPunctuation(terrainNote.character) && 'is-small-punct'
-            ]}>{terrainNote.character}</span
-          >{/if}{terrainNote.after}
-      </p>
-    {/if}
-  </div>
+  </LessonHeading>
   <div class="hero-actions">
     <button type="button" class={actionClass} onclick={() => onStart(lessonStep)}>
       <Play size={18} aria-hidden="true" />
@@ -123,7 +83,7 @@
 {/snippet}
 
 <div
-  class={['learn-hero-card', embedded && 'is-embedded']}
+  class="learn-hero-card"
   role="region"
   aria-label={secondary
     ? m.home_lesson_title({ step, characters: introducedChar.split('').join(', ') })
@@ -211,22 +171,12 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--space-4);
-    padding: var(--space-5);
-    background-color: var(--bg-surface);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-md);
-    width: 100%;
-    max-width: var(--max-width-narrow);
-    position: relative;
-  }
-
-  .learn-hero-card.is-embedded {
     padding: 0;
     border: 0;
     border-radius: 0;
     background: transparent;
-    max-width: none;
-    gap: var(--space-4);
+    width: 100%;
+    position: relative;
   }
 
   .learn-lesson-heading {
@@ -261,17 +211,6 @@
     line-height: var(--leading-tight);
   }
 
-  .hero-char {
-    font-family: var(--font-mono);
-    font-size: 0.94em;
-    font-weight: 700;
-    letter-spacing: normal;
-  }
-
-  .hero-char.is-small-punct {
-    font-size: 1.15em;
-  }
-
   .hero-title:lang(ja),
   .hero-title:lang(zh) {
     letter-spacing: normal;
@@ -294,39 +233,12 @@
     color: var(--text-primary);
   }
 
-  .hero-terrain-note {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: var(--text-secondary);
-    line-height: var(--leading-normal);
-  }
-
-  .hero-terrain-char {
-    font-family: var(--font-mono);
-    font-size: 0.94em;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .hero-terrain-char.is-small-punct {
-    font-size: 1.15em;
-  }
-
   .hero-actions {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-3);
     width: 100%;
-  }
-
-  .hero-btn {
-    min-height: var(--answer-target-min);
-    padding: var(--space-3) var(--space-6);
-    font-size: var(--text-base);
   }
 
   .hero-error {

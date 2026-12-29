@@ -6,29 +6,23 @@ export {
   KOCH_STAGES,
   ROUTE_SEED_STORAGE_KEY,
   buildTrailLayout,
-  hasPolylineSelfIntersection,
   isSmallPunctuation,
   isTallPunctuation,
-  minNonAdjacentSplineClearance,
-  mulberry32,
   nextRouteSeed,
-  nodeDiameterForTier,
-  normalizeRouteSeed,
-  stageForStep,
-  trailPhysicsForViewport,
-  type KochStage,
-  type LabelRect,
-  type Point2D,
-  type SplineSample,
-  type SplineTerrainFeature,
-  type TrailLabelAnchor,
-  type TrailLabelSide,
-  type TrailLayout,
-  type TrailNodeLayout,
-  type TrailPhysics,
-  type TrailSegment,
-  type TrailStageDivider
+  normalizeRouteSeed
 } from './trail-geometry';
+
+function resolveLessonMasteries(
+  step: number,
+  masteryMap: ReadonlyMap<string, CharacterMastery>,
+  remainingMasteries?: readonly CharacterMastery[]
+): Array<CharacterMastery | undefined> {
+  const chars = (LESSONS[step - 1] ?? '').split('');
+  const remainingByChar = remainingMasteries?.length
+    ? new Map(remainingMasteries.map((item) => [item.character, item]))
+    : null;
+  return chars.map((ch) => remainingByChar?.get(ch) ?? masteryMap.get(ch));
+}
 
 /**
  * Derives 0..1 unlock progress for the active frontier lesson from scored answers
@@ -41,19 +35,11 @@ export function deriveLessonUnlockProgress(
   courseComplete = false
 ): number {
   if (courseComplete && step === LESSONS.length) return 1;
-  const chars = (LESSONS[step - 1] ?? '').split('');
-  if (chars.length === 0) return 0;
-
-  const remainingByChar = new Map<string, CharacterMastery>();
-  if (remainingMasteries) {
-    for (const item of remainingMasteries) {
-      remainingByChar.set(item.character, item);
-    }
-  }
+  const masteries = resolveLessonMasteries(step, masteryMap, remainingMasteries);
+  if (masteries.length === 0) return 0;
 
   let total = 0;
-  for (const ch of chars) {
-    const mastery = remainingByChar.get(ch) ?? masteryMap.get(ch);
+  for (const mastery of masteries) {
     if (!mastery) continue;
     const attemptsRatio = Math.min(
       1,
@@ -65,7 +51,7 @@ export function deriveLessonUnlockProgress(
     );
     total += attemptsRatio * 0.7 + sessionsRatio * 0.3;
   }
-  return Math.max(0, Math.min(1, total / chars.length));
+  return Math.max(0, Math.min(1, total / masteries.length));
 }
 
 /** True when at least one new character introduced by `step` has scored attempts. */
@@ -74,15 +60,7 @@ export function lessonHasPartialProgress(
   masteryMap: ReadonlyMap<string, CharacterMastery>,
   remainingMasteries?: readonly CharacterMastery[]
 ): boolean {
-  const chars = (LESSONS[step - 1] ?? '').split('');
-  const remainingByChar = new Map<string, CharacterMastery>();
-  if (remainingMasteries) {
-    for (const item of remainingMasteries) {
-      remainingByChar.set(item.character, item);
-    }
-  }
-  return chars.some((ch) => {
-    const mastery = remainingByChar.get(ch) ?? masteryMap.get(ch);
-    return (mastery?.totalAttempts ?? 0) > 0;
-  });
+  return resolveLessonMasteries(step, masteryMap, remainingMasteries).some(
+    (mastery) => (mastery?.totalAttempts ?? 0) > 0
+  );
 }

@@ -425,9 +425,7 @@ b {
   background-color: var(--bg-inset);
 }
 
-/* Empty and error states read as text, not as illustration. `.state-block` is
-   the message itself; `.state-error` is the same shape for the states whose
-   children are controls (an alert plus a retry). */
+/* Empty and error states read as text, not as illustration. */
 .state-block {
   padding: var(--space-8) 0;
   max-width: var(--max-width-narrow);
@@ -441,13 +439,6 @@ b {
 
 .state-note {
   margin: 0 0 var(--space-4);
-}
-
-.state-error {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  align-items: flex-start;
 }
 
 /* Headings carry no margin: the page or the container owns the rhythm, so a

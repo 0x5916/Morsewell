@@ -10,7 +10,10 @@ import { validCheckpoint } from './data/session-checkpoints';
 import { createSessionRepository } from './data/session-repository';
 import { closeTrainingDb, openTrainingDb, reqToPromise, withTransaction } from './data/training-db';
 import { OWNED_STORES, TRAINING_STORES } from './data/training-schema';
+import { subscribeTrainingDataChanges } from './data/training-data-events';
 import { readTrainingStarted } from './home-history-hint';
+import { tryGetTrainingOwner } from './training-owner';
+import { subscribeTrainingSync } from './training-sync.svelte';
 import type { HistorySessionRecord } from './training/v2/types';
 import { hasLegacyLearningActivity } from './whats-new';
 
@@ -144,4 +147,70 @@ export async function hasLocalTrainingProgress(owner: string): Promise<boolean> 
   } finally {
     evidenceDb?.close();
   }
+}
+
+export interface LocalTrainingProgressUpdate {
+  hasLocalActivity: boolean;
+  hasLegacyActivity: boolean;
+}
+
+export interface LocalTrainingProgressObserver {
+  refresh: () => void;
+  dispose: () => void;
+}
+
+/**
+ * Observes local training progress across training sync ticks and checkpoint or
+ * learning-evidence changes, dropping stale async results across owner changes
+ * or unmount.
+ */
+export function observeLocalTrainingProgress(
+  onUpdate: (update: LocalTrainingProgressUpdate) => void
+): LocalTrainingProgressObserver {
+  let alive = true;
+  let checkVersion = 0;
+  let lastRevision = '';
+
+  const checkOwner = (owner: string) => {
+    const version = ++checkVersion;
+    const legacy = hasLegacyLearningActivity();
+    void hasLocalTrainingProgress(owner).then((found) => {
+      const current = tryGetTrainingOwner();
+      if (!alive || version !== checkVersion || !current.ok || current.owner !== owner) return;
+      onUpdate({ hasLocalActivity: found, hasLegacyActivity: legacy });
+    });
+  };
+
+  const refresh = () => {
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok) {
+      onUpdate({ hasLocalActivity: false, hasLegacyActivity: hasLegacyLearningActivity() });
+      return;
+    }
+    checkOwner(resolved.owner);
+  };
+
+  const stopSync = subscribeTrainingSync(({ owner, version }) => {
+    const next = `${owner}:${version}`;
+    if (lastRevision === next) return;
+    lastRevision = next;
+    checkOwner(owner);
+  });
+
+  const stopData = subscribeTrainingDataChanges(({ ownerKey, scope }) => {
+    if (scope !== 'checkpoint' && scope !== 'learning-evidence') return;
+    const resolved = tryGetTrainingOwner();
+    if (!resolved.ok || resolved.owner !== ownerKey) return;
+    checkOwner(ownerKey);
+  });
+
+  return {
+    refresh,
+    dispose: () => {
+      alive = false;
+      checkVersion++;
+      stopData();
+      stopSync();
+    }
+  };
 }

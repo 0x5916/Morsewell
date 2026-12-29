@@ -1,3 +1,4 @@
+import { readStorage, writeStorage } from './browser-storage';
 import { getTrainingOwner } from './training-owner';
 import { notifyTrainingDataChange } from './data/training-data-events';
 import { assertAuthSessionCurrent, getAuthAccountId, getAuthSession } from '#lib/auth.ts';
@@ -66,21 +67,11 @@ function parseUpdatedAt(value: string | null | undefined): number {
 }
 
 function storageGet(key: string): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
+  return typeof window === 'undefined' ? null : readStorage('local', key);
 }
 
 function storageSet(key: string, value: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Device-local preferences stay in memory for this document.
-  }
+  if (typeof window !== 'undefined') writeStorage('local', key, value);
 }
 
 function readLocalUpdatedAt(storageKey: string): number {
