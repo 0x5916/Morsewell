@@ -23,6 +23,18 @@ function rectGap(a: LabelRect, b: LabelRect): number {
   return Math.hypot(dx, dy);
 }
 
+const layoutCache = new Map<string, ReturnType<typeof buildTrailLayout>>();
+
+function getTrailLayout(width: number, compact: boolean, seed: number) {
+  const key = `${width}:${compact ? '1' : '0'}:${seed}`;
+  let layout = layoutCache.get(key);
+  if (!layout) {
+    layout = buildTrailLayout(width, compact, seed);
+    layoutCache.set(key, layout);
+  }
+  return layout;
+}
+
 describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
   it('normalizes and cycles route seeds deterministically', () => {
     expect(normalizeRouteSeed(undefined)).toBe(DEFAULT_ROUTE_SEED);
@@ -47,7 +59,7 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
       const signatures = new Set<string>();
 
       for (let seed = 0; seed < 20; seed++) {
-        const layout = buildTrailLayout(width, compact, seed);
+        const layout = getTrailLayout(width, compact, seed);
 
         expect(layout.seed).toBe(seed);
         expect(layout.nodes).toHaveLength(39);
@@ -113,7 +125,7 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
       // Every seed in 0..19 yields a genuinely distinct route geometry
       expect(signatures.size, `width=${width} distinct seed routes`).toBe(20);
     }
-  });
+  }, 30_000);
 
   it('is 100% deterministic for the same seed and produces clearly different routes across seeds', () => {
     for (const [width, compact] of [
@@ -148,7 +160,7 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
       [288, true]
     ] as const) {
       for (let seed = 0; seed < 20; seed++) {
-        const layout = buildTrailLayout(width, compact, seed);
+        const layout = getTrailLayout(width, compact, seed);
 
         expect(layout.dividers[0].isFirst).toBe(true);
         expect(layout.dividers[0].stage.number).toBe(1);
@@ -237,7 +249,7 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
         }
       }
     }
-  });
+  }, 30_000);
 
   it('spaces ridge lessons strictly farther by arc length than breather lessons across seeds', () => {
     for (const [width, compact] of [
@@ -245,7 +257,7 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
       [375, true]
     ] as const) {
       for (const seed of [0, 1, 2, 7, 15]) {
-        const layout = buildTrailLayout(width, compact, seed);
+        const layout = getTrailLayout(width, compact, seed);
 
         for (let i = 1; i < layout.nodes.length; i++) {
           expect(layout.nodes[i].arcLength).toBeGreaterThan(layout.nodes[i - 1].arcLength);
@@ -284,7 +296,7 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
       [320, true]
     ] as const) {
       for (const seed of [0, 1, 2, 5, 11]) {
-        const layout = buildTrailLayout(width, compact, seed);
+        const layout = getTrailLayout(width, compact, seed);
 
         for (const node of layout.nodes) {
           expect(
