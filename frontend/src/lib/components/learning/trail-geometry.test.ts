@@ -51,7 +51,9 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
       [920, false],
       [720, false],
       [375, true],
-      [320, true]
+      [343, true],
+      [320, true],
+      [288, true]
     ] as const;
 
     for (const [width, compact] of viewports) {
@@ -293,9 +295,11 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
       [920, false],
       [720, false],
       [375, true],
-      [320, true]
+      [343, true],
+      [320, true],
+      [288, true]
     ] as const) {
-      for (const seed of [0, 1, 2, 5, 11]) {
+      for (let seed = 0; seed < 20; seed++) {
         const layout = getTrailLayout(width, compact, seed);
 
         for (const node of layout.nodes) {
@@ -357,5 +361,5 @@ describe('trail-geometry (curvature-space G2 comfort curve engine)', () => {
         expect(labelOverlaps, `w=${width} s=${seed} overlapping label pairs`).toEqual([]);
       }
     }
-  });
+  }, 30_000);
 });

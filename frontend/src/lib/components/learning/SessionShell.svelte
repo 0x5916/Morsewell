@@ -125,7 +125,7 @@
     };
   }}
 >
-  <header class="session-header" class:with-actions={!complete && onSaveLeave}>
+  <header class="session-header" class:with-actions={!complete && Boolean(onSaveLeave)}>
     {#if !assessment}<button
         type="button"
         class="btn-icon"
@@ -138,7 +138,7 @@
         <ArrowLeft size={18} />
       </button>{/if}
 
-    <div class="session-progress-container flex-1 flex justify-center max-w-[14rem] my-0 mx-3">
+    <div class="session-progress-container">
       <SessionProgress
         {phaseLabel}
         current={Math.min(currentPromptIndex + 1, totalPrompts)}
@@ -146,32 +146,34 @@
       />
     </div>
 
-    {#if onSaveLeave && !complete}<button
-        type="button"
-        class="btn-ghost"
-        disabled={busy}
-        bind:this={saveButton}
-        onclick={() => {
-          if (saveWouldInvalidateCheck) confirmCheckSave = true;
-          else onSaveLeave();
-        }}>{m.session_save_leave()}</button
-      >{/if}
-    {#if canPause}
-      <button
-        type="button"
-        class="btn-icon"
-        aria-label={pauseLabel}
-        title={pauseLabel}
-        onclick={onPauseToggle}
-      >
-        {#if isPaused}
-          <Play size={18} />
-        {:else}
-          <Pause size={18} />
+    {#if (onSaveLeave && !complete) || canPause}
+      <div class="header-actions">
+        {#if onSaveLeave && !complete}<button
+            type="button"
+            class="btn-ghost"
+            disabled={busy}
+            bind:this={saveButton}
+            onclick={() => {
+              if (saveWouldInvalidateCheck) confirmCheckSave = true;
+              else onSaveLeave();
+            }}>{m.session_save_leave()}</button
+          >{/if}
+        {#if canPause}
+          <button
+            type="button"
+            class="btn-icon"
+            aria-label={pauseLabel}
+            title={pauseLabel}
+            onclick={onPauseToggle}
+          >
+            {#if isPaused}
+              <Play size={18} />
+            {:else}
+              <Pause size={18} />
+            {/if}
+          </button>
         {/if}
-      </button>
-    {:else if !assessment}
-      <div class="header-spacer w-(--answer-target-min)"></div>
+      </div>
     {/if}
   </header>
 
@@ -246,6 +248,9 @@
     overflow-y: auto;
   }
   .assessment .session-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     border-bottom: 0;
   }
   .assessment .session-progress-container {
@@ -336,9 +341,9 @@
   }
 
   .session-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) minmax(0, 1fr);
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-2);
     padding-top: calc(var(--space-3) + env(safe-area-inset-top, 0px));
     padding-right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
@@ -349,6 +354,29 @@
     position: sticky;
     top: 0;
     z-index: 50;
+  }
+
+  .session-header > .btn-icon {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .session-progress-container {
+    grid-column: 2;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .header-actions {
+    grid-column: 3;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    min-width: 0;
   }
 
   .session-header button {
@@ -452,43 +480,22 @@
     }
   }
 
-  @container (width < 18rem) {
-    .session-header:not(.with-actions) {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-    }
-    .assessment .session-header:not(.with-actions) {
-      display: flex;
-    }
-    .session-header button {
-      justify-self: start;
-    }
-    .session-header button:last-child,
-    .header-spacer {
-      justify-self: end;
-    }
-    .session-progress-container {
-      grid-row: 2;
-      grid-column: 1 / -1;
-      max-width: none;
-      margin: 0;
-    }
-  }
-
   @container (width < 30rem) {
     :where(.session-shell:not(.assessment)) .with-actions {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    :where(.session-shell:not(.assessment)) .with-actions .header-actions {
+      grid-column: 2;
+      justify-self: end;
+      max-width: 100%;
     }
     .with-actions .btn-ghost {
       white-space: normal;
-      margin-inline-start: auto;
       max-width: 100%;
       overflow-wrap: anywhere;
     }
     :where(.session-shell:not(.assessment)) .with-actions .session-progress-container {
       display: block;
-      order: 1;
       grid-column: 1 / -1;
       grid-row: 2;
       max-width: none;
@@ -498,23 +505,50 @@
 
   /* Keep the icon targets at touch size when enlarged text needs the middle column. */
   @container (width < 18rem) {
+    .session-header:not(.with-actions) {
+      grid-template-columns: 1fr 1fr;
+    }
+    .assessment .session-header:not(.with-actions) {
+      display: flex;
+    }
+    .session-header:not(.with-actions) .header-actions {
+      grid-column: 2;
+      justify-self: end;
+    }
+    .session-header:not(.with-actions) .session-progress-container {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      max-width: none;
+      margin: 0;
+    }
     .assessment .session-stage {
       padding: min(var(--session-stage-space, var(--space-6)), 24px)
         max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px))
         max(16px, env(safe-area-inset-left, 0px));
     }
     .session-header.with-actions {
-      grid-template-columns: 48px minmax(0, 1fr) 48px;
+      grid-template-columns: 48px minmax(0, 1fr);
       column-gap: 8px;
       padding-inline: max(8px, env(safe-area-inset-left, 0px))
         max(8px, env(safe-area-inset-right, 0px));
     }
+    .session-header.with-actions .header-actions {
+      gap: 8px;
+      width: 100%;
+    }
     .assessment .with-actions {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 48px;
+      grid-template-columns: minmax(0, 1fr);
       padding-block: max(8px, env(safe-area-inset-top, 0px)) 8px;
     }
+    .assessment .with-actions .header-actions {
+      grid-column: 1;
+      justify-self: stretch;
+      justify-content: space-between;
+    }
     .assessment .with-actions .session-progress-container {
+      grid-column: 1;
+      grid-row: 2;
       max-width: none;
       margin: 0;
     }
@@ -525,17 +559,15 @@
     .assessment .with-actions :global(.progress-bar-track) {
       flex: 1;
     }
-    .with-actions .btn-icon,
-    .with-actions .header-spacer {
+    .with-actions .btn-icon {
       width: 48px;
       min-width: 48px;
       min-height: 48px;
       height: 48px;
       padding: 0;
+      flex-shrink: 0;
     }
     .with-actions .btn-ghost {
-      justify-self: center;
-      margin-inline: 0;
       min-width: 0;
       min-height: 48px;
       padding: var(--space-1) 8px;

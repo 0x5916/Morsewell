@@ -438,11 +438,10 @@
   .practice-header-actions {
     display: inline-flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     flex-wrap: wrap;
     gap: var(--space-2);
     max-width: 100%;
-    margin-inline-start: auto;
   }
   .practice-audio-trigger {
     appearance: none;
@@ -520,8 +519,12 @@
     .audio-trigger-readout {
       gap: 0.15rem 0.3rem;
     }
-    .audio-trigger-unit,
     .audio-trigger-vol {
+      display: none;
+    }
+  }
+  @media (max-width: 359px) {
+    .audio-trigger-unit {
       display: none;
     }
   }

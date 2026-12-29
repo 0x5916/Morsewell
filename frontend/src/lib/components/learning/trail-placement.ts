@@ -221,8 +221,8 @@ function chooseCollisionFreeLabel(
       let score = variantPenalty;
 
       // 1. Canvas edge clipping & narrow-wrap penalty
-      score += shortfallPenalty(edgePad - left, 25000, 200);
-      score += shortfallPenalty(right - (width - edgePad), 25000, 200);
+      score += shortfallPenalty(edgePad - left, 80000, 200);
+      score += shortfallPenalty(right - (width - edgePad), 80000, 200);
       score += shortfallPenalty(46 - top, 12000, 100);
       score += shortfallPenalty(bottom - (totalHeight - 14), 12000, 100);
       score += shortfallPenalty(estW - availW, 0, 18);
@@ -237,7 +237,7 @@ function chooseCollisionFreeLabel(
         if (pt.y < top - 20 || pt.y > bottom + 20) continue;
         const d = pointRectDist(pt.x, pt.y, rect);
         if (d < minSplineDist) minSplineDist = d;
-        if (d < 4) score += 4200;
+        if (d < 4) score += 62000;
         else if (d < 12) score += (12 - d) * 125;
       }
       score += shortfallPenalty(16 - minSplineDist, 0, 14);
@@ -248,7 +248,7 @@ function chooseCollisionFreeLabel(
         const other = nodeSamples[j];
         if (Math.abs(other.y - midY) > estH + hitR + 18) continue;
         const d = pointRectDist(other.x, other.y, rect);
-        if (d < hitR + 8) score += 9500 + (hitR + 8 - d) * 140;
+        if (d < hitR + 8) score += 65000 + (hitR + 8 - d) * 140;
         else if (d < hitR + 16) score += (hitR + 16 - d) * 24;
       }
 
@@ -256,7 +256,8 @@ function chooseCollisionFreeLabel(
       for (let j = 0; j < placedLabels.length; j++) {
         if (j === nodeIdx) continue;
         const otherRect = placedLabels[j];
-        if (rectsOverlap(rect, otherRect, 14)) score += 5200;
+        if (rectsOverlap(rect, otherRect, 2)) score += 60000;
+        else if (rectsOverlap(rect, otherRect, 14)) score += 5200;
         else if (rectsOverlap(rect, otherRect, 24)) score += 440;
       }
 
@@ -276,9 +277,9 @@ function chooseCollisionFreeLabel(
           const prevY = nodeSamples[hint.prevIdx].y;
           const nextY = nodeSamples[hint.nextIdx].y;
           if (hint.prevIdx === nodeIdx && !isTop) {
-            score += 20000;
+            score += 70000;
           } else if (hint.nextIdx === nodeIdx && isTop) {
-            score += 20000;
+            score += 70000;
           } else if (midY > Math.min(prevY, nextY) + 2 && midY < Math.max(prevY, nextY) - 2) {
             score += 4800;
           }

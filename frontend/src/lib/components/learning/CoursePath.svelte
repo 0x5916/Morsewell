@@ -80,33 +80,35 @@
   <div class="course-progress" bind:offsetHeight={stickyProgressHeight}>
     <div class="course-progress-head">
       <h3 class="course-progress-heading">{m.learn_course_progress()}</h3>
-      {#if showJumpCurrent}
-        <button type="button" class="action-quiet course-jump-btn" onclick={handleJumpCurrent}>
-          {#if jumpPointsUp}
-            <ArrowUp size={13} aria-hidden="true" />
-          {:else}
-            <ArrowDown size={13} aria-hidden="true" />
-          {/if}
-          <span>{m.learn_status_current()}</span>
-        </button>
-      {/if}
-    </div>
-    <div class="course-progress-meta">
       <p class="course-progress-count">
         {m.learn_path_unlocked({ count: unlockedStep, total: LESSONS.length })}
       </p>
-      {#if onNewRoute}
-        <button
-          type="button"
-          class="action-quiet course-reroll-btn"
-          aria-label={m.learn_new_route_aria()}
-          onclick={handleNewRouteClick}
-        >
-          <Compass size={13} strokeWidth={1.75} aria-hidden="true" />
-          <span>{m.learn_new_route()}</span>
-        </button>
-      {/if}
     </div>
+    {#if showJumpCurrent || onNewRoute}
+      <div class="course-progress-meta">
+        {#if showJumpCurrent}
+          <button type="button" class="action-quiet course-jump-btn" onclick={handleJumpCurrent}>
+            {#if jumpPointsUp}
+              <ArrowUp size={13} aria-hidden="true" />
+            {:else}
+              <ArrowDown size={13} aria-hidden="true" />
+            {/if}
+            <span>{m.learn_status_current()}</span>
+          </button>
+        {/if}
+        {#if onNewRoute}
+          <button
+            type="button"
+            class="action-quiet course-reroll-btn"
+            aria-label={m.learn_new_route_aria()}
+            onclick={handleNewRouteClick}
+          >
+            <Compass size={13} strokeWidth={1.75} aria-hidden="true" />
+            <span>{m.learn_new_route()}</span>
+          </button>
+        {/if}
+      </div>
+    {/if}
     <div class="course-progress-track" aria-hidden="true">
       <div class="course-progress-fill" style:width={`${coursePercent}%`}></div>
     </div>
@@ -206,9 +208,10 @@
 
   .course-progress-head {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-2);
+    column-gap: var(--space-2);
+    row-gap: 0.15rem;
     flex-wrap: wrap;
   }
 
@@ -226,7 +229,6 @@
     position: relative;
     min-width: 2.75rem;
     min-height: 2.75rem;
-    margin-inline-start: auto;
     border: 0;
     background: transparent;
     font-family: var(--font-ui);
@@ -236,16 +238,13 @@
   }
 
   .course-jump-btn {
-    margin-block: -0.6875rem -0.8125rem;
-    padding-inline: 0.5rem;
-    margin-inline-end: -0.5rem;
+    padding: 0 0.25rem;
     color: var(--text-secondary);
   }
 
   .course-reroll-btn {
-    margin-block: -0.8125rem;
-    padding-inline: 0.45rem;
-    margin-inline-end: -0.45rem;
+    margin-inline-start: auto;
+    padding: 0 0.25rem;
     color: var(--text-muted);
   }
 
@@ -268,8 +267,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    column-gap: var(--space-2);
-    row-gap: 0.15rem;
+    gap: var(--space-2);
     flex-wrap: wrap;
   }
 
@@ -319,9 +317,9 @@
       z-index: 20;
       margin-top: 0;
       margin-inline: calc(-1 * var(--training-gutter, var(--space-4)));
-      padding: calc(0.625rem + env(safe-area-inset-top, 0px)) var(--training-gutter, var(--space-4))
-        0.625rem;
-      gap: 0.35rem;
+      padding: calc(0.375rem + env(safe-area-inset-top, 0px)) var(--training-gutter, var(--space-4))
+        0.5rem;
+      gap: 0;
       background-color: var(--bg-base);
       border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
       border-bottom: 1px solid var(--border-subtle);
@@ -369,7 +367,7 @@
       scrollbar-width: thin;
       scrollbar-color: color-mix(in oklab, var(--border-control) 75%, transparent) transparent;
       padding-top: var(--space-5);
-      padding-bottom: var(--space-6);
+      padding-bottom: var(--space-4);
       padding-inline-start: var(--space-8);
       padding-inline-end: 0.5rem;
     }
@@ -388,9 +386,9 @@
     }
 
     .course-path.is-ready .lesson-cockpit > .course-progress {
-      margin-top: var(--space-4);
-      padding-top: var(--space-4);
-      gap: 0.35rem;
+      margin-top: var(--space-3);
+      padding-top: var(--space-3);
+      gap: 0.125rem;
     }
 
     .course-path.is-ready .lesson-cockpit :global(.cockpit-preview-actions > .btn-ghost) {

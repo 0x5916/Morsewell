@@ -90,10 +90,12 @@
     modal.focus();
     return () => {
       modal.close();
-      const target =
-        opener instanceof HTMLElement && opener !== document.body && opener.isConnected
-          ? opener
-          : fallbackFocus;
+      const usableOpener =
+        opener instanceof HTMLElement &&
+        opener !== document.body &&
+        opener.isConnected &&
+        !opener.matches(':disabled, [readonly]');
+      const target = usableOpener ? opener : fallbackFocus;
       target?.focus({ preventScroll: true });
     };
   }
@@ -125,130 +127,133 @@
       </button>
     </header>
 
-    {#if persistenceStatus === 'failed'}
-      <div
-        class="save-status save-failure"
-        role="alert"
-        {@attach (notice) => {
-          notice.closest('.overlay-panel')?.scrollTo({ top: 0 });
-        }}
-      >
-        <p><CircleAlert size={16} aria-hidden="true" />{m.practice_history_failed()}</p>
-        <button type="button" class="btn-primary" onclick={onRetrySave}
-          >{m.lesson_retry_save()}</button
+    <div class="overlay-body">
+      {#if persistenceStatus === 'failed'}
+        <div
+          class="save-status save-failure"
+          role="alert"
+          {@attach (notice) => {
+            notice.closest('.overlay-body')?.scrollTo({ top: 0 });
+            notice.closest('.overlay-panel')?.scrollTo({ top: 0 });
+          }}
         >
-      </div>
-    {/if}
-
-    <div class="overlay-score overlay-{grade}">
-      <p class="overlay-pct">{pct}</p>
-      <div class="overlay-score-body flex flex-col min-w-0">
-        <p class="m-0 type-base font-semibold text-primary">{m.practice_passage_accuracy()}</p>
-        <p class="overlay-rule m-0 type-xs text-secondary">
-          {contentLabel ?? m.practice_history_groups({ step: lessonNum })}
-        </p>
-      </div>
-    </div>
-
-    <section class="overlay-diff-section py-4 px-5 flex flex-col gap-3">
-      <h3 class="m-0 type-base font-semibold">
-        {comparison.differences === 0
-          ? m.practice_diff_match()
-          : comparison.usesUnicodeUnits
-            ? m.practice_diff_scored_count({ count: comparison.differences })
-            : comparison.differences === 1
-              ? m.practice_diff_one()
-              : m.practice_diff_count({ count: comparison.differences })}
-      </h3>
-      {#if corrections.length}
-        <table class="corrections">
-          <thead
-            ><tr
-              ><th scope="col">{m.practice_diff_sent()}</th><th scope="col"
-                >{m.practice_diff_copied()}</th
-              ></tr
-            ></thead
+          <p><CircleAlert size={16} aria-hidden="true" />{m.practice_history_failed()}</p>
+          <button type="button" class="btn-primary" onclick={onRetrySave}
+            >{m.lesson_retry_save()}</button
           >
-          <tbody>
-            {#each corrections as row, index (index)}
-              {#if row.kind === 'omission'}
-                <tr
-                  ><td colspan="2">
-                    <details>
-                      <summary class="training-disclosure"
-                        >{m.practice_diff_omitted_run({ count: row.count })}</summary
-                      >
-                      <div class="omitted-groups flex flex-wrap gap-2 py-2">
-                        {#each row.groups as group, groupIndex (groupIndex)}
-                          <span
-                            >{#each group as token, i (i)}<span
-                                class:word-space={token.ref === ' '}
-                                role="img"
-                                aria-label={m.practice_diff_missing({
-                                  text: symbolLabel(token.ref)
-                                })}>{symbolLabel(token.ref)}</span
-                              >{/each}</span
-                          >
-                        {/each}
-                      </div>
-                    </details>
-                  </td></tr
-                >
-              {:else}
-                <tr class="diff-group">
-                  <td
-                    >{#each row.tokens as token, i (i)}<span
-                        class:changed={token.type !== 'correct'}
-                        class:word-space={token.ref === ' '}>{symbolLabel(token.ref) || '·'}</span
-                      >{/each}</td
-                  >
-                  <td
-                    >{#each row.tokens as token, i (i)}
-                      {@const sent = symbolLabel(token.ref)}
-                      {@const copied = symbolLabel(token.inp)}
-                      {#if token.type === 'correct'}{copied}{:else}<span
-                          class="changed"
-                          class:word-space={token.inp === ' '}
-                          role="img"
-                          aria-label={token.type === 'missing'
-                            ? m.practice_diff_missing({ text: sent })
-                            : token.type === 'extra'
-                              ? m.practice_diff_extra({ text: copied })
-                              : m.practice_diff_substitution({ entered: copied, expected: sent })}
-                          >{copied || '·'}</span
-                        >{/if}
-                    {/each}</td
-                  >
-                </tr>
-              {/if}
-            {/each}
-          </tbody>
-        </table>
+        </div>
       {/if}
-    </section>
-    <details class="overlay-source">
-      <summary class="training-disclosure">{m.trainer_source_label()}</summary>
-      <p class="quote-text">{symbolLabel(sourceText)}</p>
-    </details>
-    <details class="overlay-source">
-      <summary class="training-disclosure">{m.practice_score_method()}</summary>
-      <p class="overlay-rule m-0 type-xs text-secondary">
-        {comparison.usesUnicodeUnits
-          ? m.practice_score_unicode_explanation()
-          : m.practice_score_explanation()}
-      </p>
-    </details>
 
-    {#if persistenceStatus && persistenceStatus !== 'failed'}
-      <div class="save-status" role="status">
-        {#if persistenceStatus === 'saved'}
-          <Check size={16} aria-hidden="true" />
-          <p>{m.practice_history_saved()}</p>
-        {:else}
-          <p>{m.practice_history_saving()}</p>
-        {/if}
+      <div class="overlay-score overlay-{grade}">
+        <p class="overlay-pct">{pct}</p>
+        <div class="overlay-score-body flex flex-col min-w-0">
+          <p class="m-0 type-base font-semibold text-primary">{m.practice_passage_accuracy()}</p>
+          <p class="overlay-rule m-0 type-xs text-secondary">
+            {contentLabel ?? m.practice_history_groups({ step: lessonNum })}
+          </p>
+        </div>
       </div>
-    {/if}
+
+      <section class="overlay-diff-section py-4 px-5 flex flex-col gap-3">
+        <h3 class="m-0 type-base font-semibold">
+          {comparison.differences === 0
+            ? m.practice_diff_match()
+            : comparison.usesUnicodeUnits
+              ? m.practice_diff_scored_count({ count: comparison.differences })
+              : comparison.differences === 1
+                ? m.practice_diff_one()
+                : m.practice_diff_count({ count: comparison.differences })}
+        </h3>
+        {#if corrections.length}
+          <table class="corrections">
+            <thead
+              ><tr
+                ><th scope="col">{m.practice_diff_sent()}</th><th scope="col"
+                  >{m.practice_diff_copied()}</th
+                ></tr
+              ></thead
+            >
+            <tbody>
+              {#each corrections as row, index (index)}
+                {#if row.kind === 'omission'}
+                  <tr
+                    ><td colspan="2">
+                      <details>
+                        <summary class="training-disclosure"
+                          >{m.practice_diff_omitted_run({ count: row.count })}</summary
+                        >
+                        <div class="omitted-groups flex flex-wrap gap-2 py-2">
+                          {#each row.groups as group, groupIndex (groupIndex)}
+                            <span
+                              >{#each group as token, i (i)}<span
+                                  class:word-space={token.ref === ' '}
+                                  role="img"
+                                  aria-label={m.practice_diff_missing({
+                                    text: symbolLabel(token.ref)
+                                  })}>{symbolLabel(token.ref)}</span
+                                >{/each}</span
+                            >
+                          {/each}
+                        </div>
+                      </details>
+                    </td></tr
+                  >
+                {:else}
+                  <tr class="diff-group">
+                    <td
+                      >{#each row.tokens as token, i (i)}<span
+                          class:changed={token.type !== 'correct'}
+                          class:word-space={token.ref === ' '}>{symbolLabel(token.ref) || '·'}</span
+                        >{/each}</td
+                    >
+                    <td
+                      >{#each row.tokens as token, i (i)}
+                        {@const sent = symbolLabel(token.ref)}
+                        {@const copied = symbolLabel(token.inp)}
+                        {#if token.type === 'correct'}{copied}{:else}<span
+                            class="changed"
+                            class:word-space={token.inp === ' '}
+                            role="img"
+                            aria-label={token.type === 'missing'
+                              ? m.practice_diff_missing({ text: sent })
+                              : token.type === 'extra'
+                                ? m.practice_diff_extra({ text: copied })
+                                : m.practice_diff_substitution({ entered: copied, expected: sent })}
+                            >{copied || '·'}</span
+                          >{/if}
+                      {/each}</td
+                    >
+                  </tr>
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      </section>
+      <details class="overlay-source">
+        <summary class="training-disclosure">{m.trainer_source_label()}</summary>
+        <p class="quote-text">{symbolLabel(sourceText)}</p>
+      </details>
+      <details class="overlay-source">
+        <summary class="training-disclosure">{m.practice_score_method()}</summary>
+        <p class="overlay-rule m-0 type-xs text-secondary">
+          {comparison.usesUnicodeUnits
+            ? m.practice_score_unicode_explanation()
+            : m.practice_score_explanation()}
+        </p>
+      </details>
+
+      {#if persistenceStatus && persistenceStatus !== 'failed'}
+        <div class="save-status" role="status">
+          {#if persistenceStatus === 'saved'}
+            <Check size={16} aria-hidden="true" />
+            <p>{m.practice_history_saved()}</p>
+          {:else}
+            <p>{m.practice_history_saving()}</p>
+          {/if}
+        </div>
+      {/if}
+    </div>
 
     <footer class="overlay-actions flex flex-wrap gap-2">
       <button
@@ -323,6 +328,7 @@
   }
 
   .overlay-head {
+    flex-shrink: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -330,6 +336,13 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
     border-bottom: 1px solid var(--border);
+  }
+
+  .overlay-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   /* Score strip: a readout, not a hero. */
@@ -461,6 +474,7 @@
   }
 
   .overlay-actions {
+    flex-shrink: 0;
     padding: var(--space-3) var(--space-5) var(--space-5);
     border-top: 1px solid var(--border);
   }
@@ -492,6 +506,13 @@
     .overlay-score,
     .overlay-diff-section {
       padding-inline: var(--space-3);
+    }
+  }
+
+  @container (width < 16rem) {
+    .overlay-body {
+      flex: 0 0 auto;
+      overflow-y: visible;
     }
   }
 

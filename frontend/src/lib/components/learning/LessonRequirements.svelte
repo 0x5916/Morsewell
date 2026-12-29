@@ -232,9 +232,6 @@
       content: none;
     }
   }
-  .unlock-checks[open] .unlock-summary-meta {
-    opacity: 0.55;
-  }
   .unlock-checks-body {
     max-width: 34rem;
     padding: var(--space-3) 0 var(--space-3) 1.35rem;

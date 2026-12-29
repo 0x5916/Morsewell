@@ -123,7 +123,7 @@
 </script>
 
 <dialog
-  class="audio-dialog"
+  class="modal-dialog audio-dialog"
   aria-labelledby={`${dialogId}-title`}
   bind:this={dialogEl}
   oncancel={(event) => {
@@ -140,7 +140,7 @@
     </h2>
     <button
       type="button"
-      class="audio-dialog-close"
+      class="btn-icon audio-dialog-close"
       aria-label={m.overlay_close()}
       title={m.overlay_close()}
       onclick={onClose}
@@ -228,25 +228,9 @@
     overflow: hidden;
   }
 
-  .audio-dialog::backdrop {
-    background: color-mix(in srgb, var(--bg-base) 72%, transparent);
-  }
-
   .audio-dialog {
-    margin: auto;
     padding: 0;
-    width: min(26rem, calc(100% - 2 * var(--space-4)));
-    max-height: calc(
-      100dvh - 2 * var(--space-4) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
-    );
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-overlay);
     container-type: inline-size;
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
 
   .audio-dialog[open] {
@@ -259,7 +243,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-2) var(--space-3) var(--space-5);
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
     border-bottom: 1px solid var(--border);
   }
 
@@ -276,31 +260,9 @@
   }
 
   .audio-dialog-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     flex-shrink: 0;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition:
-      color var(--transition-fast),
-      background-color var(--transition-fast);
-  }
-
-  .audio-dialog-close:hover {
-    color: var(--text-primary);
-    background: var(--bg-inset);
-  }
-
-  .audio-dialog-close:focus-visible {
-    outline: 2px solid var(--focus-color);
-    outline-offset: 2px;
+    width: 2.75rem;
+    height: 2.75rem;
   }
 
   .audio-dialog-body {

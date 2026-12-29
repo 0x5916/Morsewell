@@ -114,6 +114,9 @@
   let comparison = $derived(attempt.review?.comparison);
   let playbackPaused = $state(false);
   let answerEl = $state<HTMLTextAreaElement | null>(null);
+  let anotherPassageBtn = $state<HTMLButtonElement | null>(null);
+  let retrySaveBtn = $state<HTMLButtonElement | null>(null);
+  let reviewBtn = $state<HTMLButtonElement | null>(null);
   const keyboard = phoneKeyboard();
   let discardOpen = $state(false);
   let discardReturnFocus = $state<HTMLElement | null>(null);
@@ -189,19 +192,20 @@
   // The pinned keyboard tray owns the bottom edge; the site tabs must yield to it.
   $effect(() => {
     if (!browser) return;
-    const tray = sessionStarted && keyboard.available;
+    const tray = editingCopy && keyboard.available;
     document.body.classList.toggle('practice-keyboard-open', tray);
     return () => document.body.classList.remove('practice-keyboard-open');
   });
 
   $effect(() => {
-    if (!keyboard.active || !sessionStarted) return;
+    if (!keyboard.active || !editingCopy) return;
     const frame = requestAnimationFrame(() => requestAnimationFrame(keepCopyAboveDock));
     return () => cancelAnimationFrame(frame);
   });
 
   let transportLive = $derived(session.status === 'playing' || session.status === 'paused');
   let sessionStarted = $derived(session.status !== 'ready' && session.status !== 'disposed');
+  let editingCopy = $derived(sessionStarted && result < 0);
   let checkEnabled = $derived(canCheck(session) && inputText.trim() !== '');
   let unfinished = $derived(result < 0 && (inputText.trim() !== '' || session.status !== 'ready'));
 
@@ -566,7 +570,7 @@
     {/if}
   {/snippet}
   {#snippet answerActions()}
-    {#if sessionStarted && result < 0}
+    {#if editingCopy}
       <button
         type="button"
         class="btn-primary"
@@ -578,13 +582,18 @@
       >
     {/if}
     {#if sessionStarted}
-      <button type="button" class="btn-ghost" onclick={requestNewExercise} disabled={savePending}
-        >{m.trainer_try_again()}</button
+      <button
+        type="button"
+        class={result >= 0 && !savePending ? 'btn-primary' : 'btn-ghost'}
+        bind:this={anotherPassageBtn}
+        onclick={requestNewExercise}
+        disabled={savePending}>{m.trainer_try_again()}</button
       >
     {/if}
     {#if persistenceStatus === 'failed'}<button
         type="button"
         class="btn-ghost"
+        bind:this={retrySaveBtn}
         onclick={() => {
           showOverlay = true;
           onRetrySave?.();
@@ -619,7 +628,12 @@
       {#if result >= 0}
         <p class="m-0 flex items-center flex-wrap gap-2 type-sm" aria-live="polite">
           {m.trainer_result_last({ percent: formatPercent(result) })}
-          <button type="button" class="quiet-btn" onclick={() => (showOverlay = true)}>
+          <button
+            type="button"
+            class="quiet-btn"
+            bind:this={reviewBtn}
+            onclick={() => (showOverlay = true)}
+          >
             {m.trainer_result_review()}
           </button>
         </p>
@@ -630,10 +644,11 @@
           mode={keyboard}
           field={answerEl}
           onEdit={editCopy}
-          disabled={result >= 0}
+          disabled={!editingCopy}
           lessonCharacters={context === 'groups' ? currentLessonChars : undefined}
           multiline
-          controls
+          docked={editingCopy}
+          controls={editingCopy}
           actions={answerActions}
         />
       {/if}
@@ -679,7 +694,7 @@
       lessonNum={activeLesson}
       sourceText={lessonText}
       onClose={() => (showOverlay = false)}
-      fallbackFocus={answerEl}
+      fallbackFocus={savePending ? (retrySaveBtn ?? reviewBtn) : anotherPassageBtn}
       onFinish={() => void finishPractice()}
       onRegenerate={() => void startNewExercise()}
       {persistenceStatus}
@@ -786,14 +801,10 @@
   .mode-pills {
     display: flex;
     align-items: stretch;
-    gap: var(--space-5);
+    flex-wrap: wrap;
+    gap: 0 var(--space-5);
     width: 100%;
     border-bottom: 1px solid var(--border-card);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .mode-pills::-webkit-scrollbar {
-    display: none;
   }
   .mode-pill {
     appearance: none;
@@ -801,6 +812,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    min-width: 2.75rem;
     min-height: 2.75rem;
     padding: 0.25rem var(--space-2) 0.55rem;
     border: 0;
@@ -884,8 +896,8 @@
     border: 0;
     background: transparent;
     color: var(--text-primary);
-    min-width: 2.5rem;
-    min-height: 2.5rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
     display: grid;
     place-items: center;
     font-family: var(--font-mono);
@@ -908,24 +920,25 @@
     min-width: 5.5rem;
     padding: 0 0.5rem;
     text-align: center;
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-primary);
     border-inline: 1px solid var(--border);
-    line-height: 2.5rem;
+    line-height: 2.75rem;
     white-space: nowrap;
   }
   .scope-all-btn {
     appearance: none;
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     padding: 0 0.75rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-card);
     background: var(--bg-surface);
     color: var(--text-secondary);
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     font-weight: 500;
     white-space: nowrap;
@@ -948,18 +961,6 @@
   .scope-all-btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
-  }
-  @media (pointer: coarse) {
-    .stepper-btn {
-      min-width: 2.75rem;
-      min-height: 2.75rem;
-    }
-    .stepper-readout {
-      line-height: 2.75rem;
-    }
-    .scope-all-btn {
-      min-height: 2.75rem;
-    }
   }
   .scope-chars-readout {
     display: flex;
@@ -985,7 +986,7 @@
     align-items: baseline;
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-2);
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
     color: var(--text-muted);
@@ -993,9 +994,6 @@
   .scope-chars-more,
   .scope-chars-count {
     white-space: nowrap;
-  }
-  .scope-chars-sep {
-    opacity: 0.7;
   }
   .scope-passage {
     display: flex;
@@ -1044,7 +1042,7 @@
   }
   @media (max-width: 599px) {
     .mode-pills {
-      gap: var(--space-3);
+      column-gap: var(--space-3);
     }
     .mode-pill {
       padding: 0.25rem var(--space-1) 0.5rem;
@@ -1075,9 +1073,18 @@
     font-size: var(--text-lg);
     text-transform: uppercase;
   }
+  .copy-textarea[readonly] {
+    color: var(--text-secondary);
+    border-color: var(--border-card);
+  }
+  .copy-textarea[readonly]:focus,
+  .copy-textarea[readonly]:focus-visible {
+    border-color: var(--border-control);
+    box-shadow: none;
+  }
   .phone-answer .copy-textarea {
-    min-height: 3lh;
-    height: calc(3lh + var(--space-4));
+    min-height: 2.25lh;
+    height: calc(2.25lh + var(--space-4));
   }
   .quiet-btn {
     background: none;

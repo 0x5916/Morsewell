@@ -397,6 +397,7 @@
         class="stage-divider"
         style:left={`${divider.x}px`}
         style:top={`${divider.y}px`}
+        style:max-width={`${Math.max(96, Math.floor(2 * Math.min(divider.x, layout.width - divider.x) - 8))}px`}
         aria-hidden="true"
       >
         <span class="stage-label">
@@ -792,7 +793,7 @@
 
   /* Current active frontier node */
   .trail-node.is-current .node-disc {
-    border: 2px solid transparent;
+    border: 0;
     color: var(--text-primary);
   }
 
