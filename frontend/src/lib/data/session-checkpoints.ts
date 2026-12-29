@@ -1,3 +1,4 @@
+import { writeHomeHistoryHint } from '../home-history-hint';
 import { openLearningEvidenceDb, createLearningEvidenceRepository } from './learning-evidence';
 import { openTrainingDb } from './training-db';
 import { createAttemptRepository } from './attempt-repository';
@@ -190,6 +191,12 @@ export const saveCheckpoint = (owner: string, c: SessionCheckpoint) =>
   repository(owner, async (r) => {
     if (!validCheckpoint(c)) throw Error('Invalid session checkpoint');
     await r.setCheckpoint(c.id, c);
+    if (
+      owner === 'unclaimed' &&
+      (c.kind === 'copy' || c.state.attempts.length > 0 || c.record.completedPromptCount > 0)
+    ) {
+      writeHomeHistoryHint(true);
+    }
   });
 export const removeCheckpoint = (owner: string, id: string) =>
   repository(owner, (r) => r.setCheckpoint(id, null));

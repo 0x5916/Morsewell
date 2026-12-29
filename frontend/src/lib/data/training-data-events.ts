@@ -6,7 +6,7 @@
  * outbox bookkeeping that cannot alter a snapshot. Consumers that project the
  * learning policy must only re-project for content changes.
  */
-export type DataChangeScope = 'learning-pilot' | 'learning-evidence' | 'settings';
+export type DataChangeScope = 'learning-pilot' | 'learning-evidence' | 'settings' | 'checkpoint';
 type DataChange = {
   ownerKey: string;
   local: boolean;

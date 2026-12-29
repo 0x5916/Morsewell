@@ -14,6 +14,7 @@ import {
   stripOwner,
   type Owned
 } from './owned-training';
+import { writeHomeHistoryHint } from '../home-history-hint';
 import { notifyTrainingDataChange } from './training-data-events';
 
 export interface SessionRepository {
@@ -54,6 +55,12 @@ export function createSessionRepository(
         await persistSession(stores, ownerKey, session);
         await bumpTrainingContentRevision(stores, ownerKey);
       });
+      if (
+        ownerKey === 'unclaimed' &&
+        (session.status === 'completed' || session.completedPromptCount > 0)
+      ) {
+        writeHomeHistoryHint(true);
+      }
       notifyTrainingDataChange(ownerKey, true);
     },
     async getSession(id) {
@@ -99,6 +106,9 @@ export function createSessionRepository(
         });
         await bumpTrainingContentRevision(stores, ownerKey);
       });
+      if (ownerKey === 'unclaimed' && (status === 'completed' || completedPromptCount > 0)) {
+        writeHomeHistoryHint(true);
+      }
       notifyTrainingDataChange(ownerKey, true);
     }
   };

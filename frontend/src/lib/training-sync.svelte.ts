@@ -328,6 +328,7 @@ export function initializeTrainingSync(): () => void {
       content: boolean
     ) => {
       if (owner !== getTrainingOwner()) return;
+      if (scope === 'checkpoint') return;
       // Evidence and pilot data are not part of the learning snapshot, and
       // outbox bookkeeping cannot change projected training content.
       if (scope === 'learning-evidence' || scope === 'settings' || !content) {

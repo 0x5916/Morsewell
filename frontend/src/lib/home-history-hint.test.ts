@@ -28,7 +28,7 @@ describe('home history hint', () => {
     expect(readHomeHistoryHint()).toBe(false);
   });
 
-  it('fails open when storage is unavailable', () => {
+  it('fails open when storage is unavailable or accessing the getter throws', () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {
         throw new Error('blocked');
@@ -42,5 +42,20 @@ describe('home history hint', () => {
     });
     expect(readHomeHistoryHint()).toBe(false);
     expect(() => writeHomeHistoryHint(true)).not.toThrow();
+
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Storage denied', 'SecurityError');
+      }
+    });
+    try {
+      expect(readHomeHistoryHint()).toBe(false);
+      expect(() => writeHomeHistoryHint(true)).not.toThrow();
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else delete (globalThis as Record<string, unknown>).localStorage;
+    }
   });
 });

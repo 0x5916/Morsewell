@@ -11,7 +11,9 @@ export const HOME_HISTORY_HINT_KEY = 'morsewell.home-history-hint';
 
 export function readHomeHistoryHint(): boolean {
   try {
-    return localStorage.getItem(HOME_HISTORY_HINT_KEY) === '1';
+    return (
+      typeof localStorage !== 'undefined' && localStorage.getItem(HOME_HISTORY_HINT_KEY) === '1'
+    );
   } catch {
     return false;
   }
@@ -19,6 +21,7 @@ export function readHomeHistoryHint(): boolean {
 
 export function writeHomeHistoryHint(present: boolean): void {
   try {
+    if (typeof localStorage === 'undefined') return;
     if (present) localStorage.setItem(HOME_HISTORY_HINT_KEY, '1');
     else localStorage.removeItem(HOME_HISTORY_HINT_KEY);
   } catch {

@@ -7,7 +7,12 @@
   import { user } from '#lib/auth.ts';
   import HomeLanding from '#lib/components/home/HomeLanding.svelte';
   import WhatsNew from '#lib/components/WhatsNew.svelte';
-  import { hasLocalTrainingProgress, shouldRedirectHomeToLearn } from '#lib/home-redirect.ts';
+  import {
+    hasLocalTrainingProgress,
+    hasSnapshotTrainingProgress,
+    shouldRedirectHomeToLearn
+  } from '#lib/home-redirect.ts';
+  import { subscribeTrainingDataChanges } from '#lib/data/training-data-events.ts';
   import { readHomeHistoryHint, writeHomeHistoryHint } from '#lib/home-history-hint.ts';
   import { hasPendingLocaleCanonicalization, localizedHref as href } from '#lib/i18n.svelte.ts';
   import { learningData } from '#lib/learning-data-state.svelte.ts';
@@ -23,13 +28,7 @@
   const preserveLandingNotice = $derived(
     Boolean((page.state.signedOut || page.state.accountDeleted) && !$user)
   );
-  const hasSnapshotActivity = $derived(
-    Boolean(
-      snapshot?.hasProspectiveEvidence ||
-      snapshot?.knownCharacters.length ||
-      snapshot?.history.length
-    )
-  );
+  const hasSnapshotActivity = $derived(hasSnapshotTrainingProgress(snapshot));
 
   let mounted = $state(false);
   let checkingProgress = $state(true);
@@ -133,10 +132,18 @@
       const next = `${owner}:${version}`;
       if (revision === next) return;
       revision = next;
+      hasLegacyActivity = hasLegacyLearningActivity();
+      void checkLocalProgress();
+    });
+    const unsubscribeData = subscribeTrainingDataChanges(({ ownerKey, scope }) => {
+      if (scope !== 'checkpoint' && scope !== 'learning-evidence') return;
+      const resolved = tryGetTrainingOwner();
+      if (!resolved.ok || resolved.owner !== ownerKey) return;
       void checkLocalProgress();
     });
     return () => {
       unsubscribe();
+      unsubscribeData();
       mounted = false;
       checkVersion++;
     };

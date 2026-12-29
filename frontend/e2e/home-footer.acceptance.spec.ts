@@ -1,5 +1,58 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { resetAcceptance, resetToHome } from './helpers';
+import { installDeterministicAudioClock } from './audio-clock';
+import { readOwnedAttempts, readOwnedSessions, resetAcceptance, resetToHome } from './helpers';
+
+test('fresh guest launches Lesson 1 directly from Welcome and partial progress redirects Home and wordmark to Learn', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await installDeterministicAudioClock(page);
+  await resetToHome(page);
+  await expect(page).toHaveURL(/\/en$/);
+  await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.locator('.navbar-brand')).toHaveAttribute('href', '/en');
+
+  // Clicking "Start your first lesson" launches Lesson 1 directly (not /morse/learn).
+  await page.getByRole('link', { name: 'Start your first lesson', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn\/session\?step=1$/);
+  await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
+
+  // Complete the two short introductions and answer one prompt without finishing the lesson.
+  for (const character of ['K', 'M']) {
+    await page.getByRole('button', { name: `Listen to ${character}` }).click();
+    const proceed = page.getByRole('button', { name: 'Continue', exact: true });
+    await expect(proceed).toBeVisible({ timeout: 10_000 });
+    await proceed.click();
+  }
+  await page.getByRole('button', { name: 'Play sound', exact: true }).click();
+  const selectK = page.getByRole('button', { name: 'Select K', exact: true });
+  await expect(selectK).toBeEnabled({ timeout: 10_000 });
+  await selectK.click();
+  await expect.poll(async () => (await readOwnedAttempts(page)).length).toBeGreaterThanOrEqual(1);
+  expect(await page.evaluate(() => localStorage.getItem('morsewell.home-history-hint'))).toBe('1');
+
+  // Exit mid-lesson (zero completed guided sessions) -> lands cleanly on /morse/learn.
+  await page.getByRole('button', { name: 'End session', exact: true }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'End session', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(page.locator('.navbar-brand')).toHaveAttribute('href', '/en/morse/learn');
+
+  const sessions = await readOwnedSessions(page);
+  expect(sessions.some((session) => session.status === 'completed')).toBe(false);
+
+  // Navigating directly to /en or clicking the Morsewell wordmark routes straight to /morse/learn.
+  await page.goto('/en');
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(page.locator('.welcome')).toHaveCount(0);
+
+  await page.goto('/en/about');
+  await expect(page.locator('.navbar-brand')).toHaveAttribute('href', '/en/morse/learn');
+  await page.locator('.navbar-brand').click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+});
 
 test('returning learner hitting Home after saving before first answer redirects to Learn with resume action', async ({
   page

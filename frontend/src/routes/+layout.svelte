@@ -13,8 +13,13 @@
     learningData,
     primeLearningData
   } from '#lib/learning-data-state.svelte.ts';
-  import { hasLocalTrainingProgress } from '#lib/home-redirect.ts';
-  import { writeHomeHistoryHint } from '#lib/home-history-hint.ts';
+  import { hasLocalTrainingProgress, hasSnapshotTrainingProgress } from '#lib/home-redirect.ts';
+  import {
+    HOME_HISTORY_HINT_KEY,
+    readHomeHistoryHint,
+    writeHomeHistoryHint
+  } from '#lib/home-history-hint.ts';
+  import { subscribeTrainingDataChanges } from '#lib/data/training-data-events.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import { reconcileSettingsWithServer } from '#lib/cwSync.ts';
   import {
@@ -78,15 +83,16 @@
   let hasLocalProgress = $state(false);
   let hasLegacyProgress = $state(false);
   let localProgressChecked = $state(false);
-  const hasSnapshotProgress = $derived(
-    Boolean(
-      learningData.snapshot?.hasProspectiveEvidence ||
-      learningData.snapshot?.knownCharacters.length ||
-      learningData.snapshot?.history.length
-    )
-  );
+  const hasSnapshotProgress = $derived(hasSnapshotTrainingProgress(learningData.snapshot));
   const isReturningLearner = $derived(
-    browser && Boolean($user || hasSnapshotProgress || hasLocalProgress || hasLegacyProgress)
+    browser &&
+      Boolean(
+        $user ||
+        hasSnapshotProgress ||
+        hasLocalProgress ||
+        hasLegacyProgress ||
+        (!localProgressChecked && learningData.ownerKey === 'unclaimed' && readHomeHistoryHint())
+      )
   );
   const brandPath = $derived(isReturningLearner ? '/morse/learn' : '/');
   let mobileSection = $derived(navigationDestination(page.route.id, true));
@@ -191,6 +197,8 @@
   // cannot change the prerendered markup.
   primeLearningData();
 
+  let triggerLocalProgressCheck: (() => void) | null = null;
+
   onMount(() => {
     hasLegacyProgress = hasLegacyLearningActivity();
     const unsubscribeEpoch = subscribeTrainingEpoch(refreshOwnerError);
@@ -198,9 +206,23 @@
     let stopTraining = () => {};
     let stopLearning = () => {};
     let stopLocalProgressCheck = () => {};
+    let stopDataProgressCheck = () => {};
     let alive = true;
     let progressCheckVersion = 0;
     let lastRevision = '';
+    const checkProgressForOwner = (owner: string) => {
+      const checkId = ++progressCheckVersion;
+      hasLegacyProgress = hasLegacyLearningActivity();
+      void hasLocalTrainingProgress(owner).then((found) => {
+        if (!alive || checkId !== progressCheckVersion) return;
+        hasLocalProgress = found;
+        localProgressChecked = true;
+      });
+    };
+    triggerLocalProgressCheck = () => {
+      const resolved = tryGetTrainingOwner();
+      if (resolved.ok) checkProgressForOwner(resolved.owner);
+    };
     try {
       stopLearningData = initializeLearningData();
       stopTraining = initializeTrainingSync();
@@ -209,13 +231,13 @@
         const next = `${owner}:${version}`;
         if (lastRevision === next) return;
         lastRevision = next;
-        const checkId = ++progressCheckVersion;
-        hasLegacyProgress = hasLegacyLearningActivity();
-        void hasLocalTrainingProgress(owner).then((found) => {
-          if (!alive || checkId !== progressCheckVersion) return;
-          hasLocalProgress = found;
-          localProgressChecked = true;
-        });
+        checkProgressForOwner(owner);
+      });
+      stopDataProgressCheck = subscribeTrainingDataChanges(({ ownerKey, scope }) => {
+        if (scope !== 'checkpoint' && scope !== 'learning-evidence') return;
+        const resolved = tryGetTrainingOwner();
+        if (!resolved.ok || resolved.owner !== ownerKey) return;
+        checkProgressForOwner(ownerKey);
       });
     } catch {
       // Blocked storage can throw from the runtimes' owner resolution; render
@@ -224,7 +246,9 @@
     }
     return () => {
       alive = false;
+      triggerLocalProgressCheck = null;
       unsubscribeEpoch();
+      stopDataProgressCheck();
       stopLocalProgressCheck();
       stopLearning();
       stopTraining();
@@ -251,6 +275,10 @@
     if (event.key === null || Object.values(AUTH_STORAGE_KEYS).some((key) => key === event.key)) {
       initAuth();
       refreshOwnerError();
+    }
+    hasLegacyProgress = hasLegacyLearningActivity();
+    if (event.key === null || event.key === HOME_HISTORY_HINT_KEY) {
+      triggerLocalProgressCheck?.();
     }
   }
 
