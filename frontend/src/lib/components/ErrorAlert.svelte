@@ -23,8 +23,8 @@
 </div>
 
 <style>
-  /* Error notice: hairline box with a status-coloured left rule. The severity
-     is carried by the rule and the dot, the text stays readable ink. */
+  /* Error notice: uniform hairline box with status tint; severity is carried
+     by the icon and border while the text stays readable ink. */
   .error-alert {
     display: flex;
     align-items: center;
@@ -34,7 +34,6 @@
     max-width: var(--max-width-narrow);
     padding: 0.7rem 0.9rem;
     border: 1px solid color-mix(in srgb, var(--status-bad) 30%, transparent);
-    border-left: 3px solid var(--status-bad);
     border-radius: var(--radius-sm);
     --alert-color: var(--status-bad);
     background: var(--status-bad-tint);

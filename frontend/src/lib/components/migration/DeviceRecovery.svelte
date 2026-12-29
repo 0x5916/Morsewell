@@ -50,7 +50,7 @@
   #device-recovery {
     margin-block-start: var(--space-5);
     padding-top: var(--space-4);
-    border-top: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+    border-top: 1px solid var(--border);
     display: grid;
     justify-items: start;
     gap: var(--space-2);

@@ -88,7 +88,7 @@
 </script>
 
 <dialog
-  class="dialog-card"
+  class="modal-dialog dialog-card"
   {role}
   aria-labelledby={`${dialogId}-title`}
   aria-describedby={`${dialogId}-description`}
@@ -125,22 +125,8 @@
 </dialog>
 
 <style>
-  .dialog-card::backdrop {
-    background: color-mix(in srgb, var(--bg-base) 70%, transparent);
-  }
-
   .dialog-card {
-    background-color: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-overlay);
-    padding: min(var(--space-6), 24px);
-    margin: auto;
-    max-width: 26rem;
-    width: calc(100% - 2 * min(var(--space-4), 16px));
-    max-height: calc(100dvh - 2 * min(var(--space-4), 16px));
     container-type: inline-size;
-    overflow: auto;
   }
 
   .dialog-card[open] {
@@ -155,7 +141,7 @@
     color: var(--text-primary);
   }
 
-  .section-title:focus {
+  .section-title:focus:not(:focus-visible) {
     outline: none;
   }
 
@@ -170,6 +156,7 @@
   .dialog-actions button,
   .dialog-actions :global(a) {
     min-height: var(--answer-target-min);
+    padding-block: var(--space-2);
     width: 100%;
   }
   .dialog-actions :global(a) {
@@ -181,7 +168,7 @@
     text-align: center;
     text-decoration: none;
   }
-  @container (width < 16rem) {
+  @container (width < 22rem) {
     .dialog-actions {
       grid-template-columns: minmax(0, 1fr);
     }

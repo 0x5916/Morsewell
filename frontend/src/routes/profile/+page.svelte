@@ -228,10 +228,13 @@
   {#if loading}
     <LoadingSpinner />
   {:else if loadError && records.length === 0}
-    <ErrorAlert message={loadError} />
-    <button type="button" class="btn-ghost" onclick={() => void loadAll()}
-      >{m.common_retry()}</button
-    >
+    <ErrorAlert message={loadError}>
+      {#snippet action()}
+        <button type="button" class="btn-ghost" onclick={() => void loadAll()}
+          >{m.common_retry()}</button
+        >
+      {/snippet}
+    </ErrorAlert>
   {:else}
     {#if loadError}
       <p class="notice" role="status">
@@ -303,7 +306,7 @@
 
   .profile-habits-section {
     padding-top: var(--space-6);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-top: 1px solid var(--border);
   }
 
   .profile-habits-header .card-title {
@@ -326,9 +329,9 @@
 
   .profile-habits dd {
     margin: 0;
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-size: 1.5rem;
-    font-weight: 700;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
   }

@@ -81,7 +81,7 @@
   import { clearDeletedAccountData, resetAccountProgress } from '#lib/account-data.ts';
   import { downloadAccountData } from '#lib/data/account-export.ts';
   import { themePreference, setTheme } from '#lib/theme.svelte.ts';
-  import { Volume2 } from '@lucide/svelte';
+  import { Check, Volume2 } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
 
   // Account section
@@ -970,10 +970,13 @@
   {#if loading}
     <LoadingSpinner />
   {:else if loadError}
-    <ErrorAlert message={loadError} />
-    <button type="button" class="btn-ghost" onclick={() => void loadAll()}
-      >{m.common_retry()}</button
-    >
+    <ErrorAlert message={loadError}>
+      {#snippet action()}
+        <button type="button" class="btn-ghost" onclick={() => void loadAll()}
+          >{m.common_retry()}</button
+        >
+      {/snippet}
+    </ErrorAlert>
   {/if}
 {/snippet}
 
@@ -1076,9 +1079,15 @@
 
       <div class="settings-email-verification">
         <p class={`settings-email-status ${emailVerified ? 'is-verified' : 'is-unverified'}`}>
-          {emailVerified
-            ? m.settings_email_verify_status_verified()
-            : m.settings_email_verify_status_unverified()}
+          {#if emailVerified}
+            <Check
+              size={14}
+              class="shrink-0"
+              aria-hidden="true"
+            />{m.settings_email_verify_status_verified()}
+          {:else}
+            {m.settings_email_verify_status_unverified()}
+          {/if}
         </p>
 
         {#if !emailVerified}
@@ -1267,7 +1276,7 @@
 
   #sound-defaults input[type='range']::-webkit-slider-runnable-track {
     height: 6px;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: linear-gradient(
       to right,
       var(--accent) 0%,
@@ -1279,13 +1288,13 @@
 
   #sound-defaults input[type='range']::-moz-range-track {
     height: 6px;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--border);
   }
 
   #sound-defaults input[type='range']::-moz-range-progress {
     height: 6px;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--accent);
   }
 
@@ -1358,6 +1367,9 @@
     gap: 0.6rem;
   }
   .settings-email-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
     margin: 0;
     font-size: var(--text-sm);
     font-weight: 600;

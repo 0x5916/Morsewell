@@ -85,6 +85,7 @@
 
 <style>
   .site-footer {
+    --footer-link-height: var(--nav-control-height);
     flex-shrink: 0;
     background: var(--bg-base);
     border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
@@ -94,7 +95,8 @@
   .footer-inner {
     max-width: var(--max-width-narrow);
     margin-inline: auto;
-    padding: var(--space-4) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+    padding: var(--space-4) var(--space-4)
+      calc(var(--space-3) + env(safe-area-inset-bottom) + var(--test-bar-height, 0px));
   }
   .project {
     display: flex;
@@ -104,12 +106,11 @@
   }
 
   .footer-groups {
-    --footer-link-height: var(--space-8);
     display: grid;
     text-align: start;
     grid-template-columns: repeat(2, minmax(0, 12rem));
     justify-content: center;
-    column-gap: var(--space-10);
+    column-gap: min(var(--space-10), 40px);
   }
   /* A wrapped label grows the same row in both columns. */
   .footer-groups nav,
@@ -175,7 +176,7 @@
     column-gap: var(--space-3);
   }
   .language-options button {
-    min-height: var(--space-8);
+    min-height: var(--footer-link-height);
     min-width: var(--nav-control-height);
     padding: 0;
     border: 0;
@@ -208,20 +209,20 @@
     gap: var(--space-2) var(--space-6);
   }
   .site-footer--minimal .footer-inner {
-    max-width: var(--max-width-container);
-    padding: var(--space-2) var(--space-4);
+    max-width: var(--max-width-wide);
+    padding: var(--space-2) var(--space-6);
     justify-content: space-between;
   }
   .site-footer--minimal .footer-inner > :global(.release-info) {
     margin-inline-start: auto;
   }
   @media (min-width: 960px) and (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-    .site-footer--minimal {
+    .site-footer {
       --footer-link-height: var(--space-8);
     }
   }
   @media (width < 960px) {
-    .site-footer {
+    .site-footer--minimal {
       display: none;
     }
   }

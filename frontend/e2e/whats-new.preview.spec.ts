@@ -46,8 +46,12 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
     await expect(community.getByRole('link')).toHaveText(['Forum', ...discord]);
     if (invite) await expect(community.getByRole('link').last()).toHaveAttribute('href', invite);
     const project = page.locator('section').filter({ hasText: 'The project' });
-    await expect(project.getByRole('link')).toHaveText(['About', 'GitHub']);
+    await expect(project.getByRole('link')).toHaveText(['About', 'Privacy policy', 'GitHub']);
     await expect(project.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/en/about');
+    await expect(project.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
+      'href',
+      '/en/privacy'
+    );
     await expect(project.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', GITHUB_URL);
     await expect(project.locator('.release-version')).toHaveText(release);
     await project.getByRole('button', { name: /What’s new/ }).click();

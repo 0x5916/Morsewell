@@ -85,7 +85,7 @@
         <a href={href('/morse/learn/session?step=1')} class="btn-cta" onclick={handleTrainingEntry}>
           {m.welcome_start()}<ArrowRight size={20} aria-hidden="true" />
         </a>
-        <a class="link" href={href('/morse/practice')} onclick={handleTrainingEntry}
+        <a class="link-quiet" href={href('/morse/practice')} onclick={handleTrainingEntry}
           >{m.home_hero_cta_secondary()}</a
         >
       </div>
@@ -100,7 +100,7 @@
     <div>
       <h2 id="lesson-preview-title">{m.home_preview_title()}</h2>
       <p>{m.home_preview_listen()}</p>
-      <div class="flex flex-wrap gap-x-6">
+      <div class="lesson-preview-links flex flex-wrap gap-x-6">
         <a class="link" href={href('/morse/learn')}>
           {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
         </a>
@@ -213,7 +213,7 @@
     overflow-wrap: anywhere;
   }
   section {
-    max-width: var(--max-width-container);
+    max-width: var(--max-width-wide);
     margin-inline: auto;
     padding-block: clamp(3rem, 7vw, 6rem);
   }
@@ -281,7 +281,6 @@
     gap: var(--space-2);
     font-weight: 600;
   }
-  .welcome-actions .link,
   li span {
     font-size: var(--text-sm);
   }
@@ -442,7 +441,8 @@
     .warmup {
       --key-size: 3rem;
     }
-    .welcome-actions {
+    .welcome-actions,
+    .lesson-preview-links {
       justify-content: center;
     }
     .welcome-actions .btn-cta {

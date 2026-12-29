@@ -24,7 +24,8 @@ for (const theme of ['light', 'dark'] as const) {
         expect(leading).toBeCloseTo(size * 1.15, 2);
         const column = await page.locator('.training-page').boundingBox();
         const left = (await title.boundingBox())!.x;
-        expect(column!.width).toBeCloseTo(Math.min(width - 48, training.width), 0);
+        const gutter = width < 960 ? 32 : 48;
+        expect(column!.width).toBeCloseTo(Math.min(width - gutter, training.width), 0);
         expect(left).toBeCloseTo((width - column!.width) / 2, 0);
       }
     }

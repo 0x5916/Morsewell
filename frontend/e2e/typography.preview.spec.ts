@@ -9,6 +9,7 @@ const ROUTES = [
   '/morse/learn',
   '/morse/practice',
   '/morse/progress',
+  '/profile',
   '/forum',
   '/more',
   '/settings',

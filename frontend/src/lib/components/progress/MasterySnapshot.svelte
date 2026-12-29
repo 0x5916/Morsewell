@@ -109,7 +109,7 @@
   .mastery-snapshot {
     margin-top: var(--space-4);
     padding-top: var(--space-8);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     gap: var(--space-5);

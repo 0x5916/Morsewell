@@ -359,26 +359,26 @@
     {/snippet}
     {#snippet menu()}
       <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
-        ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
+        ><ProfileIcon aria-hidden="true" /> {m.nav_profile()}</a
       >
       {#if signedIn && adminMail.owner}
         <a href={href('/admin')} class="user-dropdown-item" role="menuitem"
-          ><ShieldUser size={14} /> {m.admin_title()}</a
+          ><ShieldUser /> {m.admin_title()}</a
         >
       {/if}
       <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
-        ><Settings size={14} /> {m.nav_settings()}</a
+        ><Settings /> {m.nav_settings()}</a
       >
       {#if signedIn}
         <button type="button" onclick={logoutToHome} class="user-dropdown-item" role="menuitem"
-          ><LogOut size={14} /> {m.nav_logout()}</button
+          ><LogOut /> {m.nav_logout()}</button
         >
       {:else}
         <a href={href('/login')} class="user-dropdown-item" role="menuitem"
-          ><LogIn size={14} /> {m.nav_login()}</a
+          ><LogIn /> {m.nav_login()}</a
         >
         <a href={href('/register')} class="user-dropdown-item" role="menuitem"
-          ><UserPlus size={14} /> {m.nav_register()}</a
+          ><UserPlus /> {m.nav_register()}</a
         >
       {/if}
     {/snippet}

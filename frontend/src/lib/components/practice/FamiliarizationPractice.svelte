@@ -200,14 +200,13 @@
 
   .char-chip:hover {
     background-color: var(--bg-surface);
-    border-color: var(--accent);
+    border-color: var(--border-control-hover);
     color: var(--text-primary);
   }
 
   .char-chip.is-active {
     background-color: var(--selection-bg);
-    border-color: var(--learning-current);
+    border-color: var(--border-control-hover);
     color: var(--text-primary);
-    box-shadow: inset 0 0 0 1px var(--learning-current);
   }
 </style>

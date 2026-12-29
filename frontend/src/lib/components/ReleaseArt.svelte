@@ -13,9 +13,7 @@
   const heatmapOpacity = [0.1, 0.28, 0.55, 0.85];
 </script>
 
-<svg class="stage" viewBox="0 0 360 176" aria-hidden="true" fill="currentColor">
-  <circle cx="180" cy="88" r="122" fill="var(--accent)" opacity=".05" />
-  <circle cx="180" cy="88" r="84" fill="var(--accent)" opacity=".06" />
+<svg class="stage" viewBox="0 0 360 176" aria-hidden="true">
   {#if scene === 'interface'}
     {#each [Sun, Moon] as Icon, i (i)}
       <g transform="translate({58 + i * 128} 28)" color={i ? 'var(--jade-300)' : 'var(--jade-800)'}>
@@ -29,8 +27,24 @@
         <g class="pop" style:animation-delay={i * 220 + 'ms'}>
           <Icon x={36} y={20} size={44} strokeWidth={1.4} />
         </g>
-        <rect x="20" y="82" width="76" height="4" rx="2" opacity=".32" />
-        <rect x="20" y="94" width="52" height="4" rx="2" opacity=".18" />
+        <rect
+          x="20"
+          y="82"
+          width="76"
+          height="4"
+          rx="2"
+          fill={i ? 'var(--jade-300)' : 'var(--jade-800)'}
+          opacity=".32"
+        />
+        <rect
+          x="20"
+          y="94"
+          width="52"
+          height="4"
+          rx="2"
+          fill={i ? 'var(--jade-300)' : 'var(--jade-800)'}
+          opacity=".18"
+        />
       </g>
     {/each}
   {:else if scene === 'training'}
@@ -44,8 +58,8 @@
       stroke="var(--border-card)"
     />
     <line x1="84" y1="50" x2="276" y2="50" stroke="var(--border-card)" stroke-width="1" />
-    <rect x="84" y="34" width="44" height="5" rx="2.5" opacity=".75" />
-    <rect x="84" y="48" width="52" height="2" rx="1" />
+    <rect x="84" y="34" width="44" height="5" rx="2.5" fill="var(--accent)" opacity=".75" />
+    <rect x="84" y="48" width="52" height="2" rx="1" fill="var(--accent)" />
     <rect x="150" y="34" width="44" height="5" rx="2.5" fill="var(--text-muted)" opacity=".35" />
     <rect x="210" y="34" width="38" height="5" rx="2.5" fill="var(--text-muted)" opacity=".35" />
     <g class="pop">
@@ -63,14 +77,14 @@
           width="34"
           height="28"
           rx="5"
-          fill={level === 0 ? 'var(--bg-surface)' : 'currentColor'}
+          fill={level === 0 ? 'var(--bg-surface)' : 'var(--accent)'}
           opacity={level === 3 ? 0.85 : level === 2 ? 0.42 : level === 1 ? 0.18 : 1}
           stroke={level === 0 ? 'var(--border-card)' : 'none'}
         />
       {/each}
     </g>
     <g class="pop">
-      <circle cx="274" cy="126" r="24" />
+      <circle cx="274" cy="126" r="24" fill="var(--accent)" />
       <Check x={259} y={111} size={30} color="var(--on-accent)" />
     </g>
   {:else if scene === 'profile'}
@@ -92,26 +106,23 @@
             width="14"
             height="12"
             rx="3"
+            fill="var(--accent)"
             opacity={heatmapOpacity[level]}
           />
         {/each}
       {/each}
     </g>
     <g class="pop">
-      <circle cx="290" cy="124" r="26" />
+      <circle cx="290" cy="124" r="26" fill="var(--accent)" />
       <CloudCheck x={275} y={109} size={30} color="var(--on-accent)" strokeWidth={1.6} />
     </g>
   {:else}
     {#each [0, 1] as i (i)}
       <g transform="translate({i ? 288 : 72} {i ? 52 : 14}) scale({i ? -1 : 1} 1)">
         <g class="pop" style:animation-delay={i * 400 + 'ms'}>
-          <MessageCircle
-            size={112}
-            strokeWidth={1.1}
-            fill={i ? 'currentColor' : 'var(--bg-surface)'}
-          />
+          <MessageCircle size={112} strokeWidth={1.1} fill="var(--bg-surface)" />
           {#each [36, 56, 76] as x (x)}
-            <circle cx={x} cy="56" r="5" fill={i ? 'var(--on-accent)' : 'currentColor'} />
+            <circle cx={x} cy="56" r="5" fill="var(--accent)" />
           {/each}
         </g>
       </g>

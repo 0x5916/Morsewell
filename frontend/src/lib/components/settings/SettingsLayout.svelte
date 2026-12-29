@@ -217,7 +217,7 @@
 <div class="settings-layout" class:detail>
   {#if detail}
     <a
-      class="settings-back"
+      class="crumb-link settings-back"
       href={directoryHref}
       aria-label={m.settings_back_to_settings()}
       onclick={(event) => navigate(event)}
@@ -258,15 +258,9 @@
     margin-inline: auto;
   }
   .settings-back {
-    display: inline-flex;
-    align-items: center;
     min-height: var(--nav-control-height);
-    gap: var(--space-2);
-    margin-block-end: var(--space-3);
-    color: var(--accent);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    text-decoration: none;
+    margin-block: 0 var(--space-3);
+    padding-block: 0;
   }
   .section-links a {
     text-decoration: none;
@@ -288,12 +282,12 @@
     padding-block-start: var(--space-3);
     border-block-start: 1px solid var(--border);
   }
-  .settings-content > :global(*) {
+  .settings-content > :global(:not(dialog)) {
     margin-block: 0;
   }
-  .settings-content > :global(* + *) {
+  .settings-content > :global(* + :not(dialog)) {
     padding-top: var(--space-8);
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-top: 1px solid var(--border);
   }
   .settings-content :global(section[id]),
   .settings-content :global(details[id]) {
@@ -302,13 +296,13 @@
   .settings-content :global(:is(h1, h2, h3)[tabindex='-1']:focus:not(:focus-visible)) {
     outline: none;
   }
-  .settings-content :global(:is(h1, h2, h3)[tabindex='-1']:focus-visible) {
-    outline: 2px solid var(--focus-color);
-    outline-offset: 2px;
-  }
   @media (width < 960px) {
     .settings-layout:not(.detail) .settings-content {
       display: none;
+    }
+    .settings-layout:not(.detail) .settings-release {
+      margin-block-start: 0;
+      border-block-start: 0;
     }
     .section-links {
       display: grid;

@@ -276,8 +276,9 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
   width: 17.5rem;
   max-width: calc(100vw - 3rem);
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-card);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-menu);
   z-index: 100;
   overflow: hidden;
   padding: var(--space-2);
@@ -563,11 +564,16 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
     position: static;
   }
   /* The wrapper receives the dismiss tap, even directly over a link below the menu. */
+  .navbar-account .user-menu-wrapper:has(.user-dropdown)::before,
   .navbar-mobile .user-menu-wrapper:has(.user-dropdown)::before {
     content: '';
     position: fixed;
     inset: 0;
     z-index: 1;
+  }
+  .user-menu-wrapper:has(.user-dropdown) .navbar-user-btn {
+    position: relative;
+    z-index: 2;
   }
   .navbar-account .user-dropdown,
   .navbar-mobile .user-dropdown {

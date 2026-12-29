@@ -4,11 +4,13 @@
     ArrowUpRight,
     ChevronRight,
     Cloud,
+    Code,
     Info,
     LogIn,
     LogOut,
     MessageSquare,
     Settings,
+    ShieldCheck,
     ShieldUser,
     SlidersHorizontal,
     UserPlus
@@ -34,7 +36,10 @@
     },
     {
       label: m.about_project_title,
-      links: [{ path: '/about', label: m.nav_about, icon: Info }]
+      links: [
+        { path: '/about', label: m.nav_about, icon: Info },
+        { path: '/privacy', label: m.privacy_title, icon: ShieldCheck }
+      ]
     },
     {
       label: m.more_personal_section,
@@ -78,22 +83,24 @@
             </a>
           </li>
         {/each}
+        {#if group.label === m.about_project_title}
+          <li class="min-[960px]:hidden">
+            <a
+              class="more-link flex items-center gap-3 min-h-(--answer-target-min) text-primary no-underline py-2"
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Code size={20} aria-hidden="true" /><span>{m.footer_link_github()}</span
+              ><ArrowUpRight size={16} aria-hidden="true" />
+            </a>
+          </li>
+        {/if}
       </ul>
       {#if group.label === m.more_community_section}
         <div class="min-[960px]:hidden"><DiscordInvite /></div>
       {:else if group.label === m.about_project_title}
-        <div class="flex flex-col items-start min-[960px]:hidden">
-          <a
-            class="link inline-flex items-center gap-1 text-sm min-h-(--answer-target-min)"
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {m.footer_link_github()}
-            <ArrowUpRight size={16} aria-hidden="true" />
-          </a>
-          <WhatsNew />
-        </div>
+        <div class="min-[960px]:hidden"><WhatsNew /></div>
       {/if}
     </section>
   {/each}
@@ -106,7 +113,7 @@
       <a class="btn-ghost" href={href('/login')}
         ><LogIn size={18} aria-hidden="true" />{m.nav_login()}</a
       >
-      <a class="link" href={href('/register')}
+      <a class="link text-sm" href={href('/register')}
         ><UserPlus size={18} aria-hidden="true" />{m.nav_register()}</a
       >
     {/if}

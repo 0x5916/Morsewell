@@ -468,7 +468,7 @@
                         {/if}
                       </span>
                     </div>
-                    <dl class="session-metrics grid grid-cols-3 gap-3 m-0 type-sm wrap-anywhere">
+                    <dl class="session-metrics grid grid-cols-3 gap-x-3 m-0 type-sm wrap-anywhere">
                       <div>
                         <dt>{m.profile_cw_char_wpm()}</dt>
                         <dd class="mt-1 font-semibold">
@@ -650,6 +650,17 @@
   }
   .session-status.abandoned {
     color: var(--status-ok);
+  }
+  .session-metrics > div {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+  .session-metrics dt {
+    align-self: end;
+  }
+  .session-metrics dd {
+    font-variant-numeric: tabular-nums;
   }
   .accuracy-bar {
     display: block;

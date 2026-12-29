@@ -213,7 +213,8 @@ test('localized Home routes update the shell during client navigation', async ({
     await page.goto(`/${locale}`, { waitUntil: 'networkidle' });
     await expect(page.locator('.navbar-mobile button')).toBeVisible();
     await expect(page.locator('.bottom-nav')).toBeHidden();
-    await expect(page.getByRole('contentinfo')).toBeHidden();
+    await expect(page.getByRole('contentinfo')).toBeVisible();
+    await expect(page.locator('.site-footer--minimal')).toBeHidden();
     await page.locator('.welcome a[href$="/morse/practice"]').click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/morse/practice$`));
     await expect(page.locator('.navbar-mobile')).toHaveCount(0);
@@ -232,7 +233,8 @@ test('localized Home routes update the shell during client navigation', async ({
   }
   await page.goto('/', { waitUntil: 'networkidle' });
   await expect(page.locator('.navbar-mobile button')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toBeHidden();
+  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.locator('.site-footer--minimal')).toBeHidden();
 });
 
 test('internal More navigation reaches Morse table, Forum and account settings without duplicating Learn', async ({

@@ -329,7 +329,7 @@
           {#if showRetry}
             <button
               type="button"
-              class="btn-primary"
+              class="btn-ghost"
               disabled={retrying || trainingSyncState.syncing || learningSyncState.syncing}
               onclick={retrySync}
             >
@@ -337,7 +337,7 @@
             </button>
           {/if}
           <a
-            class={!showRetry && !showRegister ? 'btn-primary' : 'link standalone-target'}
+            class={!showRetry && !showRegister ? 'btn-ghost' : 'link standalone-target'}
             href={localizedHref('/settings#sync-storage')}>{m.migration_sync_details_cta()}</a
           >
           {@render recoveryLink()}
@@ -346,7 +346,7 @@
 
       <button
         type="button"
-        class={compact ? 'migration-dismiss-quiet migration-dismiss' : 'btn-icon migration-dismiss'}
+        class="migration-dismiss-quiet migration-dismiss"
         aria-label={m.migration_dismiss()}
         title={m.migration_dismiss()}
         onclick={dismiss}
@@ -372,6 +372,11 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-primary);
+  }
+
+  .migration-banner:not(.compact):has(~ :global(.page-narrow)):not(:has(~ :global(.welcome))) {
+    max-width: var(--max-width-narrow);
+    margin-inline: auto;
   }
 
   .warning {
@@ -435,7 +440,7 @@
   .compact {
     margin: var(--space-6) auto var(--space-2);
     padding: var(--space-3) 0 0;
-    max-width: var(--max-width-container);
+    max-width: var(--max-width-wide);
     border: 0;
     border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 0;

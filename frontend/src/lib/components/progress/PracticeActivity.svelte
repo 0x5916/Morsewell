@@ -265,7 +265,7 @@
       row-gap: 0.15rem;
       align-items: center;
       padding-block: var(--space-3);
-      border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+      border-top: 1px solid var(--border);
     }
     .metric-block:first-child {
       padding-top: 0;

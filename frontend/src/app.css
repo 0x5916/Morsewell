@@ -386,6 +386,26 @@ b {
   padding: var(--space-4);
 }
 
+/* Shared modal dialog shell. */
+.modal-dialog {
+  margin: auto;
+  width: calc(100% - 2 * min(var(--space-4), 16px));
+  max-width: var(--dialog-max-width, 26rem);
+  max-height: calc(100dvh - 2 * min(var(--space-4), 16px));
+  padding: min(var(--space-6), 24px);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg-base) 74%, transparent);
+}
+
 /* Ledger sections use whitespace and typography to distinguish groups. */
 .panel--ledger {
   border: none;
@@ -1347,7 +1367,7 @@ details[open] > .training-disclosure::before,
   max-width: var(--max-width-wide);
   padding: var(--space-4) var(--space-6) var(--space-6);
 }
-@media (max-width: 799px) {
+@media (width < 960px) {
   .page-content:has(.welcome) {
     padding: var(--space-2) var(--space-4) calc(var(--space-4) + var(--test-bar-height, 0px));
   }
@@ -1355,7 +1375,7 @@ details[open] > .training-disclosure::before,
 
 /* One shell aligns the heading, announcement and content at each training width. */
 .page-content:has(> .training-page) {
-  --training-gutter: min(var(--space-6), 24px);
+  --training-gutter: var(--space-4);
   max-width: calc(var(--training-width, 70rem) + 2 * var(--training-gutter));
   padding-inline: var(--training-gutter);
 }
@@ -1367,6 +1387,10 @@ details[open] > .training-disclosure::before,
 }
 
 @media (min-width: 960px) {
+  .page-content:has(> .training-page) {
+    --training-gutter: min(var(--space-6), 24px);
+  }
+
   /* Full-bleed desktop Learn map fills flush from top navbar to bottom footer. */
   .page-content:has(.lessons-page) {
     padding-top: 0;

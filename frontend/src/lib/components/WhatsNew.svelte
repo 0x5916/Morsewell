@@ -108,6 +108,7 @@
 {#if visible}
   {@const [scene, title, body] = pages[index]}
   <dialog
+    class="modal-dialog"
     {@attach show}
     aria-label={m.news_title()}
     onkeydown={navigate}
@@ -160,20 +161,9 @@
 
 <style>
   dialog {
-    margin: auto;
-    width: min(29rem, 100% - var(--space-6));
-    max-height: calc(100dvh - var(--space-6));
+    --dialog-max-width: 29rem;
     padding: var(--space-4);
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    box-shadow: var(--shadow-overlay);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-lg);
     text-align: center;
-    overscroll-behavior: contain;
-  }
-  dialog::backdrop {
-    background: color-mix(in srgb, var(--bg-base) 76%, transparent);
   }
   header,
   footer,
@@ -193,12 +183,12 @@
   }
   .release-info {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
     color: var(--text-muted);
     font-size: var(--text-xs);
     line-height: var(--leading-snug);
-    white-space: nowrap;
   }
   .release-version {
     font-variant-numeric: tabular-nums;
@@ -206,7 +196,7 @@
   .release-link {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--nav-control-height);
     padding: 0;
     border: 0;
     background: transparent;
@@ -217,7 +207,7 @@
     cursor: pointer;
   }
   .release-info.compact .release-link {
-    min-height: var(--space-8);
+    min-height: var(--footer-link-height, var(--nav-control-height));
   }
   .release-link:hover {
     color: var(--accent);
@@ -258,7 +248,7 @@
     margin: auto;
     width: 0.5rem;
     height: 0.5rem;
-    border-radius: 1rem;
+    border-radius: 999px;
     background: var(--border-control);
   }
   .steps [aria-current]::before {

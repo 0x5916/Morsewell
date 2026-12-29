@@ -577,13 +577,6 @@
       flex: 1 1 100%;
     }
   }
-  @media (min-width: 960px) and (min-height: 700px) {
-    .character-scroll {
-      max-height: min(55dvh, max(12rem, calc(100dvh - 24rem)));
-      overflow-y: auto;
-      scrollbar-gutter: stable;
-    }
-  }
 
   .recommendation {
     display: contents;
@@ -733,7 +726,7 @@
   .upcoming-course-head h3 {
     margin: 0;
     font-size: var(--text-xs);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-muted);
   }
   .upcoming-course-count {

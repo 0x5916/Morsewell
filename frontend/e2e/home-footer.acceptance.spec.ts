@@ -182,7 +182,8 @@ test('returning learners auto-redirect from Home to Learn without loops and newc
   await resetToHome(page);
   await expect(page).toHaveURL(/\/en$/);
   await expect(page.locator('.welcome')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toBeHidden();
+  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.locator('.site-footer--minimal')).toBeHidden();
   await expect(page.locator('.navbar-mobile button')).toBeVisible();
   await expect(page.locator('.bottom-nav')).toBeHidden();
 

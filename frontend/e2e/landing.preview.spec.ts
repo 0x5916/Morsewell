@@ -41,24 +41,22 @@ for (const theme of ['light', 'dark'] as const)
       ]);
       const footer = page.getByRole('contentinfo');
       await expect(page.locator('.welcome').getByRole('link', { name: 'Sign in' })).toHaveCount(0);
-      if (width < 960) await expect(footer).toBeHidden();
-      else {
-        await expect(footer).toBeVisible();
-        await expect(
-          footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
-        ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
-        await expect(
-          footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
-        ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
-        const languages = footer.getByRole('group', { name: 'Language' });
-        await expect(languages.getByRole('button')).toHaveText([
-          'English',
-          'Deutsch',
-          '日本語',
-          '简体中文',
-          '繁體中文'
-        ]);
-      }
+      await expect(footer).toBeVisible();
+      await expect(page.locator('.site-footer--minimal')).toBeHidden();
+      await expect(
+        footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
+      ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
+      await expect(
+        footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
+      ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
+      const languages = footer.getByRole('group', { name: 'Language' });
+      await expect(languages.getByRole('button')).toHaveText([
+        'English',
+        'Deutsch',
+        '日本語',
+        '简体中文',
+        '繁體中文'
+      ]);
       const mobileMenu = page.locator('.navbar-mobile button');
       if (width < 960) {
         await expect(mobileMenu).toBeVisible();

@@ -58,7 +58,7 @@
     content: '';
     position: absolute;
     inset: calc(50% - 3px) 0;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--temperature-track);
   }
   input {
