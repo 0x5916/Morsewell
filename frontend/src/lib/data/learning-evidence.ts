@@ -99,6 +99,32 @@ export function isTrainingEvidenceRecord(record: EvidenceRecord): boolean {
   );
 }
 
+async function checkpointedGuestRecordIds(
+  s: Record<string, IDBObjectStore>,
+  guest: readonly EvidenceRow[]
+): Promise<Set<string>> {
+  const activeSessions = new Set(
+    (await reqToPromise<EvidenceMetaRow[]>(s.meta.getAll()))
+      .filter((r) => r.owner === 'unclaimed' && r.key.startsWith('checkpoint:'))
+      .map((r) => r.key.slice('checkpoint:'.length))
+  );
+  if (!activeSessions.size) return new Set();
+  const skipped = new Set<string>();
+  for (const row of guest) {
+    if (typeof row.record.session_id === 'string' && activeSessions.has(row.record.session_id))
+      skipped.add(row.id);
+  }
+  for (const row of guest) {
+    if (
+      row.record.kind === 'exposure-close' &&
+      typeof row.record.open_id === 'string' &&
+      skipped.has(row.record.open_id)
+    )
+      skipped.add(row.id);
+  }
+  return skipped;
+}
+
 export function createLearningEvidenceRepository(db: IDBDatabase, owner: string) {
   if (!owner.trim()) throw new Error('Evidence requires an owner');
   const rows = <T>(store: IDBObjectStore) => ownerEvidenceRows<T>(store, owner);
@@ -177,8 +203,10 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         const guest = await reqToPromise<EvidenceRow[]>(
           s.records.index('owner').getAll('unclaimed')
         );
+        const checkpointed = await checkpointedGuestRecordIds(s, guest);
         for (const row of guest)
           if (
+            !checkpointed.has(row.id) &&
             !isServerOnlyEvidenceKind(row.record.kind) &&
             !(await reqToPromise(s.meta.get(['unclaimed', `import:${row.id}`])))
           )
@@ -202,6 +230,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         const guest = (
           await reqToPromise<EvidenceRow[]>(s.records.index('owner').getAll('unclaimed'))
         ).sort((a, b) => a.order - b.order);
+        const checkpointed = await checkpointedGuestRecordIds(s, guest);
         let order = Number(
             (await reqToPromise<EvidenceMetaRow | undefined>(s.meta.get([owner, 'order'])))
               ?.value ?? 0
@@ -210,6 +239,7 @@ export function createLearningEvidenceRepository(db: IDBDatabase, owner: string)
         for (const source of guest) {
           current();
           if (
+            checkpointed.has(source.id) ||
             isServerOnlyEvidenceKind(source.record.kind) ||
             (await reqToPromise(s.meta.get(['unclaimed', `import:${source.id}`])))
           )

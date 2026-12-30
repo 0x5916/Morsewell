@@ -135,7 +135,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		slog.Warn("Login failed", "identifier", input.Identifier, "ip", c.GetString("auth_source_ip"))
+		slog.Warn("Login failed", "ip", c.GetString("auth_source_ip"))
 		c.JSON(http.StatusUnauthorized, common.NewErrorResponse(common.ErrorCodeInvalidCredentials, "Invalid credentials"))
 		return
 	}

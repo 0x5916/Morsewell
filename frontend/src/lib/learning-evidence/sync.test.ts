@@ -146,6 +146,60 @@ describe('missing-record recovery', () => {
     expect(await repo.pending()).toEqual([]);
   });
 
+  it('does not burn the automatic repair attempt when pending upload fails transiently', async () => {
+    const { db, repo } = await fixture();
+    await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);
+    const localRecord: EvidenceRecord = {
+      id: 'local-pending',
+      kind: 'plan',
+      policy_version: 'learning-policy-1.0',
+      recorded_at: '2026-10-02T00:00:00.000Z',
+      session_id: 's-local'
+    };
+    await repo.append([localRecord]);
+    await clearLocalRecords(db, 'account:a', ['r1', 'r2']);
+
+    let failBatch = true;
+    const paths: string[] = [];
+    const request = async (path: string, init?: RequestInit) => {
+      paths.push(path);
+      if (path.endsWith('/batch')) {
+        if (failBatch) {
+          failBatch = false;
+          return Response.json({ code: 'SERVICE_UNAVAILABLE' }, { status: 503 });
+        }
+        const body = JSON.parse(String(init?.body ?? '{}')) as { records?: { id: string }[] };
+        return Response.json({
+          acknowledged_ids: (body.records ?? []).map((entry) => entry.id),
+          rejected_records: []
+        });
+      }
+      return Response.json({
+        changes: [remoteRecord('r1', '1'), remoteRecord('r2', '2')],
+        next_cursor: 'c9',
+        has_more: false
+      });
+    };
+
+    await expect(
+      synchronizeLearningEvidence({ repository: repo, isCurrent: () => true, request })
+    ).rejects.toThrow('SERVICE_UNAVAILABLE');
+    expect((await repo.getHistoryState()).repairAttempted).toBe(false);
+    expect(await repo.needsFullResync()).toBe(true);
+
+    // Next automatic round (force omitted) succeeds and still performs full repair.
+    await synchronizeLearningEvidence({ repository: repo, isCurrent: () => true, request });
+    expect(
+      paths.filter((path) => path.includes('/changes')).every((path) => !path.includes('cursor='))
+    ).toBe(true);
+    expect((await repo.all()).map((record) => record.id).sort()).toEqual([
+      'local-pending',
+      'r1',
+      'r2'
+    ]);
+    expect(await repo.needsFullResync()).toBe(false);
+  });
+
   it('recovers when a corrupt marker is combined with record loss', async () => {
     const { db, repo } = await fixture();
     await repo.applyPage([remoteRecord('r1', '1'), remoteRecord('r2', '2')], 'c2', null, true);

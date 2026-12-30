@@ -351,12 +351,7 @@ export function initializeTrainingSync(): () => void {
     });
     if (channel)
       channel.onmessage = (event) => {
-        changed(
-          String(event.data?.owner),
-          event.data?.scope,
-          event.data?.local === true,
-          event.data?.content !== false
-        );
+        changed(String(event.data?.owner), event.data?.scope, false, event.data?.content !== false);
       };
     const stopWake = listenForWake(
       (reason) => void syncTrainingNow({ reason }),

@@ -242,13 +242,14 @@
       return;
     const session = getAuthSession();
     const current = () => isAuthSessionCurrent(session) && owner === getTrainingOwner();
-    const history = unclaimedCount;
     guestImport = 'busy';
     try {
-      // Each journal queues its own upload on commit. Check the captured
-      // account and epoch again before starting the second transaction.
-      if (guestEvidence.count) await importGuestLearningEvidence();
-      if (history && current()) await importUnclaimedTraining();
+      // Re-read fresh status inside the action rather than trusting reactive
+      // UI counts, and recheck the captured account/epoch before the second DB.
+      const evidenceStatus = await getGuestEvidenceImportStatus();
+      if (current() && !evidenceStatus.blocked && evidenceStatus.count > 0)
+        await importGuestLearningEvidence();
+      if (current()) await importUnclaimedTraining();
       if (current() && syncMounted) guestImport = 'done';
     } catch {
       if (current() && syncMounted) guestImport = 'error';

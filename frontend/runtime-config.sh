@@ -86,7 +86,8 @@ rules="$policy/test-environment.conf"
 : > "$rules"
 if [ "$test_site" = true ]; then
     cat > "$rules" <<'NGINX'
-add_header X-Robots-Tag "noindex, nofollow" always;
+# Emit noindex, nofollow on non-test hosts; test.morsewell.com is already covered by nginx.conf.
+add_header X-Robots-Tag $non_test_host_robots always;
 location = /sitemap.xml { return 404; }
 location = /robots.txt {
     default_type text/plain;

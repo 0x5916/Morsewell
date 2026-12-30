@@ -1,7 +1,6 @@
 package middlewares
 
 import (
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -18,7 +17,7 @@ func AuthRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
-			slog.Warn("Auth required: missing header", "ip", c.ClientIP(), "path", c.Request.RequestURI)
+			slog.Warn("Auth required: missing header", "ip", c.ClientIP(), "path", c.Request.URL.Path)
 			c.JSON(http.StatusUnauthorized, common.NewErrorResponse(common.ErrorCodeAuthHeaderRequired, "Authorization header is required"))
 			c.Abort()
 			return
@@ -27,22 +26,19 @@ func AuthRequired() gin.HandlerFunc {
 		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
 
 		if tokenString == authHeader {
-			slog.Warn("Auth required: invalid header format", "ip", c.ClientIP(), "path", c.Request.RequestURI)
+			slog.Warn("Auth required: invalid header format", "ip", c.ClientIP(), "path", c.Request.URL.Path)
 			c.JSON(http.StatusUnauthorized, common.NewErrorResponse(common.ErrorCodeInvalidAuthHeaderFormat, "Authorization header must be in the format 'Bearer <token>'"))
 			c.Abort()
 			return
 		}
 
 		var claims jwt.RegisteredClaims
-		token, err := jwt.ParseWithClaims(tokenString, &claims, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-			}
+		token, err := jwt.ParseWithClaims(tokenString, &claims, func(*jwt.Token) (any, error) {
 			return configs.App.JWTSecret, nil
-		})
+		}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired(), jwt.WithIssuer("opencw/.net"))
 
 		if err != nil || !token.Valid {
-			slog.Warn("Auth required: invalid token", "ip", c.ClientIP(), "path", c.Request.RequestURI, "err", err)
+			slog.Warn("Auth required: invalid token", "ip", c.ClientIP(), "path", c.Request.URL.Path, "err", err)
 			c.JSON(http.StatusUnauthorized, common.NewErrorResponse(common.ErrorCodeInvalidToken, "Invalid token"))
 			c.Abort()
 			return

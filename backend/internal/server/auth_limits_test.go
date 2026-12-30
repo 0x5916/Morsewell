@@ -668,7 +668,7 @@ func TestAuthHTTPRouteMembershipCORSAndSourceFailure(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/v1/health"}, {"POST", "/v1/auth/refresh"}, {"POST", "/v1/auth/logout"},
 		{"POST", "/v1/auth/send-verification-email"}, {"POST", "/v1/auth/verify-email"},
-		{"PUT", "/v1/user/password"}, {"GET", "/v1/auth/login"}, {"PUT", "/v1/auth/register"},
+		{"GET", "/v1/auth/login"}, {"PUT", "/v1/auth/register"},
 		{"POST", "/v1/auth/unknown"}, {"OPTIONS", "/v1/auth/login"}, {"OPTIONS", "/v1/auth/register"},
 	} {
 		response := authHTTPSend(engine, authHTTPRequest{method: route.method, path: route.path, body: "{", headers: origin})
@@ -704,6 +704,13 @@ func TestAuthHTTPRouteMembershipCORSAndSourceFailure(t *testing.T) {
 	for _, path := range []string{"/v1/auth/request-password-reset", "/v1/auth/reset-password"} {
 		authHTTPError(t, authHTTPSend(engine, authHTTPRequest{path: path, body: "{"}), 429, common.ErrorCodeAuthRateLimited)
 	}
+	user := authHTTPUser(t, db, true)
+	access, err := utils.GenerateAccessToken(user.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	authHTTPError(t, authHTTPSend(engine, authHTTPRequest{method: http.MethodPut, path: "/v1/user/password", body: "{", headers: origin}), 401, common.ErrorCodeAuthHeaderRequired)
+	authHTTPError(t, authHTTPSend(engine, authHTTPRequest{method: http.MethodPut, path: "/v1/user/password", token: access, body: "{", headers: origin}), 429, common.ErrorCodeAuthRateLimited)
 	denied := authHTTPSend(engine, authHTTPRequest{path: "/v1/auth/login", body: "{", headers: http.Header{"Origin": {"https://other.example.invalid"}}})
 	if denied.Header().Get("Access-Control-Allow-Origin") != "" || denied.Header().Get("Access-Control-Expose-Headers") != "" {
 		t.Fatal("disallowed browser origin received CORS permission")

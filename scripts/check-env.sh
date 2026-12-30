@@ -105,16 +105,20 @@ if [[ -n ${cors} && ${cors} != *"://"* ]]; then
   problems+=("CORS_ORIGINS must be a comma-separated list of origins, e.g. https://morsewell.com")
 fi
 api_base="$(value_of PUBLIC_API_BASE)"
+test_env_flag="$(value_of PUBLIC_TEST_ENVIRONMENT)"
 if [[ ${MORSEWELL_EXPECT_ENV:-} == production ]]; then
   while IFS= read -r problem; do
     problems+=("$problem")
   done < <(production_url_errors "$api_base" "$cors")
 fi
+while IFS= read -r problem; do
+  [[ -n $problem ]] && problems+=("$problem")
+done < <(test_environment_errors "${MORSEWELL_EXPECT_ENV:-}" "$test_env_flag")
 # Run exactly the container's allowlist, without writing any runtime files.
 if ! public_errors=$(PUBLIC_API_BASE="$api_base" \
     PUBLIC_DISCORD_INVITE_URL="$(value_of PUBLIC_DISCORD_INVITE_URL)" \
     PUBLIC_GOOGLE_CLIENT_ID="$(value_of PUBLIC_GOOGLE_CLIENT_ID)" \
-    PUBLIC_TEST_ENVIRONMENT="$(value_of PUBLIC_TEST_ENVIRONMENT)" \
+    PUBLIC_TEST_ENVIRONMENT="$test_env_flag" \
     PUBLIC_OFFICIAL_URL="$(value_of PUBLIC_OFFICIAL_URL)" \
     sh "$CODE_DIR/frontend/runtime-config.sh" --check 2>&1); then
   problems+=("$public_errors")

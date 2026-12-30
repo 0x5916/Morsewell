@@ -18,7 +18,7 @@
       opencw_learning_pilot_v1: { version: 1, stores: ['sessions', 'attempts'] },
       opencw_learning_evidence_v1: { version: 1, stores: ['records', 'outbox', 'meta'] }
     };
-    const preference = /^(?:learn\.lesson|cw\.settings(?:\.updated_at)?\.v1(?:\.account\.[\w-]+)?|cw\.progress\.queue\.v1|theme|PARAGLIDE_LOCALE_PREF)$/;
+    const preference = /^(?:learn\.lesson(?:\.(?:unclaimed|account[.:][\w-]+(?::\d+)?))?|cw\.settings(?:\.updated_at)?\.v1(?:\.account\.[\w-]+)?|cw\.progress\.queue\.v1|theme|PARAGLIDE_LOCALE_PREF(?:\.(?:unclaimed|account[.:][\w-]+(?::\d+)?))?)$/;
 
     function readDatabase(name) {
       return new Promise((resolve, reject) => {

@@ -96,3 +96,48 @@ it('requires an account and never promotes server-only guest records', async () 
   expect(await a.importUnclaimed(() => true)).toBe(2);
   expect((await a.all()).some((r) => r.kind === 'milestone')).toBe(false);
 });
+it('skips guest evidence belonging to an active checkpoint until the checkpoint is cleared', async () => {
+  const { guest, a } = await fixture();
+  const plan: EvidenceRecord = {
+    id: 'plan_s1',
+    kind: 'plan',
+    policy_version: 'learning-policy-1.0',
+    recorded_at: '2026-10-28T00:00:01Z',
+    session_id: 's1'
+  };
+  const open: EvidenceRecord = {
+    id: 'open_s1',
+    kind: 'exposure-open',
+    policy_version: 'learning-policy-1.0',
+    recorded_at: '2026-10-28T00:00:02Z',
+    session_id: 's1',
+    characters: ['K'],
+    source: 'coaching',
+    presentation_id: 'p_s1',
+    started_at: null
+  };
+  const close: EvidenceRecord = {
+    id: 'close_s1',
+    kind: 'exposure-close',
+    policy_version: 'learning-policy-1.0',
+    recorded_at: '2026-10-28T00:00:03Z',
+    open_id: 'open_s1',
+    end_reason: 'completed',
+    last_exposure: {}
+  };
+  await guest.append([plan, open, close]);
+  await guest.setCheckpoint('s1', { version: 1, kind: 'guided', id: 's1' });
+  expect(await a.getImportStatus()).toEqual({ count: 2, blocked: false });
+  expect(await a.importUnclaimed(() => true)).toBe(2);
+  expect((await a.all()).map((r) => r.id)).toEqual(['one', 'two']);
+  await guest.setCheckpoint('s1', null);
+  expect(await a.getImportStatus()).toEqual({ count: 3, blocked: false });
+  expect(await a.importUnclaimed(() => true)).toBe(3);
+  expect((await a.all()).map((r) => r.id)).toEqual([
+    'one',
+    'two',
+    'plan_s1',
+    'open_s1',
+    'close_s1'
+  ]);
+});

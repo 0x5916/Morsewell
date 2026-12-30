@@ -130,7 +130,7 @@
   const structuredDataScripts = $derived(
     data.seo.structuredData.map((schema) => {
       // eslint-disable-next-line no-useless-escape -- Svelte ends script blocks at a literal closing script tag
-      return `<script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
+      return `<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}<\/script>`;
     })
   );
 
@@ -146,17 +146,8 @@
     clearPrePaintHint('auth');
   });
 
-  $effect(() => {
-    if (!$user) {
-      reconciledSettingsForSession = null;
-      return;
-    }
-
-    const session = getAuthSession();
-    if (reconciledSettingsForSession === session.generation) return;
-    reconciledSettingsForSession = session.generation;
+  function reconcileAccountSettings() {
     const current = scope.capture();
-
     void reconcileSettingsWithServer({
       maxLesson: LESSONS.length,
       // A static build cannot read the stored preference while prerendering,
@@ -168,6 +159,18 @@
     }).catch(() => {
       // Keep app startup/login resilient if reconciliation fails.
     });
+  }
+
+  $effect(() => {
+    if (!$user) {
+      reconciledSettingsForSession = null;
+      return;
+    }
+
+    const session = getAuthSession();
+    if (reconciledSettingsForSession === session.generation) return;
+    reconciledSettingsForSession = session.generation;
+    reconcileAccountSettings();
   });
 
   restoreAppearance();
@@ -318,7 +321,13 @@
   });
 </script>
 
-<svelte:window onstorage={handleStorage} onbeforeunload={handlePendingTrainingUnload} />
+<svelte:window
+  onstorage={handleStorage}
+  onbeforeunload={handlePendingTrainingUnload}
+  ononline={() => {
+    if ($user) reconcileAccountSettings();
+  }}
+/>
 
 <svelte:head>
   <title>{data.seo.title}</title>

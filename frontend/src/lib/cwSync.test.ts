@@ -377,3 +377,19 @@ it('clamps effective speed to character speed when saving and reading CW setting
   expect(saved).toMatchObject({ char_wpm: 12, eff_wpm: 12 });
   expect(readClientCwSettings()).toMatchObject({ char_wpm: 12, eff_wpm: 12 });
 });
+
+it('stamps server updated_at directly on CW pull without a transient current timestamp', async () => {
+  const cwUpdatedKey = `${CW_STORAGE_KEYS.cwSettingsUpdatedAt}.account.${ALICE_ID}`;
+  const writes: string[] = [];
+  const origSet = localStorage.setItem;
+  localStorage.setItem = (key: string, value: string) => {
+    if (key === cwUpdatedKey) writes.push(value);
+    origSet(key, value);
+  };
+  await reconcileSettingsWithServer({
+    maxLesson: 40,
+    fallbackLanguagePreference: 'en',
+    onLocale: vi.fn()
+  });
+  expect(writes).toEqual([settings.cw_settings.updated_at]);
+});

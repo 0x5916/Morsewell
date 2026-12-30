@@ -44,7 +44,7 @@ async function jsonResponse(response: Response): Promise<unknown> {
   throw new TrainingSyncError(
     code,
     retryAfterMs,
-    response.status >= 400 && response.status < 500 && ![401, 410, 429].includes(response.status)
+    response.status === 400 || response.status === 422
   );
 }
 

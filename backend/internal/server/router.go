@@ -16,7 +16,6 @@ import (
 	handlers "morsewell/internal/handlers/v1"
 	v2handlers "morsewell/internal/handlers/v2"
 	"morsewell/internal/middlewares"
-	"morsewell/internal/models"
 	"morsewell/internal/utils"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +25,7 @@ import (
 func responseHeaders(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
+	c.Header("X-Robots-Tag", "noindex, nofollow")
 }
 
 func noStore(c *gin.Context) {
@@ -112,7 +112,7 @@ func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, li
 	user := protected.Group("/user")
 	user.GET("/me", userHandler.GetUserInfo)
 	user.PUT("/callsign", userHandler.UpdateCallSign)
-	user.PUT("/password", userHandler.UpdatePassword)
+	user.PUT("/password", middlewares.AuthRequestLimit(authlimits.Login, limiter, proxies), userHandler.UpdatePassword)
 
 	progressHandler := handlers.ProgressHandler{DB: db}
 	user.DELETE("/progress", progressHandler.Reset)
@@ -136,11 +136,6 @@ func routerV1Setup(engine *gin.Engine, db *gorm.DB, work *utils.PasswordWork, li
 	forumProtected.POST("/threads/:id/replies", middlewares.VerifiedRequired(), forumCreateRateLimit, forumHandler.CreateReply)
 	forumProtected.DELETE("/threads/:id", forumHandler.DeleteThread)
 	forumProtected.DELETE("/replies/:id", forumHandler.DeleteReply)
-
-	protected.GET("/hello", func(c *gin.Context) {
-		user := c.MustGet("user").(*models.User)
-		c.JSON(http.StatusOK, common.MessageResponse{Message: "Hello, authenticated user {" + user.Username + "}!"})
-	})
 }
 
 // RouterV2Setup retains temporary aliases for clients migrating to /v1/training.

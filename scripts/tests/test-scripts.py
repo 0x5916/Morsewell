@@ -266,6 +266,7 @@ def check_public_config(tmp):
 
 def check_production_urls(tmp):
     env = clean_env({"MORSEWELL_EXPECT_ENV": "production"})
+    test_env = clean_env({"MORSEWELL_EXPECT_ENV": "test"})
     path = os.path.join(tmp, "production.env")
     write(path, valid_env_text(CORS_ORIGINS="https://one.example, https://two.example"))
     script("check-env.sh", "--env-file", path, env=env)
@@ -273,10 +274,18 @@ def check_production_urls(tmp):
         write(path, valid_env_text(PUBLIC_API_BASE=api))
         result = script("check-env.sh", "--env-file", path, env=env, expect=1)
         contains(result.stderr, "PUBLIC_API_BASE must use https", "production API")
-        script("check-env.sh", "--env-file", path, env=clean_env({"MORSEWELL_EXPECT_ENV": "test"}))
+        write(path, valid_env_text(PUBLIC_API_BASE=api, PUBLIC_TEST_ENVIRONMENT="true"))
+        script("check-env.sh", "--env-file", path, env=test_env)
     write(path, valid_env_text(CORS_ORIGINS="https://one.example, http://two.example"))
     result = script("check-env.sh", "--env-file", path, env=env, expect=1)
     contains(result.stderr, "every CORS_ORIGINS entry must use https", "production CORS")
+    write(path, valid_env_text(PUBLIC_TEST_ENVIRONMENT="true"))
+    result = script("check-env.sh", "--env-file", path, env=env, expect=1)
+    contains(result.stderr, "PUBLIC_TEST_ENVIRONMENT must not be true", "production test flag")
+    for flag in ("", "false"):
+        write(path, valid_env_text(PUBLIC_TEST_ENVIRONMENT=flag))
+        result = script("check-env.sh", "--env-file", path, env=test_env, expect=1)
+        contains(result.stderr, "PUBLIC_TEST_ENVIRONMENT must be true", "test env flag")
 
 
 def check_check_env_rejections(_tmp):

@@ -207,12 +207,15 @@ export function readClientCwSettings(): CWSettings {
   }
 }
 
-export function saveClientCwSettings(settings: CWSettings): CWSettings {
+export function saveClientCwSettings(
+  settings: CWSettings,
+  updatedAt: string = nowIso()
+): CWSettings {
   const normalized = normalizeClientCwSettings(settings);
 
   storageSet(accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY), JSON.stringify(normalized));
 
-  touchLocalCwSettingsUpdatedAt();
+  touchLocalCwSettingsUpdatedAt(updatedAt);
   // Sound settings are the learning-policy profile input: a change can alter
   // recommendation eligibility and evidence classification.
   notifyTrainingDataChange(getTrainingOwner(), true, 'settings', true);
@@ -305,10 +308,7 @@ export async function reconcileSettingsWithServer(args: {
     await saveCWSettings(localCw);
     assertAuthSessionCurrent(session);
   } else if (serverCwUpdatedAt > localCwUpdatedAt) {
-    saveClientCwSettings(serverCw);
-    if (settings.cw_settings.updated_at && serverCwUpdatedAt > 0) {
-      touchLocalCwSettingsUpdatedAt(settings.cw_settings.updated_at);
-    }
+    saveClientCwSettings(serverCw, settings.cw_settings.updated_at);
   }
 
   // Ignore a settings snapshot overtaken by a language choice.

@@ -42,25 +42,6 @@ function object(value: unknown): value is Record<string, unknown> {
 export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Promise<void> {
   const repo = ports.repository;
   current(ports);
-  // Deleted local records cannot be recovered from an incremental feed: the
-  // retained cursor already passed them. Ask for a full re-download instead.
-  const needsRepair = await repo.needsFullResync();
-  let skipDownload = false;
-  if (needsRepair) {
-    const state = await repo.getHistoryState();
-    current(ports);
-    // Automatic rounds attempt one repair per watermark; a manual refresh may
-    // retry it. Once an automatic attempt has run, later automatic rounds must
-    // not start another cursor-less download (a failed/unrecoverable repair
-    // would otherwise re-download the whole ledger on every wake while the
-    // ledger stays incomplete).
-    if (!state.repairAttempted || ports.force) {
-      await repo.beginRepair(state.completedRecordCount ?? 0);
-      current(ports);
-    } else {
-      skipDownload = true;
-    }
-  }
   const clientId = await repo.clientId();
   current(ports);
   const attempted = new Set<string>();
@@ -120,72 +101,93 @@ export async function synchronizeLearningEvidence(ports: EvidenceSyncPorts): Pro
     current(ports);
     await repo.acknowledge(accepted);
   }
-  if (skipDownload) return;
-  let reset = false;
-  // Only a server-mandated reset makes a cursor-less feed authoritative for the
-  // ledger's completeness watermark.
-  let serverAuthoritativeReset = false;
-  for (;;) {
+  // Deleted local records cannot be recovered from an incremental feed: the
+  // retained cursor already passed them. Run repair only after uploads settle
+  // so a transient upload failure cannot consume the single automatic attempt.
+  const needsRepair = await repo.needsFullResync();
+  let skipDownload = false;
+  if (needsRepair) {
+    const state = await repo.getHistoryState();
     current(ports);
-    const cursor = await repo.getCursor();
-    current(ports);
-    let body: unknown;
-    try {
-      body = await responseBody(
-        await ports.request(
-          `/training/learning-evidence/changes?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
-        )
-      );
-    } catch (error) {
+    // Automatic rounds attempt one repair per watermark; a manual refresh may
+    // retry it. Once an automatic attempt has run, later automatic rounds must
+    // not start another cursor-less download (a failed/unrecoverable repair
+    // would otherwise re-download the whole ledger on every wake while the
+    // ledger stays incomplete).
+    if (!state.repairAttempted || ports.force) {
+      await repo.beginRepair(state.completedRecordCount ?? 0);
+      current(ports);
+    } else {
+      skipDownload = true;
+    }
+  }
+  if (!skipDownload) {
+    let reset = false;
+    // Only a server-mandated reset makes a cursor-less feed authoritative for the
+    // ledger's completeness watermark.
+    let serverAuthoritativeReset = false;
+    for (;;) {
+      current(ports);
+      const cursor = await repo.getCursor();
+      current(ports);
+      let body: unknown;
+      try {
+        body = await responseBody(
+          await ports.request(
+            `/training/learning-evidence/changes?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+          )
+        );
+      } catch (error) {
+        current(ports);
+        if (
+          error instanceof EvidenceSyncError &&
+          error.code === 'LEARNING_EVIDENCE_CURSOR_RESET_REQUIRED' &&
+          !reset
+        ) {
+          await repo.resetCursor(cursor);
+          reset = true;
+          serverAuthoritativeReset = true;
+          continue;
+        }
+        throw error;
+      }
       current(ports);
       if (
-        error instanceof EvidenceSyncError &&
-        error.code === 'LEARNING_EVIDENCE_CURSOR_RESET_REQUIRED' &&
-        !reset
-      ) {
-        await repo.resetCursor(cursor);
-        reset = true;
-        serverAuthoritativeReset = true;
-        continue;
-      }
-      throw error;
-    }
-    current(ports);
-    if (
-      !object(body) ||
-      !Array.isArray(body.changes) ||
-      typeof body.next_cursor !== 'string' ||
-      !body.next_cursor ||
-      typeof body.has_more !== 'boolean'
-    )
-      throw new EvidenceSyncError('INVALID_EVIDENCE_PAGE');
-    const changes: EvidenceChange[] = [];
-    let last = 0n;
-    for (const item of body.changes) {
-      if (
-        !object(item) ||
-        typeof item.revision !== 'string' ||
-        !/^\d+$/.test(item.revision) ||
-        BigInt(item.revision) <= last ||
-        !isEvidenceRecord(item.record) ||
-        item.kind !== item.record.kind
+        !object(body) ||
+        !Array.isArray(body.changes) ||
+        typeof body.next_cursor !== 'string' ||
+        !body.next_cursor ||
+        typeof body.has_more !== 'boolean'
       )
-        throw new EvidenceSyncError('INVALID_EVIDENCE_CHANGE');
-      last = BigInt(item.revision);
-      changes.push({ revision: item.revision, kind: item.record.kind, record: item.record });
+        throw new EvidenceSyncError('INVALID_EVIDENCE_PAGE');
+      const changes: EvidenceChange[] = [];
+      let last = 0n;
+      for (const item of body.changes) {
+        if (
+          !object(item) ||
+          typeof item.revision !== 'string' ||
+          !/^\d+$/.test(item.revision) ||
+          BigInt(item.revision) <= last ||
+          !isEvidenceRecord(item.record) ||
+          item.kind !== item.record.kind
+        )
+          throw new EvidenceSyncError('INVALID_EVIDENCE_CHANGE');
+        last = BigInt(item.revision);
+        changes.push({ revision: item.revision, kind: item.record.kind, record: item.record });
+      }
+      if (body.has_more && (!changes.length || body.next_cursor === cursor))
+        throw new EvidenceSyncError('STALLED_EVIDENCE_CURSOR');
+      current(ports);
+      // Commit the completion marker in the same transaction as the final page.
+      await repo.applyPage(
+        changes,
+        body.next_cursor,
+        cursor,
+        !body.has_more,
+        serverAuthoritativeReset
+      );
+      if (!body.has_more) break;
     }
-    if (body.has_more && (!changes.length || body.next_cursor === cursor))
-      throw new EvidenceSyncError('STALLED_EVIDENCE_CURSOR');
-    current(ports);
-    // Commit the completion marker in the same transaction as the final page.
-    await repo.applyPage(
-      changes,
-      body.next_cursor,
-      cursor,
-      !body.has_more,
-      serverAuthoritativeReset
-    );
-    if (!body.has_more) break;
   }
   if (deferred) {
     // Retry only while retryable or newly added work remains. A permanent

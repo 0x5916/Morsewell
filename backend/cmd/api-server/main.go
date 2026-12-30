@@ -78,6 +78,7 @@ func serve() {
 	}
 
 	r := gin.New()
+	_ = r.SetTrustedProxies(nil)
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{handlers.UnsubscribePath}}), gin.Recovery())
 
 	if err := utils.RegisterCustomValidators(); err != nil {

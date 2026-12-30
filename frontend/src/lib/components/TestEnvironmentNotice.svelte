@@ -6,6 +6,7 @@
   import {
     isTestEnvironmentEnabled,
     officialSiteHost,
+    parseOfficialSiteUrl,
     TEST_ENVIRONMENT_NOTICE_STORAGE_KEY
   } from '../test-environment';
   import * as m from '#lib/paraglide/messages.js';
@@ -37,11 +38,18 @@
     writeStorage('session', TEST_ENVIRONMENT_NOTICE_STORAGE_KEY, '1');
   }
 
-  const officialHost = $derived(officialSiteHost(officialUrl));
+  const safeOfficialUrl = $derived.by(() => {
+    try {
+      return parseOfficialSiteUrl(officialUrl);
+    } catch {
+      return 'https://morsewell.com';
+    }
+  });
+  const officialHost = $derived(officialSiteHost(safeOfficialUrl));
 </script>
 
 {#snippet noticeActions()}
-  <a class="btn-primary" href={officialUrl} onclick={dismiss}
+  <a class="btn-primary" href={safeOfficialUrl} onclick={dismiss}
     >{m.test_notice_primary({ domain: officialHost })}</a
   >
   <button type="button" class="btn-ghost" onclick={dismiss}>{m.test_notice_continue()}</button>
