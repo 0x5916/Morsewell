@@ -54,8 +54,10 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
   let current: EvidencePresentation | null = null;
   let outputVolume = 1;
   let active = false,
+    paused = false,
     disposed = false,
     generation = 0;
+  let deferredPlay: { expected: number; plan: AudioPlan } | null = null;
   let queue: Promise<void> = Promise.resolve();
   let open: {
     id: string;
@@ -109,6 +111,8 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
         if (current) current.interrupted = true;
         options.onError?.(error);
         active = false;
+        paused = false;
+        deferredPlay = null;
         emit('error');
       }
     });
@@ -131,6 +135,8 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
   const unsubscribe = base.subscribe((event) => {
     if (event === 'error') {
       active = false;
+      paused = false;
+      deferredPlay = null;
       if (current) current.interrupted = true;
       const stopped = base.stop({ notify: false });
       void enqueue(async () => {
@@ -146,6 +152,8 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
       await close('completed');
       if (!disposed && expected === generation) {
         active = false;
+        paused = false;
+        deferredPlay = null;
         emit('ended');
       }
     });
@@ -170,6 +178,8 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
       current = presentation;
     }
     active = true;
+    paused = false;
+    deferredPlay = null;
     // Silencing and AudioContext unlock happen synchronously on the initiating gesture.
     const stopped = base.isActive() ? base.stop({ notify: false }) : Promise.resolve();
     void stopped.catch(() => {});
@@ -226,6 +236,10 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
           }
           return;
         }
+        if (paused) {
+          deferredPlay = { expected, plan };
+          return;
+        }
         if (presentation) presentation.startedAt = clock();
         active = true;
         base.play(outputVolume === plan.volume ? plan : { ...plan, volume: outputVolume });
@@ -234,6 +248,8 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
         await base.stop({ notify: false });
         await close('stopped');
         active = false;
+        paused = false;
+        deferredPlay = null;
         throw error;
       }
     });
@@ -242,6 +258,8 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
     const stoppedGeneration = ++generation;
     const wasActive = active;
     active = false;
+    paused = false;
+    deferredPlay = null;
     if (current && wasActive) current.interrupted = true;
     const stopped = base.stop({ notify: false });
     void stopped.catch(() => {});
@@ -261,14 +279,27 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
     },
     prepare: () => base.prepare?.() ?? Promise.resolve(),
     pause: async () => {
-      if (current && active) current.interrupted = true;
-      if (active && !base.isActive()) {
-        await stop();
+      if (!active || disposed) return;
+      if (current) current.interrupted = true;
+      paused = true;
+      if (base.isActive()) await base.pause();
+    },
+    resume: async () => {
+      if (!active || disposed) return;
+      paused = false;
+      const pending = deferredPlay;
+      deferredPlay = null;
+      if (pending && pending.expected === generation && !base.isActive()) {
+        if (current) current.startedAt = clock();
+        base.play(
+          outputVolume === pending.plan.volume
+            ? pending.plan
+            : { ...pending.plan, volume: outputVolume }
+        );
         return;
       }
-      await base.pause();
+      await base.resume();
     },
-    resume: () => base.resume(),
     stop,
     async dispose() {
       if (disposed) return;
@@ -287,7 +318,7 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
       };
     },
     isActive: () => active || base.isActive(),
-    isPaused: () => base.isPaused(),
+    isPaused: () => paused || base.isPaused(),
     elapsed: () => base.elapsed(),
     presentation: () => current,
     flush: () => queue

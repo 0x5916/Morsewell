@@ -336,6 +336,15 @@ html:not([data-auth-hint='present'], [data-home-hint='history'])
 }
 
 @media (width < 960px) {
+  .page-wrapper {
+    --bottom-nav-height: calc(3.25rem + 1px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .page-wrapper:has(> .page-content--home .welcome),
+  .page-wrapper:has(> .page-content--session) {
+    --bottom-nav-height: 0px;
+  }
+
   .navbar {
     display: none;
   }
@@ -623,6 +632,10 @@ html[data-home-hint='history'] .page-content:has(.welcome) {
   flex: 1 1 0;
 }
 @media (width < 960px) {
+  html[data-auth-hint='present'] .page-wrapper:has(> .page-content--home .welcome),
+  html[data-home-hint='history'] .page-wrapper:has(> .page-content--home .welcome) {
+    --bottom-nav-height: calc(3.25rem + 1px + env(safe-area-inset-bottom, 0px));
+  }
   html[data-auth-hint='present'] .page-wrapper:has(> .page-content--home .welcome) > .navbar,
   html[data-home-hint='history'] .page-wrapper:has(> .page-content--home .welcome) > .navbar {
     display: none;

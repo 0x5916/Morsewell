@@ -397,7 +397,10 @@
   </Dropdown>
 {/snippet}
 
-<div class="page-wrapper" style:--bottom-nav-height={`${bottomNavHeight}px`}>
+<div
+  class="page-wrapper"
+  style:--bottom-nav-height={bottomNavHeight > 0 ? `${bottomNavHeight}px` : undefined}
+>
   {#if !isTrainingSession}
     <a class="skip-link" href="#main-content">{m.nav_skip_to_content()}</a>
     <nav class="navbar" aria-label={m.nav_primary()}>

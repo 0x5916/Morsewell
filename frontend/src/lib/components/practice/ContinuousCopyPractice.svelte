@@ -881,11 +881,13 @@
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
+    max-width: 100%;
     gap: 0.5rem;
   }
   .lesson-stepper {
     display: inline-flex;
-    align-items: center;
+    align-items: stretch;
+    max-width: 100%;
     border: 1px solid var(--border-card);
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
@@ -893,11 +895,12 @@
   }
   .stepper-btn {
     appearance: none;
+    flex: none;
     border: 0;
     background: transparent;
     color: var(--text-primary);
-    min-width: 2.75rem;
-    min-height: 2.75rem;
+    min-width: min(2.75rem, 48px);
+    min-height: min(2.75rem, 48px);
     display: grid;
     place-items: center;
     font-family: var(--font-mono);
@@ -917,8 +920,12 @@
     cursor: not-allowed;
   }
   .stepper-readout {
-    min-width: 5.5rem;
-    padding: 0 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-width: min(5.5rem, 100px);
+    padding: var(--space-1) 0.5rem;
     text-align: center;
     font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
@@ -926,12 +933,11 @@
     font-weight: 600;
     color: var(--text-primary);
     border-inline: 1px solid var(--border);
-    line-height: 2.75rem;
-    white-space: nowrap;
+    line-height: 1.25;
   }
   .scope-all-btn {
     appearance: none;
-    min-height: 2.75rem;
+    min-height: min(2.75rem, 48px);
     padding: 0 0.75rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-card);

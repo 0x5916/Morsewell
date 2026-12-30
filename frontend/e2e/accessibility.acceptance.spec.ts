@@ -32,7 +32,7 @@ test('keyboard-only practice starts, checks, and closes the result', async ({ pa
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(answer).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Another passage', exact: true })).toBeFocused();
 
   const review = page.getByRole('button', { name: 'Review', exact: true });
   await review.press('Enter');
@@ -72,7 +72,9 @@ for (const { input, viewport, colorScheme } of [
 
       await expect(dialog).toHaveCount(0);
       await expect(page).toHaveURL(/\/en\/morse\/practice$/);
-      await expect(answer).toBeFocused();
+      await expect(
+        page.getByRole('button', { name: 'Another passage', exact: true })
+      ).toBeFocused();
     });
   });
 }

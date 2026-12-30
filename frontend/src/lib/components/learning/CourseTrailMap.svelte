@@ -240,7 +240,6 @@
     const el = canvasEl;
     if (!el) return;
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const measure = () => {
       const next = el.clientWidth;
       if (next > 0) trailWidth = next;
@@ -249,20 +248,10 @@
     measure();
     if (typeof ResizeObserver === 'undefined') return;
 
-    const observer = new ResizeObserver(() => {
-      if (untrack(() => trailWidth) === 0) {
-        measure();
-        return;
-      }
-      clearTimeout(timer);
-      timer = setTimeout(measure, 120);
-    });
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
 
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   });
 
   $effect(() => {

@@ -256,7 +256,7 @@ it('does not emit ended from a stale stop after a replacement play starts', asyn
   await f.engine.dispose();
 });
 
-it('cancels a pending IDB-queued play when pause is called before playback starts', async () => {
+it('holds a pending IDB-queued play paused until resumed without leaking audio', async () => {
   const f = await fixture();
   let releaseOpen!: () => void;
   const append = f.repo.append.bind(f.repo);
@@ -268,12 +268,19 @@ it('cancels a pending IDB-queued play when pause is called before playback start
   f.engine.subscribe((event) => events.push(event));
   f.engine.play(plan);
   await vi.waitFor(() => expect(releaseOpen).toBeTypeOf('function'));
-  const pausing = f.engine.pause();
+  await f.engine.pause();
+  expect(f.engine.isActive()).toBe(true);
+  expect(f.engine.isPaused()).toBe(true);
   releaseOpen();
-  await pausing;
   await f.engine.flush();
   expect(f.base.play).not.toHaveBeenCalled();
   expect(f.base.pause).not.toHaveBeenCalled();
+  expect(events).toEqual([]);
+  await f.engine.resume();
+  expect(f.engine.isPaused()).toBe(false);
+  expect(f.base.play).toHaveBeenCalledTimes(1);
+  f.finish();
+  await f.engine.flush();
   expect(events).toEqual(['ended']);
   await f.engine.dispose();
 });
