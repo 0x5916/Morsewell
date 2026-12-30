@@ -53,7 +53,6 @@
   }
 
   function playPrompt() {
-    if (playing === 'warmup') return;
     playButton.focus({ preventScroll: true });
     if (!prompt || answer) prompt = choices[Math.floor(Math.random() * choices.length)];
     answer = '';
@@ -161,24 +160,12 @@
       </div>
     </div>
     {#if answer && answer !== prompt}
-      <button
-        class="btn-ghost"
-        aria-disabled={playing === 'warmup'}
-        onclick={() => {
-          if (playing !== 'warmup') listen(prompt, 'warmup');
-        }}
-      >
+      <button class="btn-ghost" onclick={() => listen(prompt, 'warmup')}>
         <Volume2 size={18} aria-hidden="true" />{m.lesson_feedback_expected({ character: prompt })}
       </button>
     {/if}
     <div role="group" aria-labelledby="warmup-title">
-      <button
-        bind:this={playButton}
-        class="btn-cta"
-        onkeydown={handleKey}
-        onclick={playPrompt}
-        aria-disabled={playing === 'warmup'}
-      >
+      <button bind:this={playButton} class="btn-cta" onkeydown={handleKey} onclick={playPrompt}>
         {#if playing === 'warmup'}
           <Volume2 size={18} aria-hidden="true" />{m.check_playing()}
         {:else}

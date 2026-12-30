@@ -55,6 +55,7 @@ export function generateTimedLesson(
     throw new RangeError('Lesson must be a positive safe integer');
   if (!Number.isFinite(charWpm) || charWpm <= 0 || !Number.isFinite(effWpm) || effWpm <= 0)
     throw new RangeError('Morse speeds must be positive and finite');
+  if (effWpm > charWpm) throw new RangeError('Effective speed cannot exceed character speed');
   if (groupSize !== null) requireGroupSize(groupSize);
 
   let result = '';

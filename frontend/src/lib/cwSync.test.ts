@@ -371,3 +371,9 @@ it('isolates practice choices by owner but shares device volume including mute',
   clearPracticeLesson();
   expect(readPracticeSetup(39)).toEqual({ initialMode: 'words', lesson: 1 });
 });
+
+it('clamps effective speed to character speed when saving and reading CW settings', () => {
+  const saved = saveClientCwSettings({ char_wpm: 12, eff_wpm: 25, freq: 600, start_delay: 0.5 });
+  expect(saved).toMatchObject({ char_wpm: 12, eff_wpm: 12 });
+  expect(readClientCwSettings()).toMatchObject({ char_wpm: 12, eff_wpm: 12 });
+});

@@ -230,3 +230,71 @@ it('bounds a suspended preparation and retains its canonical first-delivery depe
   expect(first).toMatchObject({ valid: false, interrupted: true });
   await engine.dispose();
 });
+
+it('does not emit ended from a stale stop after a replacement play starts', async () => {
+  const f = await fixture();
+  const events: string[] = [];
+  f.engine.subscribe((event) => events.push(event));
+  f.engine.play(plan);
+  await f.engine.flush();
+  let releaseClose!: () => void;
+  const append = f.repo.append.bind(f.repo);
+  vi.spyOn(f.repo, 'append').mockImplementationOnce(async (records) => {
+    await new Promise<void>((r) => (releaseClose = r));
+    await append(records);
+  });
+  const stopping = f.engine.stop();
+  await vi.waitFor(() => expect(releaseClose).toBeTypeOf('function'));
+  f.engine.play(buildAudioPlan('M', { charWpm: 20, effWpm: 12 }));
+  releaseClose();
+  await stopping;
+  await f.engine.flush();
+  expect(events).toEqual([]);
+  f.finish();
+  await f.engine.flush();
+  expect(events).toEqual(['ended']);
+  await f.engine.dispose();
+});
+
+it('cancels a pending IDB-queued play when pause is called before playback starts', async () => {
+  const f = await fixture();
+  let releaseOpen!: () => void;
+  const append = f.repo.append.bind(f.repo);
+  vi.spyOn(f.repo, 'append').mockImplementationOnce(async (records) => {
+    await new Promise<void>((r) => (releaseOpen = r));
+    await append(records);
+  });
+  const events: string[] = [];
+  f.engine.subscribe((event) => events.push(event));
+  f.engine.play(plan);
+  await vi.waitFor(() => expect(releaseOpen).toBeTypeOf('function'));
+  const pausing = f.engine.pause();
+  releaseOpen();
+  await pausing;
+  await f.engine.flush();
+  expect(f.base.play).not.toHaveBeenCalled();
+  expect(f.base.pause).not.toHaveBeenCalled();
+  expect(events).toEqual(['ended']);
+  await f.engine.dispose();
+});
+
+it('routes zero-character plans through the queue and ignores subscriptions after dispose', async () => {
+  const f = await fixture();
+  const events: string[] = [];
+  f.engine.subscribe((event) => events.push(event));
+  f.engine.play(plan);
+  await f.engine.flush();
+  const first = f.engine.presentation();
+  f.engine.play(buildAudioPlan(' ! ', { charWpm: 20, effWpm: 12 }));
+  await f.engine.flush();
+  expect(first).toMatchObject({ interrupted: true, valid: false });
+  expect(f.base.play).toHaveBeenCalledTimes(2);
+  f.finish();
+  await f.engine.flush();
+  expect(events).toEqual(['ended']);
+  await f.engine.dispose();
+  const late = vi.fn();
+  const unsub = f.engine.subscribe(late);
+  unsub();
+  expect(late).not.toHaveBeenCalled();
+});

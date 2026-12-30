@@ -159,7 +159,11 @@ export class GuidedSessionController {
       // Closing an older context may notify after another playback starts.
       if (event === 'error') {
         this.feedbackCharacter = null;
-        this.#dispatch({ type: 'audio-error', error: 'Audio or evidence storage failed' });
+        if (this.phase === 'feedback') {
+          this.feedbackAudioError = 'Audio or evidence storage failed';
+        } else {
+          this.#dispatch({ type: 'audio-error', error: 'Audio or evidence storage failed' });
+        }
       }
       if (event === 'ended' && !this.#audioEngine.isActive()) {
         this.onAudioEnded();
@@ -257,9 +261,12 @@ export class GuidedSessionController {
       this.#saveCheckpoint();
     }
   }
+  #stopAudio(): void {
+    void this.#audioEngine.stop({ notify: false }).catch(() => {});
+  }
   suspend() {
     this.pause();
-    void this.#audioEngine.stop({ notify: false });
+    this.#stopAudio();
     this.#saveCheckpoint();
   }
 
@@ -330,7 +337,7 @@ export class GuidedSessionController {
       this.#audioEngine.play(plan);
       if (!feedback) this.#onPromptPlayback?.(prompt);
     } catch (err) {
-      void this.#audioEngine.stop({ notify: false });
+      this.#stopAudio();
       const msg = err instanceof Error ? err.message : 'Audio playback error';
       if (feedback) {
         this.feedbackCharacter = null;
@@ -460,7 +467,7 @@ export class GuidedSessionController {
   }
 
   #stopFeedback(): void {
-    if (this.feedbackCharacter) void this.#audioEngine.stop({ notify: false });
+    if (this.feedbackCharacter) this.#stopAudio();
     this.feedbackCharacter = null;
     this.feedbackAudioError = null;
   }
@@ -515,23 +522,15 @@ export class GuidedSessionController {
 
   pause(): void {
     this.#stopFeedback();
-    if (this.#deferredFeedback && this.phase === 'playing') {
+    if (this.phase === 'playing') {
       // Cancel even a sound waiting for its evidence write or AudioContext to unlock.
-      void this.#audioEngine.stop({ notify: false });
-    } else if (this.#audioEngine.isActive() && !this.#audioEngine.isPaused()) {
-      void this.#audioEngine.pause();
+      this.#stopAudio();
     }
     if (this.phase === 'answering') this.#pausedAnswerAt = this.#clock();
     this.#dispatch({ type: 'pause' });
   }
 
   resume(): void {
-    if (this.state.pausedFromPhase === 'playing') {
-      // The state machine returns to ready, so discard the interrupted tone.
-      void this.#audioEngine.stop({ notify: false });
-    } else if (this.#audioEngine.isPaused()) {
-      void this.#audioEngine.resume();
-    }
     const pausedForMs =
       this.#pausedAnswerAt === null ? 0 : Math.max(0, this.#clock() - this.#pausedAnswerAt);
     this.#pausedAnswerAt = null;
@@ -540,7 +539,7 @@ export class GuidedSessionController {
 
   abandon(): void {
     this.#stopFeedback();
-    void this.#audioEngine.stop({ notify: false });
+    this.#stopAudio();
     this.#dispatch({ type: 'abandon' });
   }
 

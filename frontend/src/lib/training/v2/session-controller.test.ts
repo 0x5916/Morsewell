@@ -239,6 +239,33 @@ describe('Guided Session Controller (Svelte 5 runes)', () => {
     controller.dispose();
   });
 
+  it('surfaces asynchronous audio errors during feedback audition and swallows stop rejections', async () => {
+    const audio = createFakeAudioEngine();
+    vi.mocked(audio.stop).mockRejectedValue(new Error('clock uncertain'));
+    const controller = new GuidedSessionController({
+      step: 1,
+      prompts: [createMockPrompt('first', 'K')],
+      audioEngine: audio,
+      attemptRepo: createFakeAttemptRepo(),
+      sessionRepo: createFakeSessionRepo()
+    });
+    await controller.start();
+    controller.play();
+    controller.pause();
+    controller.resume();
+    controller.play();
+    audio.finish();
+    controller.submitAnswer('M', 'grid');
+    controller.playFeedback('K');
+    for (const listener of audio.listeners) listener('error');
+    expect(controller.phase).toBe('feedback');
+    expect(controller.feedbackCharacter).toBeNull();
+    expect(controller.feedbackAudioError).toBe('Audio or evidence storage failed');
+    controller.abandon();
+    await Promise.resolve();
+    await controller.dispose();
+  });
+
   it('initializes and saves session record on start', async () => {
     const currentTime = 1000;
     const fakeAudio = createFakeAudioEngine();
@@ -334,7 +361,7 @@ describe('Guided Session Controller (Svelte 5 runes)', () => {
     // Browser tab backgrounded
     controller.handleVisibilityChange(true);
     expect(controller.phase).toBe('paused');
-    expect(fakeAudio.pause).toHaveBeenCalled();
+    expect(fakeAudio.stop).toHaveBeenCalledWith({ notify: false });
 
     // Browser tab foregrounded & resumed
     controller.resume();

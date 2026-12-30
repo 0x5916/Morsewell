@@ -853,7 +853,13 @@
       </label>
       <label class="field">
         <span class="label-text">{m.trainer_label_eff_wpm()}</span>
-        <input type="number" bind:value={effWpm} min="5" max="50" class="input" />
+        <input
+          type="number"
+          bind:value={effWpm}
+          min="5"
+          max={Number.isFinite(charWpm) ? Math.min(50, Math.max(5, charWpm)) : 50}
+          class="input"
+        />
       </label>
       <div class="field">
         <label class="label-text" for="settings-frequency">{m.trainer_label_freq()}</label>

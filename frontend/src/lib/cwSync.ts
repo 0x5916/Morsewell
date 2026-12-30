@@ -183,9 +183,10 @@ export function clearPracticeLesson() {
 }
 
 function normalizeClientCwSettings(raw: Partial<CWSettings> | null | undefined): CWSettings {
+  const char_wpm = clampNumber(raw?.char_wpm ?? DEFAULT_CW_SETTINGS.char_wpm, 5, 50);
   return {
-    char_wpm: clampNumber(raw?.char_wpm ?? DEFAULT_CW_SETTINGS.char_wpm, 5, 50),
-    eff_wpm: clampNumber(raw?.eff_wpm ?? DEFAULT_CW_SETTINGS.eff_wpm, 5, 50),
+    char_wpm,
+    eff_wpm: clampNumber(raw?.eff_wpm ?? DEFAULT_CW_SETTINGS.eff_wpm, 5, char_wpm),
     freq: clampNumber(raw?.freq ?? DEFAULT_CW_SETTINGS.freq, 300, 2000),
     start_delay: clampNumber(raw?.start_delay ?? DEFAULT_CW_SETTINGS.start_delay, 0, 10)
   };

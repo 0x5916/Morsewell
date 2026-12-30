@@ -44,30 +44,47 @@ export type AudioContextFactory = () => AudioContext;
 /**
  * Silent time kept on the timeline after the last tone. The oscillator's
  * `ended` event fires when it is rendered, but the sound reaches the speaker
- * one output latency later and `close()` discards whatever is still in flight.
- * Without this tail the end of the final tone is clipped, which is most
- * audible on a short last dot such as the end of R or S.
+ * one output latency later. Without this tail the end of the final tone can be
+ * clipped on a short last dot such as the end of R or S.
  */
 export const MIN_OUTPUT_TAIL = 0.15;
 
 /**
- * Silence before the first tone. A new AudioContext needs a moment before its
- * first samples reach the speaker, so a tone scheduled right at the start loses
- * its beginning: the first dot of S is barely heard and the first dash of K
- * sounds like a dot. Looping hides it because the context is warm by then.
+ * Minimum silence before the first tone on a cold AudioContext. A new context
+ * needs a moment before its first samples reach the speaker, so a tone right at
+ * the start loses its beginning. Warm reused contexts use a shorter lead-in.
  * `elapsed()` starts counting after this lead-in, so the clock is unchanged.
  */
 export const START_LEAD_IN = 0.2;
+
+const WARM_LEAD_IN = 0.025;
+const STOP_FADE = 0.005;
+const STOP_PAD = 0.006;
+const PAUSE_FADE_MS = 10;
 
 function usableSeconds(value: number | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-/** How long to keep the context alive after the last tone has been rendered. */
+/** How long to keep the oscillator alive after the last tone has been rendered. */
 function outputTail(audio: AudioContext): number {
   const reported = usableSeconds(audio.baseLatency) + usableSeconds(audio.outputLatency);
   return Math.max(MIN_OUTPUT_TAIL, reported + 0.05);
 }
+
+function startLeadIn(audio: AudioContext, warmed: boolean): number {
+  if (warmed) return WARM_LEAD_IN;
+  const reported = usableSeconds(audio.baseLatency) + usableSeconds(audio.outputLatency);
+  return Math.max(START_LEAD_IN, reported + 0.05);
+}
+
+function fadeOut(gain: AudioParam, now: number, current: number): void {
+  gain.cancelScheduledValues(now);
+  gain.setValueAtTime(current, now);
+  gain.linearRampToValueAtTime(0, now + STOP_FADE);
+}
+
+const waitFade = () => new Promise<void>((resolve) => setTimeout(resolve, PAUSE_FADE_MS));
 
 export interface WebAudioEngineOptions {
   /** Test seam; defaults to `new AudioContext()` on first play. */
@@ -79,9 +96,11 @@ export function createWebAudioEngine(options: WebAudioEngineOptions = {}): Audio
   const listeners = new Set<(event: AudioEngineEvent) => void>();
 
   let ctx: AudioContext | null = null;
+  let warmed = false;
   let oscillator: OscillatorNode | null = null;
   let envelope: GainNode | null = null;
   let outputGain: GainNode | null = null;
+  let currentVolume = 1;
   let ctxStartTime = 0;
   let generation = 0;
   let active = false;
@@ -89,14 +108,50 @@ export function createWebAudioEngine(options: WebAudioEngineOptions = {}): Audio
   let disposed = false;
   let endedNotified = true;
 
-  function notifyEnded(): void {
-    for (const listener of [...listeners]) listener('ended');
+  function notify(event: AudioEngineEvent): void {
+    for (const listener of [...listeners]) listener(event);
   }
 
-  async function stopInternal(notify: boolean): Promise<void> {
-    const hadPlayback = active || ctx !== null;
-    if (!hadPlayback) return;
+  function ensureContext(): AudioContext {
+    if (ctx && ctx.state === 'closed') {
+      ctx.onstatechange = null;
+      ctx = null;
+      warmed = false;
+    }
+    if (!ctx) {
+      const audio = createContext();
+      warmed = false;
+      audio.onstatechange = () => {
+        if (ctx !== audio || audio.state !== 'closed') return;
+        audio.onstatechange = null;
+        ctx = null;
+        warmed = false;
+        if (active && !disposed) {
+          active = false;
+          paused = false;
+          ++generation;
+          oscillator = null;
+          envelope = null;
+          outputGain = null;
+          endedNotified = true;
+          notify('error');
+        }
+      };
+      ctx = audio;
+    }
+    return ctx;
+  }
 
+  async function stopInternal(
+    notifyEnd: boolean,
+    options: { close?: boolean; fade?: boolean } = {}
+  ): Promise<void> {
+    const close = options.close ?? false;
+    const fade = options.fade ?? true;
+    const hadPlayback = active || oscillator !== null;
+    if (!hadPlayback && (!close || !ctx)) return;
+
+    const wasActive = active;
     active = false;
     paused = false;
     const stoppedGeneration = ++generation;
@@ -104,124 +159,190 @@ export function createWebAudioEngine(options: WebAudioEngineOptions = {}): Audio
     const oldOscillator = oscillator;
     const oldGain = outputGain;
     const oldEnvelope = envelope;
-    ctx = null;
     oscillator = null;
     outputGain = null;
     envelope = null;
+    if (close) {
+      ctx = null;
+      warmed = false;
+      if (audio) audio.onstatechange = null;
+    }
     // Close the notification window synchronously so a silent stop can never
-    // clobber the ended flag of a playback that starts while close() settles.
-    const shouldNotify = notify && !endedNotified;
+    // clobber the ended flag of a playback that starts while shutdown settles.
+    const shouldNotify = notifyEnd && !endedNotified;
     endedNotified = true;
-    // Context shutdown is asynchronous. Cut the output before a replacement
-    // can start, even if close() is delayed or fails.
-    oldGain?.disconnect();
-    oldEnvelope?.disconnect();
-    if (oldOscillator) {
-      oldOscillator.onended = null;
-      oldOscillator.disconnect();
-      try {
-        oldOscillator.stop(audio?.currentTime);
-      } catch {
-        // An oscillator that has already ended needs no further stop.
+
+    const disconnectOld = () => {
+      oldGain?.disconnect();
+      oldEnvelope?.disconnect();
+      oldOscillator?.disconnect();
+    };
+
+    const canFade = fade && wasActive && audio?.state === 'running' && oldGain !== null;
+    if (oldOscillator && canFade) {
+      const now = audio.currentTime;
+      fadeOut(oldGain.gain, now, currentVolume);
+      if (close) {
+        oldOscillator.onended = null;
+        try {
+          oldOscillator.stop(now + STOP_PAD);
+        } catch {
+          // An oscillator that has already ended needs no further stop.
+        }
+        await waitFade();
+        disconnectOld();
+      } else {
+        oldOscillator.onended = () => {
+          oldOscillator.onended = null;
+          disconnectOld();
+        };
+        try {
+          oldOscillator.stop(now + STOP_PAD);
+        } catch {
+          oldOscillator.onended = null;
+          disconnectOld();
+        }
+      }
+    } else {
+      if (oldOscillator) oldOscillator.onended = null;
+      disconnectOld();
+      if (oldOscillator) {
+        try {
+          oldOscillator.stop(audio?.currentTime);
+        } catch {
+          // An oscillator that has already ended needs no further stop.
+        }
       }
     }
-    try {
-      await audio?.close();
-    } catch {
-      // Closing an already-closed context is harmless.
+
+    if (close && audio) {
+      try {
+        await audio.close();
+      } catch {
+        // Closing an already-closed context is harmless.
+      }
     }
-    if (shouldNotify && !disposed && generation === stoppedGeneration) notifyEnded();
+    if (shouldNotify && !disposed && generation === stoppedGeneration) notify('ended');
   }
 
   function play(plan: AudioPlan): void {
     if (disposed) return;
-    if (active) void stopInternal(false);
+    if (active) void stopInternal(false, { fade: true });
 
     const gen = ++generation;
     endedNotified = false;
     active = true;
     paused = false;
+    currentVolume = Number.isFinite(plan.volume) ? Math.min(1, Math.max(0, plan.volume)) : 1;
 
-    const audio = ctx ?? createContext();
-    ctx = audio;
+    try {
+      const audio = ensureContext();
+      if ((audio.state as string) !== 'running') {
+        void audio.resume().catch(() => {
+          if (!disposed && gen === generation && active) {
+            void stopInternal(false, { fade: false });
+            notify('error');
+          }
+        });
+      }
 
-    const osc = audio.createOscillator();
-    oscillator = osc;
-    const gain = audio.createGain();
-    envelope = gain;
-    outputGain = audio.createGain();
-    osc.connect(gain);
-    gain.connect(outputGain);
-    outputGain.connect(audio.destination);
-    osc.frequency.value = plan.frequency;
+      const osc = audio.createOscillator();
+      oscillator = osc;
+      const gain = audio.createGain();
+      envelope = gain;
+      outputGain = audio.createGain();
+      osc.connect(gain);
+      gain.connect(outputGain);
+      outputGain.connect(audio.destination);
+      osc.frequency.value = plan.frequency;
 
-    // Match the original player: read the clock after graph setup and silence
-    // the oscillator immediately. A future zero leaves GainNode's default
-    // gain of 1 audible throughout the start delay.
-    const now = audio.currentTime;
-    outputGain.gain.setValueAtTime(plan.volume, now);
-    ctxStartTime = now + START_LEAD_IN;
-    const t0 = ctxStartTime + plan.startDelay;
-    gain.gain.setValueAtTime(0, now);
-    for (const event of plan.events) {
-      const start = t0 + event.start;
-      const end = start + event.duration;
-      gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(1, start + plan.fade);
-      gain.gain.setValueAtTime(1, end - plan.fade);
-      gain.gain.linearRampToValueAtTime(0, end);
+      // Read the clock after graph setup and silence the oscillator immediately.
+      // A future zero leaves GainNode's default gain of 1 audible during delay.
+      const now = audio.currentTime;
+      outputGain.gain.setValueAtTime(currentVolume, now);
+      ctxStartTime = now + startLeadIn(audio, warmed);
+      const t0 = ctxStartTime + plan.startDelay;
+      gain.gain.setValueAtTime(0, now);
+      for (const event of plan.events) {
+        const start = t0 + event.start;
+        const end = start + event.duration;
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(1, start + plan.fade);
+        gain.gain.setValueAtTime(1, end - plan.fade);
+        gain.gain.linearRampToValueAtTime(0, end);
+      }
+
+      osc.onended = () => {
+        // A callback from a replaced playback must never touch this one.
+        if (disposed || gen !== generation) return;
+        void stopInternal(true, { fade: false });
+      };
+
+      osc.start();
+      // The gain is already 0 after the last tone, so the extra time is silent.
+      osc.stop(t0 + plan.totalDuration + outputTail(audio));
+      warmed = true;
+    } catch (error) {
+      void stopInternal(false, { fade: false });
+      throw error;
     }
-
-    osc.onended = () => {
-      // A callback from a replaced playback must never touch this one.
-      if (disposed || gen !== generation) return;
-      void stopInternal(true);
-    };
-
-    osc.start();
-    // The gain is already 0 after the last tone, so the extra time is silent.
-    osc.stop(t0 + plan.totalDuration + outputTail(audio));
   }
 
   async function pause(): Promise<void> {
     if (disposed || !active || paused || !ctx) return;
     const audio = ctx;
     const gen = generation;
+    if (audio.state === 'running' && outputGain) {
+      fadeOut(outputGain.gain, audio.currentTime, currentVolume);
+      await waitFade();
+      if (disposed || gen !== generation || ctx !== audio || !active || paused) return;
+    }
     await audio.suspend();
     if (!disposed && gen === generation && ctx === audio) paused = true;
   }
 
   async function resume(): Promise<void> {
-    if (disposed || !active || !paused || !ctx) return;
+    if (disposed || !active || !ctx) return;
     const audio = ctx;
+    if (!paused && (audio.state as string) === 'running') return;
     const gen = generation;
     await audio.resume();
-    if (!disposed && gen === generation && ctx === audio) paused = false;
+    if (!disposed && gen === generation && ctx === audio) {
+      paused = false;
+      if (outputGain) {
+        const now = audio.currentTime;
+        outputGain.gain.cancelScheduledValues(now);
+        outputGain.gain.setValueAtTime(0, now);
+        outputGain.gain.linearRampToValueAtTime(currentVolume, now + STOP_FADE);
+      }
+    }
   }
 
   async function stop(options: { notify?: boolean } = {}): Promise<void> {
     if (disposed) return;
-    await stopInternal(options.notify ?? true);
+    await stopInternal(options.notify ?? true, { fade: true });
   }
 
   async function dispose(): Promise<void> {
     if (disposed) return;
     disposed = true;
-    await stopInternal(false);
+    await stopInternal(false, { close: true, fade: true });
     listeners.clear();
   }
 
   return {
     async prepare() {
       if (disposed) return;
-      if (!ctx) ctx = createContext();
-      if (ctx.state === 'suspended') await ctx.resume();
+      const audio = ensureContext();
+      if ((audio.state as string) !== 'running') await audio.resume();
     },
     play,
     setVolume(volume) {
-      if (ctx && outputGain && Number.isFinite(volume)) {
+      if (!Number.isFinite(volume)) return;
+      currentVolume = Math.min(1, Math.max(0, volume));
+      if (ctx && outputGain && !paused) {
         // Smooth slider changes over a few milliseconds to avoid clicking mid-tone.
-        outputGain.gain.setTargetAtTime(Math.min(1, Math.max(0, volume)), ctx.currentTime, 0.004);
+        outputGain.gain.setTargetAtTime(currentVolume, ctx.currentTime, 0.004);
       }
     },
     pause,

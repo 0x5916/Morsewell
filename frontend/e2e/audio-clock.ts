@@ -12,6 +12,8 @@ export async function installDeterministicAudioClock(page: Page) {
       value = 0;
       setValueAtTime() {}
       linearRampToValueAtTime() {}
+      setTargetAtTime() {}
+      cancelScheduledValues() {}
     }
     class FakeGain {
       gain = new FakeParam();

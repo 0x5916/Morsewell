@@ -52,6 +52,7 @@
   let allowUnload = false;
   let destroyed = false;
   let historyRestore: HistoryRestore | null = null;
+  let ownerSwitchTimer: ReturnType<typeof setTimeout> | undefined;
 
   let defaults = $state({
     initialMode: 'groups' as PracticeContext,
@@ -243,6 +244,7 @@
   });
   onDestroy(() => {
     destroyed = true;
+    clearTimeout(ownerSwitchTimer);
     void copyStore.dispose();
     departure?.cancel();
     historyRestore?.cancel();
@@ -288,7 +290,8 @@
       void cancelDeparture();
       practiceOwner = owner;
       ownerSwitched = true;
-      setTimeout(() => {
+      clearTimeout(ownerSwitchTimer);
+      ownerSwitchTimer = setTimeout(() => {
         if (!destroyed) ownerSwitched = false;
       }, 6000);
       void copyStore.load();

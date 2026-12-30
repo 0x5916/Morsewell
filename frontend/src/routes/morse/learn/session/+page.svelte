@@ -241,6 +241,7 @@
     showCheckExitConfirm = false;
     let database: IDBDatabase | null = null;
     let pendingLease: (() => Promise<void>) | null = null;
+    let audio: ReturnType<typeof createEvidenceAudioEngine> | null = null;
     try {
       await releaseSession(previousController, previousDb);
       if (!current()) return;
@@ -304,7 +305,6 @@
       }
       const id = resume?.id ?? createSessionId();
       let evidence: ReturnType<typeof createEvidenceSessionRepositories> | undefined;
-      let audio;
       if (resume) {
         pendingLease = await claimSession(owner, id, true);
         answerDraft = resume.draft;
@@ -481,7 +481,9 @@
       }
       if (!current()) {
         await audio.dispose();
+        audio = null;
         database?.close();
+        database = null;
         return;
       }
       readCheckInterruption = evidence?.hasInterruptedFirstListen;
@@ -535,6 +537,8 @@
       controllerOwners.set(ctrl, owner);
       controller = ctrl;
       db = database;
+      audio = null;
+      database = null;
       if (owner === 'unclaimed') writeTrainingStarted(true);
       await ctrl.start();
       if (mixedPlan && !resume && current()) {
@@ -558,12 +562,15 @@
         ctrl.play();
       else if (mixedPlan && (document.hidden || entryHidden)) ctrl.pause();
     } catch (err) {
+      void audio?.dispose();
+      audio = null;
       database?.close();
       if (current()) {
         initializationError = true;
         console.error('Failed to initialize guided session:', err);
       }
     } finally {
+      void audio?.dispose();
       void entryAudio?.dispose();
       await pendingLease?.();
       if (current()) initializing = false;

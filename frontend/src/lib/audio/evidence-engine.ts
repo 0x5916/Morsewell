@@ -17,7 +17,7 @@ export interface EvidencePresentation {
   interrupted: boolean;
 }
 export interface EvidenceAudioEngine extends AudioEngine {
-  presentation(id?: string): EvidencePresentation | null;
+  presentation(): EvidencePresentation | null;
   flush(): Promise<void>;
 }
 interface Options {
@@ -51,7 +51,6 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
   const currentOwner = options.currentOwner ?? getTrainingOwner;
   const clock = options.clock ?? anchoredClock();
   const listeners = new Set<(event: AudioEngineEvent) => void>();
-  const presentations = new Map<string, EvidencePresentation>();
   let current: EvidencePresentation | null = null;
   let outputVolume = 1;
   let active = false,
@@ -156,49 +155,53 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
     outputVolume = plan.volume;
     activeEngines.add(stopForOwnerChange);
     const characters = [...new Set([...plan.text.toUpperCase()].filter((ch) => MORSE[ch]))].sort();
-    if (!characters.length) {
-      base.play(plan);
-      return;
-    }
     if (current && active) current.interrupted = true;
     const expected = ++generation,
       owner = options.ownerKey ?? currentOwner();
-    const presentation: EvidencePresentation = {
-      id: `presentation_${crypto.randomUUID()}`,
-      startedAt: clock(),
-      priorExposure: {},
-      valid: false,
-      interrupted: false
-    };
-    current = presentation;
-    presentations.set(presentation.id, presentation);
+    let presentation: EvidencePresentation | null = null;
+    if (characters.length) {
+      presentation = {
+        id: `presentation_${crypto.randomUUID()}`,
+        startedAt: clock(),
+        priorExposure: {},
+        valid: false,
+        interrupted: false
+      };
+      current = presentation;
+    }
     active = true;
     // Silencing and AudioContext unlock happen synchronously on the initiating gesture.
     const stopped = base.isActive() ? base.stop({ notify: false }) : Promise.resolve();
+    void stopped.catch(() => {});
     const prepared = base.prepare?.() ?? Promise.resolve();
     void prepared.catch(() => {});
     void enqueue(async () => {
       await stopped;
       await close('stopped');
-      const id = `open_${presentation.id}`;
-      const outsidePlan =
-        options.knownCharacters && characters.some((ch) => !options.knownCharacters!.includes(ch));
-      const guard = record(id, 'exposure-open', {
-        session_id: outsidePlan ? null : (options.sessionId ?? null),
-        presentation_id: presentation.id,
-        characters,
-        source: outsidePlan ? 'reference' : options.source,
-        started_at: presentation.startedAt
-      });
-      open = { id, owner, characters, presentation, guard };
-      const history = await all(owner);
-      presentation.priorExposure = Object.fromEntries(
-        characters.map((ch) => [ch, priorExposure(history, ch, Date.now())])
-      );
-      await write(owner, [guard]);
-      if (disposed || expected !== generation || currentOwner() !== owner) {
-        presentation.interrupted = true;
-        await close('stopped');
+      if (presentation) {
+        const id = `open_${presentation.id}`;
+        const outsidePlan =
+          options.knownCharacters &&
+          characters.some((ch) => !options.knownCharacters!.includes(ch));
+        const guard = record(id, 'exposure-open', {
+          session_id: outsidePlan ? null : (options.sessionId ?? null),
+          presentation_id: presentation.id,
+          characters,
+          source: outsidePlan ? 'reference' : options.source,
+          started_at: presentation.startedAt
+        });
+        open = { id, owner, characters, presentation, guard };
+        const history = await all(owner);
+        presentation.priorExposure = Object.fromEntries(
+          characters.map((ch) => [ch, priorExposure(history, ch, Date.now())])
+        );
+        await write(owner, [guard]);
+        if (disposed || expected !== generation || currentOwner() !== owner) {
+          presentation.interrupted = true;
+          await close('stopped');
+          return;
+        }
+      } else if (disposed || expected !== generation || currentOwner() !== owner) {
         return;
       }
       try {
@@ -217,15 +220,17 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
           clearTimeout(timeout);
         }
         if (disposed || expected !== generation || currentOwner() !== owner) {
-          presentation.interrupted = true;
-          await close('stopped');
+          if (presentation) {
+            presentation.interrupted = true;
+            await close('stopped');
+          }
           return;
         }
-        presentation.startedAt = clock();
+        if (presentation) presentation.startedAt = clock();
         active = true;
         base.play(outputVolume === plan.volume ? plan : { ...plan, volume: outputVolume });
       } catch (error) {
-        presentation.interrupted = true;
+        if (presentation) presentation.interrupted = true;
         await base.stop({ notify: false });
         await close('stopped');
         active = false;
@@ -234,16 +239,18 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
     });
   }
   async function stop(options: { notify?: boolean } = {}) {
-    ++generation;
+    const stoppedGeneration = ++generation;
     const wasActive = active;
     active = false;
     if (current && wasActive) current.interrupted = true;
     const stopped = base.stop({ notify: false });
+    void stopped.catch(() => {});
     await enqueue(async () => {
       await stopped;
       await close('stopped');
     });
-    if (wasActive && options.notify !== false && !disposed) emit('ended');
+    if (wasActive && options.notify !== false && !disposed && generation === stoppedGeneration)
+      emit('ended');
   }
   const stopForOwnerChange = () => stop({ notify: false });
   return {
@@ -255,6 +262,10 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
     prepare: () => base.prepare?.() ?? Promise.resolve(),
     pause: async () => {
       if (current && active) current.interrupted = true;
+      if (active && !base.isActive()) {
+        await stop();
+        return;
+      }
       await base.pause();
     },
     resume: () => base.resume(),
@@ -269,6 +280,7 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
       listeners.clear();
     },
     subscribe(fn) {
+      if (disposed) return () => {};
       listeners.add(fn);
       return () => {
         listeners.delete(fn);
@@ -277,7 +289,7 @@ export function createEvidenceAudioEngine(options: Options): EvidenceAudioEngine
     isActive: () => active || base.isActive(),
     isPaused: () => base.isPaused(),
     elapsed: () => base.elapsed(),
-    presentation: (id) => (id ? (presentations.get(id) ?? null) : current),
+    presentation: () => current,
     flush: () => queue
   };
 }

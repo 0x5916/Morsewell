@@ -191,7 +191,8 @@ async function renderAndMeasure() {
   }
 
   function render(plan, baseLatency = 0, outputLatency = 0) {
-    const planEnd = START_LEAD_IN + plan.startDelay + plan.totalDuration;
+    const leadIn = Math.max(START_LEAD_IN, baseLatency + outputLatency + 0.05);
+    const planEnd = leadIn + plan.startDelay + plan.totalDuration;
     const requiredTail = Math.max(0.15, baseLatency + outputLatency + 0.05);
     const duration = planEnd + requiredTail + 0.1;
     const offline = new OfflineAudioContext(1, Math.ceil(duration * SAMPLE_RATE), SAMPLE_RATE);

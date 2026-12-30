@@ -291,13 +291,22 @@
   });
 
   $effect(() => {
-    if (!started) return;
+    if (!started || paused) return;
     const tick = () => {
       transport.update();
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
+  });
+
+  $effect(() => {
+    if (!started || paused) return;
+    const onVisibility = () => {
+      if (document.hidden && started && !paused) void transport.toggle(text);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   });
 
   function applySettings(next: PlaybackSettings) {
