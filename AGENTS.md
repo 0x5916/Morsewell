@@ -5,13 +5,18 @@ Morsewell is a sound-first Morse trainer; never show visual Morse dots or dashes
 ## Boundaries
 
 - Keep SvelteKit 3 with Svelte 5, the static adapter, and the Go backend. Do not migrate frameworks or runtimes.
-- Only `main` and `dev` are permanent. Never commit directly to `main`.
-- Use temporary branches for isolated work, integrate completed work into `dev`, and remove temporary branches and worktrees only after integration.
+- Only `main` and `dev` are permanent; never commit directly to `main`. Use temporary branches for isolated work, integrate completed work into `dev`, and remove temporary branches and worktrees only after integration.
 - Never force-push, reset across uncommitted work, or clean untracked files without confirmation.
 - Never edit already-applied SQL migrations (`backend/internal/databases/migrations/`). Confirm before changing authentication semantics, public API contracts, or deployment configuration unless explicitly requested in the current task.
 - Do not add new third-party dependencies without approval.
 - Always confirm before irreversible or external actions: pushing remotes, merging to `main`, tagging releases, publishing GHCR images, or touching `test.morsewell.com` or `morsewell.com`.
 - Never declare completion without capturing command exit codes, test counts, and `git status --short`. Report blocked or failing checks accurately.
+
+## Solo-maintainer simplicity
+
+- Keep implementations short, flat, and obvious for 1–2 maintainers to read and maintain; prefer deleting code or reusing existing primitives over adding abstractions, wrappers, or indirection.
+- When changing complicated, redundant, or fragile code, simplify and flatten the root cause rather than bolting on workarounds, extra flags, or fallback branches.
+- Validate strictly at external/untrusted boundaries (HTTP/API input, auth, storage/recovery, env/deploy scripts); avoid redundant checks, speculative error handlers, or impossible-state guards inside trusted internal code.
 
 ## Commands
 
@@ -22,5 +27,4 @@ Morsewell is a sound-first Morse trainer; never show visual Morse dots or dashes
 
 ## Generated evidence
 
-- Keep ad hoc screenshots, comparisons, audits, capture scripts, and acceptance evidence in git-ignored `output/`; existing automated tools retain their configured git-ignored directories.
-- Do not commit generated evidence unless explicitly requested. Keep source code, regression tests, permanent technical documentation, and reproducible testing infrastructure tracked in Git.
+- Keep ad hoc screenshots, comparisons, audits, capture scripts, and acceptance evidence in git-ignored `output/` (existing automated tools retain their configured git-ignored directories), and do not commit generated evidence unless explicitly requested; keep source code, regression tests, permanent technical documentation, and reproducible testing infrastructure tracked in Git.
