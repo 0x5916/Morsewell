@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { saveBeforeSessionNavigation } from './navigation';
+import { isHistoryReturnNavigation, saveBeforeSessionNavigation } from './navigation';
 
 function deferred() {
   let resolve!: () => void;
@@ -85,5 +85,15 @@ describe('guided session navigation recovery', () => {
     commit.resolve();
     expect(await navigating).toBe(false);
     expect(resume).not.toHaveBeenCalled();
+  });
+
+  it('treats SPA popstate and document reload/back_forward as history returns, not in-app links', () => {
+    expect(isHistoryReturnNavigation('popstate', 'navigate')).toBe(true);
+    expect(isHistoryReturnNavigation('enter', 'reload')).toBe(true);
+    expect(isHistoryReturnNavigation('enter', 'back_forward')).toBe(true);
+    expect(isHistoryReturnNavigation('enter', 'navigate')).toBe(false);
+    expect(isHistoryReturnNavigation('link', 'reload')).toBe(false);
+    expect(isHistoryReturnNavigation('goto', 'reload')).toBe(false);
+    expect(isHistoryReturnNavigation('form', 'back_forward')).toBe(false);
   });
 });

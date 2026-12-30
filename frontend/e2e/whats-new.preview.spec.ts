@@ -144,7 +144,12 @@ for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
     await page.setViewportSize({ width: 320, height: 568 });
     await configureInvite(page, 'https://discord.gg/fixture');
     await page.goto('/' + locale + '/settings');
-    await page.locator('.settings-release button').click();
+    const releaseButton = page.locator('.settings-release .release-link');
+    const settingsBox = (await releaseButton.boundingBox())!;
+    expect(settingsBox.width).toBeGreaterThanOrEqual(43.99);
+    expect(settingsBox.height).toBeGreaterThanOrEqual(43.99);
+    expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(320.5);
+    await releaseButton.click();
     const modal = page.getByRole('dialog');
     await expect(modal).toBeVisible();
     expect(
@@ -156,6 +161,15 @@ for (const locale of ['ja', 'zh-Hans', 'zh-Hant']) {
       await modal.locator('footer .btn-primary').click();
     }
     await expect(modal).toHaveCount(0);
+
+    for (const path of [`/${locale}/more`, `/${locale}`]) {
+      await page.goto(path);
+      const trigger = page.locator('.release-link').first();
+      const box = (await trigger.boundingBox())!;
+      expect(box.width, `${locale} ${path} width`).toBeGreaterThanOrEqual(43.99);
+      expect(box.height, `${locale} ${path} height`).toBeGreaterThanOrEqual(43.99);
+      expect(box.x + box.width, `${locale} ${path} right`).toBeLessThanOrEqual(320.5);
+    }
   });
 }
 

@@ -128,6 +128,8 @@
   }
   .more-link span {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .more-link {
     margin-inline: calc(-1 * var(--space-2));

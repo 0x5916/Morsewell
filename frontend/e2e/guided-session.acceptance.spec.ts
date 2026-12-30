@@ -417,6 +417,50 @@ test('Back offers save and end without revealing the saved answer', async ({ pag
   await expect(page.locator('.saved-sessions article')).toContainText('Prompt 1 of 14');
 });
 
+test('Forward after Save & leave resumes the saved prompt without creating a duplicate session', async ({
+  page
+}) => {
+  await resetToHome(page);
+  await installDeterministicAudioClock(page);
+  await page.goto('/en/morse/learn');
+  await page.getByRole('button', { name: 'Start lesson 1', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Listen to K', exact: true }).click();
+  const proceed = page.getByRole('button', { name: 'Continue', exact: true });
+  await expect(proceed).toBeVisible({ timeout: 10_000 });
+  await proceed.click();
+  await expect(page.getByRole('heading', { name: 'Meet M' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Prompt 2 of 15' })).toBeVisible();
+
+  await page.evaluate(() => window.history.back());
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByRole('heading', { name: 'End this guided session?' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save & leave', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(page.locator('.saved-sessions article')).toHaveCount(1);
+  await expect(page.locator('.saved-sessions article')).toContainText('Prompt 2 of 15');
+
+  await page.goForward();
+  await expect(page).toHaveURL(/\/en\/morse\/learn\/session\?step=1$/);
+  await expect(page.getByRole('heading', { name: 'Session paused' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Prompt 2 of 15' })).toBeVisible();
+
+  await page.locator('.paused-banner').getByRole('button', { name: 'Resume session' }).click();
+  await expect(page.getByRole('heading', { name: 'Meet M' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Session paused' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Prompt 2 of 15' })).toBeVisible();
+
+  await page.goto('/en/morse/learn');
+  await expect(page.locator('.saved-sessions article')).toHaveCount(1);
+  await expect(page.locator('.saved-sessions article')).toContainText('Prompt 2 of 15');
+  expect(
+    (await readOwnedSessions(page)).filter((session) => session.mode === 'guided')
+  ).toHaveLength(1);
+});
+
 test('coaching explains its scope at entry and on pause, and keeps each answer focused on the sound', async ({
   page
 }) => {

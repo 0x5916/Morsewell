@@ -186,6 +186,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
+    max-width: 100%;
     color: var(--text-muted);
     font-size: var(--text-xs);
     line-height: var(--leading-snug);
@@ -196,14 +197,18 @@
   .release-link {
     display: inline-flex;
     align-items: center;
+    min-width: var(--nav-control-height);
     min-height: var(--nav-control-height);
+    max-width: 100%;
     padding: 0;
     border: 0;
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
+    text-align: start;
     text-decoration: underline;
     text-underline-offset: 0.15em;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
   .release-info.compact .release-link {

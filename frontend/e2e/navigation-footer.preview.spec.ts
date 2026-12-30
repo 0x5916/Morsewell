@@ -305,3 +305,66 @@ test('mobile Settings keeps release notes and language available', async ({ page
   await page.getByRole('combobox', { name: 'Language' }).selectOption('de');
   await expect(page).toHaveURL(/\/de\/settings(?:#preferences)?$/);
 });
+
+test('German Settings, More, and Practice reflow without clipping at 320px and 200% text', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const textFitsViewport = (selector: string) =>
+    page.locator(selector).evaluateAll((elements) =>
+      elements.map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const textRight = Math.max(
+          ...Array.from(range.getClientRects(), (rect) => rect.right),
+          element.getBoundingClientRect().right
+        );
+        return {
+          text: element.textContent?.trim() ?? '',
+          textRight,
+          overflow: element.scrollWidth - element.clientWidth
+        };
+      })
+    );
+
+  await page.goto('/de/settings', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const item of await textFitsViewport('h1.page-title')) {
+    expect(item.textRight, item.text).toBeLessThanOrEqual(320.5);
+    expect(item.overflow, item.text).toBeLessThanOrEqual(1);
+  }
+  for (const row of await page.locator('.section-links a').all()) {
+    const [rowBox, chevronBox] = await Promise.all([
+      row.boundingBox(),
+      row.locator('svg').boundingBox()
+    ]);
+    expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(320.5);
+    expect(chevronBox!.x + chevronBox!.width).toBeLessThanOrEqual(320.5);
+    expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+
+  await page.goto('/de/more', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const item of await textFitsViewport('.more-link span')) {
+    expect(item.textRight, item.text).toBeLessThanOrEqual(320.5);
+    expect(item.overflow, item.text).toBeLessThanOrEqual(1);
+  }
+  for (const row of await page.locator('.more-link').all()) {
+    const chevron = row.locator('svg').last();
+    const chevronBox = (await chevron.boundingBox())!;
+    expect(chevronBox.x + chevronBox.width).toBeLessThanOrEqual(320.5);
+    expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+
+  await page.goto('/de/morse/practice', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const item of await textFitsViewport('.practice-title h1')) {
+    expect(item.textRight, item.text).toBeLessThanOrEqual(320.5);
+    expect(item.overflow, item.text).toBeLessThanOrEqual(1);
+  }
+  const tipBox = (await page.locator('.practice-title .tip-trigger').boundingBox())!;
+  expect(tipBox.x).toBeGreaterThanOrEqual(0);
+  expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(320.5);
+  expect(tipBox.width).toBeGreaterThanOrEqual(44);
+  expect(tipBox.height).toBeGreaterThanOrEqual(44);
+});

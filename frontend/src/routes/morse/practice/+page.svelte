@@ -436,7 +436,14 @@
   .practice-title {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .practice-title h1 {
+    min-width: 0;
+    max-width: 100%;
   }
   .practice-header-actions {
     display: inline-flex;

@@ -472,6 +472,7 @@ b {
   font-weight: 600;
   letter-spacing: -0.015em;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .training-title {
@@ -524,6 +525,7 @@ b {
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0 0 var(--space-4);
+  overflow-wrap: anywhere;
 }
 
 .body-text {
@@ -1375,7 +1377,7 @@ details[open] > .training-disclosure::before,
 
 /* One shell aligns the heading, announcement and content at each training width. */
 .page-content:has(> .training-page) {
-  --training-gutter: var(--space-4);
+  --training-gutter: min(var(--space-4), 16px);
   max-width: calc(var(--training-width, 70rem) + 2 * var(--training-gutter));
   padding-inline: var(--training-gutter);
 }

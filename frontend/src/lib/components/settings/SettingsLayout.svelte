@@ -235,7 +235,7 @@
               aria-current={desktop && active === item.id ? 'location' : undefined}
               onclick={(event) => navigate(event, item.id)}
             >
-              {item.label}<ChevronRight size={18} aria-hidden="true" />
+              <span>{item.label}</span><ChevronRight size={18} aria-hidden="true" />
             </a>
           {/each}
         </div>
@@ -262,8 +262,15 @@
     margin-block: 0 var(--space-3);
     padding-block: 0;
   }
+  .section-index {
+    min-width: 0;
+  }
   .section-links a {
+    min-width: 0;
     text-decoration: none;
+  }
+  .section-links a span {
+    min-width: 0;
   }
   .settings-content,
   .directory-status {
@@ -306,6 +313,7 @@
     }
     .section-links {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       margin-block-start: var(--space-6);
     }
     .section-links a {
@@ -314,9 +322,11 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--space-4);
+      padding-block: var(--space-2);
       color: var(--text-primary);
       font-weight: 500;
       border-block-end: 1px solid var(--border);
+      overflow-wrap: anywhere;
     }
     .section-links a :global(svg) {
       flex: none;
@@ -357,6 +367,7 @@
     }
     .section-links {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--space-1);
     }
     .section-links :global(svg) {

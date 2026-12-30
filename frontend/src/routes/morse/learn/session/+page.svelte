@@ -70,7 +70,11 @@
     trainingSyncState,
     subscribeTrainingSync
   } from '#lib/training-sync.svelte.ts';
-  import { saveBeforeSessionNavigation, type PendingSessionNavigation } from './navigation';
+  import {
+    isHistoryReturnNavigation,
+    saveBeforeSessionNavigation,
+    type PendingSessionNavigation
+  } from './navigation';
   import { readSessionIntent } from './intent';
   import { waitForHistoryRestore, type HistoryRestore } from '#lib/history-restore.ts';
 
@@ -123,6 +127,7 @@
   let destroyed = false;
   let entryHidden = false;
   let sessionKey: string | null = null;
+  let historyReturn = false;
   let updatingSessionUrl = false;
   let reviewPlan = $state.raw<ReviewPlan | null>(null);
   let reviewStarted = $state(false);
@@ -269,15 +274,15 @@
       if (continueSaved && resumeValue && loaded?.kind !== 'guided')
         throw Error('Saved session unavailable');
       // A browser reload or history return of the same session URL keeps the
-      // learner in the session they were running. Without this, the new document
-      // starts a duplicate session and leaves the saved checkpoint orphaned.
+      // learner in the session they were running. Without this, returning to the
+      // entry starts a duplicate session and leaves the saved checkpoint orphaned.
       if (
         continueSaved &&
         resumeValue === null &&
         loaded === null &&
         !reviewRequest &&
         !checkTargets &&
-        isReloadNavigation()
+        historyReturn
       ) {
         const saved = (await listCheckpoints(owner)).find(
           (entry) =>
@@ -597,11 +602,6 @@
   });
 
   onMount(() => {
-    if (page.state.lessonComplete) {
-      void goto(localizedHref('/morse/learn'), { replace: true, state: { lessonComplete: true } });
-      return;
-    }
-    void startSession();
     onVisibility = () => {
       if (document.hidden) entryHidden = true;
       controller?.handleVisibilityChange(document.hidden);
@@ -646,11 +646,20 @@
     }
   });
 
-  afterNavigate(() => {
+  afterNavigate((navigation) => {
     bypassDestination = null;
     allowUnload = false;
-    if (!updatingSessionUrl && sessionKey !== null && sessionKey !== routeKey) {
-      reviewRound = 0;
+    if (navigation.shallow || updatingSessionUrl) return;
+    if (page.state.lessonComplete) {
+      void goto(localizedHref('/morse/learn'), {
+        replace: true,
+        state: { lessonComplete: true }
+      });
+      return;
+    }
+    if (sessionKey === null || sessionKey !== routeKey) {
+      historyReturn = isHistoryReturnNavigation(navigation.type);
+      if (sessionKey !== null) reviewRound = 0;
       void startSession();
     }
   });
@@ -853,14 +862,6 @@
       answerDraft = '';
       if (mixedPlan && controller.phase === 'ready' && !document.hidden) controller.play();
     }
-  }
-
-  /** A full-document reload or history return, as opposed to an in-app link. */
-  function isReloadNavigation(): boolean {
-    if (typeof performance === 'undefined') return false;
-    const entry = performance.getEntriesByType('navigation')[0] as
-      PerformanceNavigationTiming | undefined;
-    return entry?.type === 'reload' || entry?.type === 'back_forward';
   }
 
   function handleContinue() {
