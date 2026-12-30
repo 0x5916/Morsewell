@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.use({ serviceWorkers: 'allow' });
+
 test.describe('Morsewell PWA behavior', () => {
   test('serves the manifest, install metadata, and icon assets', async ({ page, request }) => {
     await page.goto('/en');

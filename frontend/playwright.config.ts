@@ -19,13 +19,14 @@ const preview = {
 
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: false,
-  workers: 1,
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : '50%',
   retries: process.env.CI ? 1 : 0,
   timeout: 45_000,
   expect: { timeout: process.env.CI ? 15_000 : 7_000 },
   reporter: 'list',
   use: {
+    serviceWorkers: 'block',
     // Most flows start after the release tour. Its own suite uses fresh storage.
     storageState: {
       cookies: [],

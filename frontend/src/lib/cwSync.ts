@@ -285,6 +285,7 @@ export async function reconcileSettingsWithServer(args: {
   onLocale: (preference: LocalePreference, options?: { navigate?: boolean }) => void;
 }): Promise<void> {
   if (typeof localStorage === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
   const session = getAuthSession();
   const owner = getTrainingOwner();

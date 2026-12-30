@@ -1,7 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-test.use({ serviceWorkers: 'block' });
-
 const thread = {
   id: '01900000-0000-7000-8000-000000000003',
   category: 'general',

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { release } from '../scripts/release';
 import { GITHUB_URL } from '../src/lib/seo';
 
-test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
+test.use({ storageState: { cookies: [], origins: [] } });
 
 async function configureInvite(page: Page, invite: string) {
   await page.route('**/runtime-config.js', (route) =>

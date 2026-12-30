@@ -325,7 +325,10 @@
   onstorage={handleStorage}
   onbeforeunload={handlePendingTrainingUnload}
   ononline={() => {
-    if ($user) reconcileAccountSettings();
+    if ($user) {
+      reconcileAccountSettings();
+      adminMail.refresh();
+    }
   }}
 />
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOfflineCache } from './offline-cache';
 
 const origin = 'https://morsewell.example';
@@ -29,7 +29,9 @@ function fixture(
     })
   };
   const storage = { open: vi.fn(async () => cache as unknown as Cache) };
-  const fetch = vi.fn<(request: Request) => Promise<Response>>().mockResolvedValue(network);
+  const fetch = vi
+    .fn<(request: Request, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(network);
   const previousAsset = vi.fn<() => Promise<Response | undefined>>().mockResolvedValue(undefined);
   const handle = createOfflineCache({
     previousAsset,
@@ -132,7 +134,10 @@ describe('offline cache strategies', () => {
     const f = fixture();
     const page = navigation();
     await f.handle(page);
-    expect(f.fetch).toHaveBeenCalledWith(page, { cache: 'no-cache' });
+    expect(f.fetch).toHaveBeenCalledWith(page, {
+      cache: 'no-cache',
+      signal: expect.any(AbortSignal)
+    });
     const chunk = new Request(asset);
     await f.handle(chunk);
     expect(f.fetch).toHaveBeenCalledWith(chunk);
@@ -218,5 +223,93 @@ describe('offline cache response and storage boundaries', () => {
     f.fetch.mockRejectedValueOnce(new Error('offline'));
     f.cache.match.mockRejectedValueOnce(new Error('storage denied'));
     expect((await f.handle(navigation()))?.status).toBe(503);
+  });
+});
+
+describe('offline cold-launch and lie-fi hardening', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function abortablePendingFetch() {
+    return (_request: Request, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError'))
+        );
+      });
+  }
+
+  it('falls back to the cached document shell when navigation stalls for 3 seconds', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.entries.set(route, html('cached shell'));
+    f.fetch.mockImplementationOnce(abortablePendingFetch());
+
+    const pending = f.handle(navigation())!;
+    await vi.advanceTimersByTimeAsync(3_000);
+    const response = await pending;
+    expect(await response.text()).toBe('cached shell');
+    expect(f.cache.put).not.toHaveBeenCalled();
+  });
+
+  it('short-circuits offline document navigations when a cached shell exists', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const f = fixture();
+    f.entries.set(route, html('cached offline shell'));
+
+    const response = await f.handle(navigation());
+    expect(await response?.text()).toBe('cached offline shell');
+    expect(f.fetch).not.toHaveBeenCalled();
+
+    // Uncached routes still try the network rather than locking out false-negative onLine.
+    const uncached = fixture();
+    const networkResponse = await uncached.handle(navigation());
+    expect(await networkResponse?.text()).toBe('network');
+    expect(uncached.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds /runtime-config.js offline and on lie-fi without ever writing to CacheStorage', async () => {
+    const configUrl = `${origin}/runtime-config.js`;
+
+    // Online pass-through: never touches CacheStorage.
+    const live = fixture(
+      new Response('globalThis.__morsewell = {};', {
+        headers: { 'Content-Type': 'application/javascript' }
+      })
+    );
+    const liveResponse = await live.handle(new Request(configUrl));
+    expect(await liveResponse?.text()).toBe('globalThis.__morsewell = {};');
+    expect(live.fetch).toHaveBeenCalledWith(expect.any(Request), {
+      cache: 'no-store',
+      signal: expect.any(AbortSignal)
+    });
+    expect(live.storage.open).not.toHaveBeenCalled();
+    expect(live.cache.put).not.toHaveBeenCalled();
+
+    // Offline short-circuit: empty no-store JS response, zero network or cache calls.
+    vi.stubGlobal('navigator', { onLine: false });
+    const offline = fixture();
+    const offlineResponse = await offline.handle(new Request(configUrl));
+    expect(offlineResponse?.status).toBe(200);
+    expect(offlineResponse?.headers.get('Content-Type')).toContain('application/javascript');
+    expect(offlineResponse?.headers.get('Cache-Control')).toBe('no-store');
+    expect(await offlineResponse?.text()).toBe('');
+    expect(offline.fetch).not.toHaveBeenCalled();
+    expect(offline.storage.open).not.toHaveBeenCalled();
+
+    // Lie-Fi timeout: aborts at 1.5 s and returns empty no-store JS without caching.
+    vi.unstubAllGlobals();
+    vi.useFakeTimers();
+    const stalled = fixture();
+    stalled.fetch.mockImplementationOnce(abortablePendingFetch());
+    const pending = stalled.handle(new Request(configUrl))!;
+    await vi.advanceTimersByTimeAsync(1_500);
+    const fallback = await pending;
+    expect(fallback.status).toBe(200);
+    expect(fallback.headers.get('Cache-Control')).toBe('no-store');
+    expect(await fallback.text()).toBe('');
+    expect(stalled.storage.open).not.toHaveBeenCalled();
   });
 });

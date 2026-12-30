@@ -240,7 +240,7 @@ jobs:
       - name: Browser tests
         timeout-minutes: 40
         # The sandboxed acceptance app needs headroom for page loads on the 4-vCPU runner.
-        run: npm run test:e2e -- --project="*-${{ matrix.browser }}" --workers=2
+        run: npm run test:e2e -- --project="*-${{ matrix.browser }}"
       - name: Test-environment notice (enabled build)
         if: matrix.browser == 'chromium'
         run: npm run test:e2e:test-environment
@@ -250,7 +250,7 @@ jobs:
           PUBLIC_GOOGLE_CLIENT_ID: ""
         run: |
           npm run build
-          npm run test:e2e -- e2e/public-auth.preview.spec.ts --project="*-${{ matrix.browser }}" --workers=2
+          npm run test:e2e -- e2e/public-auth.preview.spec.ts --project="*-${{ matrix.browser }}"
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

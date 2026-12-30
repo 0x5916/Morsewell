@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { flushSync, untrack } from 'svelte';
+  import { untrack } from 'svelte';
+  import { browser } from '$app/env';
   import { Check, RotateCcw, LockKeyhole } from '@lucide/svelte';
   import type { CharacterMastery } from '../../training/v2/types';
   import {
@@ -47,32 +48,30 @@
     onActiveVisibilityChange
   }: Props = $props();
 
-  let trailWidth = $state(920);
+  let trailWidth = $state(browser ? 0 : 920);
   let canvasEl = $state<HTMLDivElement | null>(null);
   let activeNodeEl = $state<HTMLButtonElement | null>(null);
   let scrolledForStep = 0;
 
-  function syncTrailWidth() {
-    const nextWidth = canvasEl?.clientWidth ?? 0;
-    if (nextWidth > 0 && nextWidth !== trailWidth) {
-      flushSync(() => {
-        trailWidth = nextWidth;
-      });
-    }
-  }
-
   let compact = $derived(trailWidth < 460);
-  let layout = $derived(buildTrailLayout(trailWidth, compact, routeSeed));
-  let contours = $derived(
-    generateTopoContours(
+  let layout = $derived(trailWidth > 0 ? buildTrailLayout(trailWidth, compact, routeSeed) : null);
+  let contourPaths = $derived.by(() => {
+    if (!layout) return { minor: '', index: '' };
+    const contours = generateTopoContours(
       layout.width,
       layout.totalHeight,
       22,
       layout.nodes,
       layout.terrainFeatures,
       routeSeed
-    )
-  );
+    );
+    const minor: string[] = [];
+    const index: string[] = [];
+    for (const contour of contours) {
+      (contour.isIndex ? index : minor).push(contour.d);
+    }
+    return { minor: minor.join(' '), index: index.join(' ') };
+  });
   let activeProgress = $derived(
     deriveLessonUnlockProgress(currentStep, masteryMap, remainingMasteries, courseComplete)
   );
@@ -139,7 +138,10 @@
     const liveDx = isHorizAnchor
       ? Math.max(node.labelDxPx, discDiameter / 2 + node.labelOffsetPx)
       : node.labelDxPx;
-    const availW = node.labelSide === 'right' ? layout.width - (node.x + liveDx) : node.x - liveDx;
+    const availW =
+      node.labelSide === 'right'
+        ? (layout?.width ?? trailWidth) - (node.x + liveDx)
+        : node.x - liveDx;
 
     return {
       node,
@@ -158,7 +160,7 @@
     };
   }
 
-  let nodeViews = $derived(layout.nodes.map(buildNodeView));
+  let nodeViews = $derived(layout ? layout.nodes.map(buildNodeView) : []);
 
   function trackActiveNode(el: HTMLButtonElement, active: boolean) {
     const sync = (isActive: boolean) => {
@@ -235,6 +237,35 @@
   }
 
   $effect(() => {
+    const el = canvasEl;
+    if (!el) return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const measure = () => {
+      const next = el.clientWidth;
+      if (next > 0) trailWidth = next;
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      if (untrack(() => trailWidth) === 0) {
+        measure();
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(measure, 120);
+    });
+    observer.observe(el);
+
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  });
+
+  $effect(() => {
     const el = activeNodeEl;
     const inset = stickyTopInset;
     if (!el) {
@@ -242,35 +273,52 @@
       return;
     }
 
-    let rafId = 0;
-    const updateVisibility = () => {
-      rafId = 0;
+    let lastOffscreen: boolean | null = null;
+    let lastAbove: boolean | null = null;
+    const emit = (offscreen: boolean, above: boolean) => {
+      if (offscreen === lastOffscreen && above === lastAbove) return;
+      lastOffscreen = offscreen;
+      lastAbove = above;
+      onActiveVisibilityChange?.({ offscreen, above });
+    };
+
+    const checkRect = (rect: DOMRectReadOnly, top: number, bottom: number) => {
+      const visibleBottom = Math.max(top, bottom);
+      emit(rect.top < top - 0.5 || rect.bottom > visibleBottom + 0.5, rect.top < top - 0.5);
+    };
+
+    let observer: IntersectionObserver | null = null;
+    const attachObserver = () => {
+      observer?.disconnect();
+      const { top, bottom } = getViewportInsets(inset);
+      const rootMargin = `${-Math.ceil(top)}px 0px ${-Math.ceil(bottom)}px 0px`;
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1];
+          if (!entry) return;
+          const rootTop = entry.rootBounds?.top ?? top;
+          const rootBottom = entry.rootBounds?.bottom ?? window.innerHeight - bottom;
+          checkRect(entry.boundingClientRect, rootTop, rootBottom);
+        },
+        { rootMargin, threshold: [0, 0.99, 1] }
+      );
+      observer.observe(el);
+    };
+
+    const checkCurrent = () => {
       if (!el.isConnected) return;
-      const rect = el.getBoundingClientRect();
-      const { top: visibleTop, bottom: bottomInset } = getViewportInsets(inset);
-      const visibleBottom = Math.max(visibleTop, window.innerHeight - bottomInset);
-      onActiveVisibilityChange?.({
-        offscreen: rect.top < visibleTop || rect.bottom > visibleBottom,
-        above: rect.top < visibleTop
-      });
+      const { top, bottom } = getViewportInsets(inset);
+      checkRect(el.getBoundingClientRect(), top, window.innerHeight - bottom);
     };
 
-    const scheduleUpdate = () => {
-      if (rafId === 0) rafId = requestAnimationFrame(updateVisibility);
-    };
-
-    updateVisibility();
-
-    const observer = new IntersectionObserver(scheduleUpdate, { threshold: [0, 0.5, 1] });
-    observer.observe(el);
-    window.addEventListener('scroll', scheduleUpdate, { passive: true });
-    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    attachObserver();
+    window.addEventListener('resize', attachObserver, { passive: true });
+    window.addEventListener('scrollend', checkCurrent, { passive: true });
 
     return () => {
-      if (rafId !== 0) cancelAnimationFrame(rafId);
-      observer.disconnect();
-      window.removeEventListener('scroll', scheduleUpdate);
-      window.removeEventListener('resize', scheduleUpdate);
+      observer?.disconnect();
+      window.removeEventListener('resize', attachObserver);
+      window.removeEventListener('scrollend', checkCurrent);
     };
   });
 
@@ -283,8 +331,6 @@
     });
   });
 </script>
-
-<svelte:window onresize={syncTrailWidth} />
 
 {#snippet nodeGlyph(chars: string, formatted: string)}
   <span
@@ -346,168 +392,180 @@
     bind:this={canvasEl}
     class={['trail-canvas', compact && 'is-compact']}
     data-route-seed={routeSeed}
-    style:height={`${layout.totalHeight}px`}
-    bind:clientWidth={trailWidth}
+    style:height={layout ? `${layout.totalHeight}px` : undefined}
   >
-    <!-- Edge-to-edge Koch- & spline-coupled Marching Squares topographic contours -->
-    <div class="topo-backdrop" aria-hidden="true">
+    {#if layout}
+      <!-- Edge-to-edge Koch- & spline-coupled Marching Squares topographic contours -->
+      <div class="topo-backdrop" aria-hidden="true">
+        <svg
+          class="topo-svg"
+          width={layout.width}
+          height={layout.totalHeight}
+          viewBox={`0 0 ${layout.width} ${layout.totalHeight}`}
+        >
+          {#if contourPaths.minor}
+            <path
+              d={contourPaths.minor}
+              fill="none"
+              stroke="currentColor"
+              stroke-width="0.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="topo-line"
+            />
+          {/if}
+          {#if contourPaths.index}
+            <path
+              d={contourPaths.index}
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="topo-line is-index"
+            />
+          {/if}
+        </svg>
+      </div>
+
+      <!-- Free-flowing C1 cubic Bézier route passing cleanly behind opaque matte discs -->
       <svg
-        class="topo-svg"
+        class="trail-spline"
         width={layout.width}
         height={layout.totalHeight}
         viewBox={`0 0 ${layout.width} ${layout.totalHeight}`}
+        aria-hidden="true"
       >
-        {#each contours as contour, idx (idx)}
+        {#each layout.segments as seg (seg.fromStep)}
+          {@const kind = segmentKind(seg.fromStep)}
           <path
-            d={contour.d}
+            d={seg.d}
             fill="none"
-            stroke="currentColor"
-            stroke-width={contour.isIndex ? 1.2 : 0.9}
+            class={['spline-segment', `is-${kind}`]}
             stroke-linecap="round"
             stroke-linejoin="round"
-            class={['topo-line', contour.isIndex && 'is-index']}
           />
         {/each}
       </svg>
-    </div>
 
-    <!-- Free-flowing C1 cubic Bézier route passing cleanly behind opaque matte discs -->
-    <svg
-      class="trail-spline"
-      width={layout.width}
-      height={layout.totalHeight}
-      viewBox={`0 0 ${layout.width} ${layout.totalHeight}`}
-      aria-hidden="true"
-    >
-      {#each layout.segments as seg (seg.fromStep)}
-        {@const kind = segmentKind(seg.fromStep)}
-        <path
-          d={seg.d}
-          fill="none"
-          class={['spline-segment', `is-${kind}`]}
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      {/each}
-    </svg>
-
-    <!-- Quiet unboxed trail-anchored stage markers (no full-width rules) -->
-    {#each layout.dividers as divider (divider.stage.number)}
-      <div
-        class="stage-divider"
-        style:left={`${divider.x}px`}
-        style:top={`${divider.y}px`}
-        style:max-width={`${Math.max(96, Math.floor(2 * Math.min(divider.x, layout.width - divider.x) - 8))}px`}
-        aria-hidden="true"
-      >
-        <span class="stage-label">
-          {m.learn_stage_label({
-            stage: divider.stage.number,
-            count: divider.stage.cumulativeChars
-          })}
-        </span>
-      </div>
-    {/each}
-
-    <!-- All 39 arc-length circular waypoints + collision-free cartographic labels -->
-    <ol class="trail-nodes list-none m-0 p-0" role="list">
-      {#each nodeViews as view (view.node.step)}
-        {@const { node, status, state, isCurrent, isLocked, isSelected } = view}
-        <li
-          class="trail-node-item"
-          style:left={`${node.xPct}%`}
-          style:top={`${node.y}px`}
-          style:--hit-diameter={`${view.hitDiameter}px`}
-          style:--visual-diameter={`${view.discDiameter}px`}
+      <!-- Quiet unboxed trail-anchored stage markers (no full-width rules) -->
+      {#each layout.dividers as divider (divider.stage.number)}
+        <div
+          class="stage-divider"
+          style:left={`${divider.x}px`}
+          style:top={`${divider.y}px`}
+          style:max-width={`${Math.max(96, Math.floor(2 * Math.min(divider.x, layout.width - divider.x) - 8))}px`}
+          aria-hidden="true"
         >
-          <button
-            use:trackActiveNode={isCurrent}
-            type="button"
-            class={[
-              'trail-node',
-              `is-${state}`,
-              `tier-${node.tier}`,
-              !isCurrent && status === 'stable' && 'is-stable',
-              !isCurrent && status === 'review' && 'is-review',
-              isSelected && 'is-selected',
-              isCurrent && activeProgress > 0 && 'has-progress'
-            ]}
-            data-step={node.step}
-            data-state={state}
-            data-tier={node.tier}
-            data-selected={isSelected ? 'true' : undefined}
-            data-progress={isCurrent ? Math.round(activeProgress * 100) : undefined}
-            aria-current={isCurrent ? 'step' : undefined}
-            aria-label={view.ariaLabel}
-            onfocus={isLocked ? () => onPreviewLocked?.(node.step) : undefined}
-            onclick={() => onSelectStep(node.step)}
-          >
-            <span class="node-disc">
-              {#if isCurrent}
-                {@render progressRing(view.discDiameter)}
-              {/if}
-              {@render nodeGlyph(node.chars, view.formattedChars)}
-              {#if !isCurrent && !isLocked && status === 'stable'}
-                <span class="node-rim-badge is-stable" aria-hidden="true">
-                  <Check size={10} strokeWidth={2.25} />
-                </span>
-              {:else if !isCurrent && !isLocked && status === 'review'}
-                <span class="node-rim-badge is-review" aria-hidden="true">
-                  <RotateCcw size={9} strokeWidth={2.25} />
-                </span>
-              {/if}
-            </span>
-          </button>
+          <span class="stage-label">
+            {m.learn_stage_label({
+              stage: divider.stage.number,
+              count: divider.stage.cumulativeChars
+            })}
+          </span>
+        </div>
+      {/each}
 
-          <span
-            class={[
-              'trail-label',
-              `anchor-${node.labelAnchor}`,
-              `side-${node.labelSide}`,
-              isCurrent && 'is-current',
-              isLocked && 'is-locked',
-              isSelected && 'is-selected'
-            ]}
-            data-label-anchor={node.labelAnchor}
-            data-label-side={node.labelSide}
-            style:--label-dy={`${node.labelDyPx}px`}
-            style:--live-dx={`${view.liveDx}px`}
-            style:max-width={`${view.liveMaxPx}px`}
-            aria-hidden="true"
+      <!-- All 39 arc-length circular waypoints + collision-free cartographic labels -->
+      <ol class="trail-nodes list-none m-0 p-0" role="list">
+        {#each nodeViews as view (view.node.step)}
+          {@const { node, status, state, isCurrent, isLocked, isSelected } = view}
+          <li
+            class="trail-node-item"
+            style:left={`${node.xPct}%`}
+            style:top={`${node.y}px`}
+            style:--hit-diameter={`${view.hitDiameter}px`}
+            style:--visual-diameter={`${view.discDiameter}px`}
           >
-            <span class="trail-label-main">
-              <span class="trail-label-head">
+            <button
+              use:trackActiveNode={isCurrent}
+              type="button"
+              class={[
+                'trail-node',
+                `is-${state}`,
+                `tier-${node.tier}`,
+                !isCurrent && status === 'stable' && 'is-stable',
+                !isCurrent && status === 'review' && 'is-review',
+                isSelected && 'is-selected',
+                isCurrent && activeProgress > 0 && 'has-progress'
+              ]}
+              data-step={node.step}
+              data-state={state}
+              data-tier={node.tier}
+              data-selected={isSelected ? 'true' : undefined}
+              data-progress={isCurrent ? Math.round(activeProgress * 100) : undefined}
+              aria-current={isCurrent ? 'step' : undefined}
+              aria-label={view.ariaLabel}
+              onfocus={isLocked ? () => onPreviewLocked?.(node.step) : undefined}
+              onclick={() => onSelectStep(node.step)}
+            >
+              <span class="node-disc">
                 {#if isCurrent}
-                  <span class="current-dot"></span>
-                {:else if isLocked}
-                  <span class="trail-label-lock">
-                    <LockKeyhole size={10.5} strokeWidth={1.85} />
+                  {@render progressRing(view.discDiameter)}
+                {/if}
+                {@render nodeGlyph(node.chars, view.formattedChars)}
+                {#if !isCurrent && !isLocked && status === 'stable'}
+                  <span class="node-rim-badge is-stable" aria-hidden="true">
+                    <Check size={10} strokeWidth={2.25} />
+                  </span>
+                {:else if !isCurrent && !isLocked && status === 'review'}
+                  <span class="node-rim-badge is-review" aria-hidden="true">
+                    <RotateCcw size={9} strokeWidth={2.25} />
                   </span>
                 {/if}
-                <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
               </span>
-              <span class="trail-label-tail">
-                <span class="trail-label-sep">·</span>
-                {#if isCurrent}
-                  <span class="trail-label-current">{m.learn_trail_current()}</span>
-                {:else}
-                  <span class={['trail-label-char', view.isSmallPunct && 'is-small-punct']}
-                    >{view.formattedChars}</span
-                  >
-                {/if}
+            </button>
+
+            <span
+              class={[
+                'trail-label',
+                `anchor-${node.labelAnchor}`,
+                `side-${node.labelSide}`,
+                isCurrent && 'is-current',
+                isLocked && 'is-locked',
+                isSelected && 'is-selected'
+              ]}
+              data-label-anchor={node.labelAnchor}
+              data-label-side={node.labelSide}
+              style:--label-dy={`${node.labelDyPx}px`}
+              style:--live-dx={`${view.liveDx}px`}
+              style:max-width={`${view.liveMaxPx}px`}
+              aria-hidden="true"
+            >
+              <span class="trail-label-main">
+                <span class="trail-label-head">
+                  {#if isCurrent}
+                    <span class="current-dot"></span>
+                  {:else if isLocked}
+                    <span class="trail-label-lock">
+                      <LockKeyhole size={10.5} strokeWidth={1.85} />
+                    </span>
+                  {/if}
+                  <span class="trail-label-step">{m.learn_path_lesson({ step: node.step })}</span>
+                </span>
+                <span class="trail-label-tail">
+                  <span class="trail-label-sep">·</span>
+                  {#if isCurrent}
+                    <span class="trail-label-current">{m.learn_trail_current()}</span>
+                  {:else}
+                    <span class={['trail-label-char', view.isSmallPunct && 'is-small-punct']}
+                      >{view.formattedChars}</span
+                    >
+                  {/if}
+                </span>
               </span>
+              {#if !isCurrent && status === 'stable'}
+                <span class="trail-label-sub is-stable">{m.progress_mastery_mastered()}</span>
+              {:else if !isCurrent && status === 'review'}
+                <span class="trail-label-sub is-review">{m.progress_mastery_review()}</span>
+              {:else if state === 'next'}
+                <span class="trail-label-sub">{m.learn_roadmap_next_unlock()}</span>
+              {/if}
             </span>
-            {#if !isCurrent && status === 'stable'}
-              <span class="trail-label-sub is-stable">{m.progress_mastery_mastered()}</span>
-            {:else if !isCurrent && status === 'review'}
-              <span class="trail-label-sub is-review">{m.progress_mastery_review()}</span>
-            {:else if state === 'next'}
-              <span class="trail-label-sub">{m.learn_roadmap_next_unlock()}</span>
-            {/if}
-          </span>
-        </li>
-      {/each}
-    </ol>
+          </li>
+        {/each}
+      </ol>
+    {/if}
   </div>
 </section>
 

@@ -2,8 +2,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { loadEnv } from 'vite';
 
-test.use({ serviceWorkers: 'block' });
-
 const sectionNames = [
   'Appearance & language',
   'Sound defaults',
