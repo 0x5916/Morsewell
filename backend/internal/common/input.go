@@ -20,8 +20,8 @@ type RegisterInput struct {
 }
 
 type LoginInput struct {
-	Identifier string `json:"identifier" binding:"required"`
-	Password   string `json:"password"   binding:"required"`
+	Identifier string `json:"identifier" binding:"required,max=254"`
+	Password   string `json:"password"   binding:"required,max=256"`
 }
 
 type RefreshInput struct {
@@ -53,12 +53,12 @@ type CWSettingsInput struct {
 }
 
 type PageSettingsInput struct {
-	Lang      string `json:"language"   binding:"required"`
-	CurLesson int    `json:"cur_lesson" binding:"required"`
+	Lang      string `json:"language"   binding:"required,max=32"`
+	CurLesson int    `json:"cur_lesson" binding:"required,min=1,max=39"`
 }
 
 type ProgressInput struct {
-	Lesson          int        `json:"lesson"            binding:"required"`
+	Lesson          int        `json:"lesson"            binding:"required,min=1,max=39"`
 	CharWPM         int        `json:"char_wpm"          binding:"required,min=5,max=50"`
 	EffWPM          int        `json:"eff_wpm"           binding:"required,min=5,max=50"`
 	Accuracy        *float64   `json:"accuracy"          binding:"required,min=0.0,max=1.0"`

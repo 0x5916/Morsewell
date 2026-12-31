@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, type Snippet } from 'svelte';
   import { CircleAlert, CloudUpload, HardDrive, Megaphone, X } from '@lucide/svelte';
+  import { getBrowserStorage } from '#lib/browser-storage.ts';
   import { localizedHref } from '#lib/i18n.svelte.ts';
   import * as m from '#lib/paraglide/messages.js';
   import {
@@ -27,7 +28,7 @@
   import { tryGetTrainingOwner } from '#lib/training-owner.ts';
   import { user } from '#lib/auth.ts';
 
-  let { children }: { children: Snippet } = $props();
+  let { children, allowCompact = true }: { children: Snippet; allowCompact?: boolean } = $props();
   let mounted = $state(false);
   let context = $state.raw<MigrationBannerContext | null>(null);
   let refreshVersion = 0;
@@ -79,14 +80,9 @@
 
   const bannerState = $derived(resolveMigrationBanner(input));
 
-  const storage = $derived.by(() => {
-    if (!bannerState) return null;
-    try {
-      return bannerState.critical ? sessionStorage : localStorage;
-    } catch {
-      return null;
-    }
-  });
+  const storage = $derived(
+    bannerState ? getBrowserStorage(bannerState.critical ? 'session' : 'local') : null
+  );
 
   const dismissedInStorage = $derived.by(() => {
     void dismissalNonce;
@@ -95,11 +91,18 @@
 
   const visible = $derived(
     Boolean(
-      mounted && bannerState && !dismissedInStorage && locallyDismissed !== bannerState.signature
+      mounted &&
+      bannerState &&
+      (bannerState.critical || allowCompact) &&
+      !dismissedInStorage &&
+      locallyDismissed !== bannerState.signature
     )
   );
 
   const compact = $derived(bannerState && !bannerState.critical);
+  const guestCue = $derived(
+    bannerState?.kind === 'guest-empty' || bannerState?.kind === 'guest-history'
+  );
   const showRegister = $derived(
     Boolean(
       bannerState &&
@@ -108,7 +111,6 @@
       bannerState.kind !== 'sync-failed'
     )
   );
-  const showFinishSaved = $derived(Boolean(bannerState?.showCheckpoint && context?.checkpointHref));
   const showRetry = $derived(
     Boolean(
       bannerState &&
@@ -136,8 +138,6 @@
 
   function bodyFor(kind: MigrationBannerKind): string {
     switch (kind) {
-      case 'guest-history':
-        return m.migration_guest_history_body();
       case 'signed-in-empty':
         return m.migration_signed_in_empty_body();
       case 'signed-in-ok':
@@ -153,7 +153,7 @@
       case 'unknown':
         return m.migration_unknown_body();
       default:
-        return m.migration_guest_empty_body();
+        return '';
     }
   }
 
@@ -257,9 +257,8 @@
 </script>
 
 {#snippet recoveryLink()}
-  <a
-    class="link recovery-link standalone-target"
-    href={`${localizedHref('/settings')}#device-recovery`}>{m.domain_recovery_title()}</a
+  <a class="link recovery-link standalone-target" href={localizedHref('/settings#device-recovery')}
+    >{m.domain_recovery_title()}</a
   >
 {/snippet}
 
@@ -268,15 +267,41 @@
     <aside
       class="migration-banner"
       class:compact
+      class:guest-cue={guestCue}
       class:warning={bannerState.tone === 'warning'}
       class:danger={bannerState.tone === 'danger'}
       role={bannerState.critical ? 'alert' : 'status'}
       aria-live={bannerState.critical ? 'assertive' : 'polite'}
       aria-labelledby="migration-banner-title"
-      aria-describedby="migration-banner-body"
+      aria-describedby={guestCue ? undefined : 'migration-banner-body'}
     >
-      <h2 id="migration-banner-title">
-        {#if !compact}
+      {#if guestCue}
+        <h2 id="migration-banner-title">{titleFor(bannerState.kind)}</h2>
+        <div class="migration-actions">
+          <a
+            class="link recovery-link standalone-target"
+            href={localizedHref('/settings#device-recovery')}>{m.migration_recover_cta()}</a
+          >
+          <span aria-hidden="true">·</span>
+          <a class="link standalone-target" href={localizedHref('/register')}
+            >{m.migration_register_cta()}</a
+          >
+        </div>
+      {:else if compact}
+        <div class="compact-copy">
+          <h2 id="migration-banner-title">{titleFor(bannerState.kind)}</h2>
+          <p id="migration-banner-body" class="migration-body">
+            {bodyFor(bannerState.kind)}
+          </p>
+        </div>
+        <div class="migration-actions">
+          <a class="link standalone-target" href={localizedHref('/settings#sync-storage')}
+            >{m.migration_sync_details_cta()}</a
+          >
+          {@render recoveryLink()}
+        </div>
+      {:else}
+        <h2 id="migration-banner-title">
           <span class="migration-icon" aria-hidden="true">
             {#if bannerState.kind === 'sync-pending'}
               <CloudUpload size={20} />
@@ -288,30 +313,23 @@
               <Megaphone size={20} />
             {/if}
           </span>
-        {/if}
-        {titleFor(bannerState.kind)}
-      </h2>
+          {titleFor(bannerState.kind)}
+        </h2>
 
-      <p id="migration-banner-body" class="migration-body">
-        {bodyFor(bannerState.kind)}
-        {#if showRegister}
-          <a class="link standalone-target" href={localizedHref('/register')}
-            >{m.migration_register_cta()}</a
-          >
-        {:else if compact}
-          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-            >{m.migration_sync_details_cta()}</a
-          >
-        {/if}
-        {#if compact}{@render recoveryLink()}{/if}
-      </p>
+        <p id="migration-banner-body" class="migration-body">
+          {bodyFor(bannerState.kind)}
+        </p>
 
-      {#if !compact}
         <div class="migration-actions">
+          {#if showRegister}
+            <a class="link standalone-target" href={localizedHref('/register')}
+              >{m.migration_register_cta()}</a
+            >
+          {/if}
           {#if showRetry}
             <button
               type="button"
-              class="btn-primary"
+              class="btn-ghost"
               disabled={retrying || trainingSyncState.syncing || learningSyncState.syncing}
               onclick={retrySync}
             >
@@ -319,36 +337,21 @@
             </button>
           {/if}
           <a
-            class={!showRetry && !showRegister ? 'btn-primary' : 'link standalone-target'}
-            href={`${localizedHref('/settings')}#sync-storage`}>{m.migration_sync_details_cta()}</a
+            class={!showRetry && !showRegister ? 'btn-ghost' : 'link standalone-target'}
+            href={localizedHref('/settings#sync-storage')}>{m.migration_sync_details_cta()}</a
           >
           {@render recoveryLink()}
         </div>
       {/if}
-      {#if compact && bannerState.kind === 'guest-history'}
-        <details class="migration-sync">
-          <summary>{m.migration_guest_sync_heading()}</summary>
-          <p class="migration-body">{m.migration_guest_sync_steps()}</p>
-          {#if showFinishSaved && context.checkpointHref}
-            <p class="migration-body">{m.migration_checkpoint_body()}</p>
-            <a class="link standalone-target" href={localizedHref(context.checkpointHref)}
-              >{m.migration_finish_saved_cta()}</a
-            >
-          {/if}
-          <a class="link standalone-target" href={`${localizedHref('/settings')}#sync-storage`}
-            >{m.migration_sync_details_cta()}</a
-          >
-        </details>
-      {/if}
 
       <button
         type="button"
-        class="btn-icon migration-dismiss"
+        class="migration-dismiss-quiet migration-dismiss"
         aria-label={m.migration_dismiss()}
         title={m.migration_dismiss()}
         onclick={dismiss}
       >
-        <X size={18} aria-hidden="true" />
+        <X size={compact ? 16 : 18} aria-hidden="true" />
       </button>
     </aside>
   {/if}
@@ -371,13 +374,9 @@
     color: var(--text-primary);
   }
 
-  .compact {
-    margin: var(--space-6) 0 0;
-    padding: var(--space-3) 0 0;
-    border: 0;
-    border-top: 1px solid var(--border);
-    border-radius: 0;
-    background: transparent;
+  .migration-banner:not(.compact):has(~ :global(.page-narrow)):not(:has(~ :global(.welcome))) {
+    max-width: var(--max-width-narrow);
+    margin-inline: auto;
   }
 
   .warning {
@@ -417,34 +416,6 @@
     line-height: var(--leading-normal);
   }
 
-  .compact .migration-body {
-    grid-column: 1;
-    max-width: none;
-  }
-
-  .compact .recovery-link {
-    margin-inline-start: var(--space-2);
-  }
-  @media (max-width: 480px) {
-    .compact .recovery-link {
-      display: flex;
-      width: fit-content;
-      margin-inline-start: 0;
-    }
-  }
-
-  .migration-sync {
-    grid-column: 1 / -1;
-    font-size: var(--text-sm);
-  }
-  .migration-sync summary {
-    width: fit-content;
-    min-height: var(--nav-control-height);
-    padding-block: var(--space-2);
-    cursor: pointer;
-    color: var(--text-secondary);
-  }
-
   .migration-actions {
     grid-column: 1 / -1;
     display: flex;
@@ -466,7 +437,113 @@
     height: var(--nav-control-height);
   }
 
-  .compact .migration-dismiss {
-    grid-row: 1 / 3;
+  .compact {
+    margin: var(--space-6) auto var(--space-2);
+    padding: var(--space-3) 0 0;
+    max-width: var(--max-width-wide);
+    border: 0;
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-radius: 0;
+    background: transparent;
+    row-gap: 0;
+    align-items: center;
+  }
+
+  .compact-copy {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    padding-block: var(--space-1);
+    min-width: 0;
+  }
+
+  .compact h2 {
+    grid-area: auto;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .compact .migration-body {
+    grid-column: auto;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    max-width: none;
+  }
+
+  .compact .migration-actions {
+    grid-column: 1 / -1;
+    gap: 0 var(--space-3);
+    font-size: var(--text-xs);
+  }
+
+  .compact .migration-actions .link {
+    color: var(--text-secondary);
+    text-decoration-color: var(--border-control);
+    text-underline-offset: 0.18em;
+  }
+
+  .compact .migration-actions .link:hover,
+  .compact .migration-actions .link:focus-visible {
+    color: var(--text-primary);
+    text-decoration-color: currentColor;
+  }
+
+  @media (max-width: 639px) {
+    .compact {
+      align-items: start;
+      margin-bottom: var(--space-4);
+    }
+  }
+
+  .guest-cue {
+    border-top: 0;
+    padding: 0;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    margin-bottom: var(--space-6);
+  }
+  .guest-cue .migration-actions {
+    grid-column: 2;
+    color: var(--text-muted);
+  }
+  .guest-cue .migration-dismiss {
+    grid-area: 1 / 3;
+  }
+  @media (max-width: 639px) {
+    .guest-cue {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .guest-cue .migration-actions {
+      grid-column: 1;
+      gap: var(--space-2);
+    }
+    .guest-cue .migration-dismiss {
+      grid-area: 1 / 2 / 3;
+      align-self: center;
+    }
+  }
+
+  .migration-dismiss-quiet {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      color var(--transition-fast),
+      background-color var(--transition-fast);
+  }
+
+  .migration-dismiss-quiet:hover,
+  .migration-dismiss-quiet:focus-visible {
+    color: var(--text-primary);
+    background-color: var(--bg-inset);
   }
 </style>

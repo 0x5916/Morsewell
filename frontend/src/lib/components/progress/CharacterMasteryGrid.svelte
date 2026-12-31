@@ -39,7 +39,7 @@
     {#if group.characters.length > 0}
       {#if group.status === 'new'}
         <details class="unmeasured">
-          <summary
+          <summary class="training-disclosure"
             >{m.progress_group_count({
               status: group.label,
               count: group.characters.length

@@ -16,6 +16,7 @@
   import { page } from '$app/state';
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { onDestroy, onMount, tick } from 'svelte';
+  import { writeTrainingStarted } from '#lib/home-history-hint.ts';
   import { hasPendingLocaleCanonicalization, localizedHref } from '#lib/i18n.svelte.ts';
   import { createEvidenceAudioEngine } from '#lib/audio/evidence-engine.ts';
   import {
@@ -69,7 +70,11 @@
     trainingSyncState,
     subscribeTrainingSync
   } from '#lib/training-sync.svelte.ts';
-  import { saveBeforeSessionNavigation, type PendingSessionNavigation } from './navigation';
+  import {
+    isHistoryReturnNavigation,
+    saveBeforeSessionNavigation,
+    type PendingSessionNavigation
+  } from './navigation';
   import { readSessionIntent } from './intent';
   import { waitForHistoryRestore, type HistoryRestore } from '#lib/history-restore.ts';
 
@@ -122,6 +127,7 @@
   let destroyed = false;
   let entryHidden = false;
   let sessionKey: string | null = null;
+  let historyReturn = false;
   let updatingSessionUrl = false;
   let reviewPlan = $state.raw<ReviewPlan | null>(null);
   let reviewStarted = $state(false);
@@ -240,6 +246,7 @@
     showCheckExitConfirm = false;
     let database: IDBDatabase | null = null;
     let pendingLease: (() => Promise<void>) | null = null;
+    let audio: ReturnType<typeof createEvidenceAudioEngine> | null = null;
     try {
       await releaseSession(previousController, previousDb);
       if (!current()) return;
@@ -267,15 +274,15 @@
       if (continueSaved && resumeValue && loaded?.kind !== 'guided')
         throw Error('Saved session unavailable');
       // A browser reload or history return of the same session URL keeps the
-      // learner in the session they were running. Without this, the new document
-      // starts a duplicate session and leaves the saved checkpoint orphaned.
+      // learner in the session they were running. Without this, returning to the
+      // entry starts a duplicate session and leaves the saved checkpoint orphaned.
       if (
         continueSaved &&
         resumeValue === null &&
         loaded === null &&
         !reviewRequest &&
         !checkTargets &&
-        isReloadNavigation()
+        historyReturn
       ) {
         const saved = (await listCheckpoints(owner)).find(
           (entry) =>
@@ -303,7 +310,6 @@
       }
       const id = resume?.id ?? createSessionId();
       let evidence: ReturnType<typeof createEvidenceSessionRepositories> | undefined;
-      let audio;
       if (resume) {
         pendingLease = await claimSession(owner, id, true);
         answerDraft = resume.draft;
@@ -480,7 +486,9 @@
       }
       if (!current()) {
         await audio.dispose();
+        audio = null;
         database?.close();
+        database = null;
         return;
       }
       readCheckInterruption = evidence?.hasInterruptedFirstListen;
@@ -534,6 +542,9 @@
       controllerOwners.set(ctrl, owner);
       controller = ctrl;
       db = database;
+      audio = null;
+      database = null;
+      if (owner === 'unclaimed') writeTrainingStarted(true);
       await ctrl.start();
       if (mixedPlan && !resume && current()) {
         if (ctrl.phase === 'idle' || !(await ctrl.flushPersistence())) {
@@ -556,12 +567,15 @@
         ctrl.play();
       else if (mixedPlan && (document.hidden || entryHidden)) ctrl.pause();
     } catch (err) {
+      void audio?.dispose();
+      audio = null;
       database?.close();
       if (current()) {
         initializationError = true;
         console.error('Failed to initialize guided session:', err);
       }
     } finally {
+      void audio?.dispose();
       void entryAudio?.dispose();
       await pendingLease?.();
       if (current()) initializing = false;
@@ -588,11 +602,6 @@
   });
 
   onMount(() => {
-    if (page.state.lessonComplete) {
-      void goto(localizedHref('/morse/learn'), { replace: true, state: { lessonComplete: true } });
-      return;
-    }
-    void startSession();
     onVisibility = () => {
       if (document.hidden) entryHidden = true;
       controller?.handleVisibilityChange(document.hidden);
@@ -637,11 +646,20 @@
     }
   });
 
-  afterNavigate(() => {
+  afterNavigate((navigation) => {
     bypassDestination = null;
     allowUnload = false;
-    if (!updatingSessionUrl && sessionKey !== null && sessionKey !== routeKey) {
-      reviewRound = 0;
+    if (navigation.shallow || updatingSessionUrl) return;
+    if (page.state.lessonComplete) {
+      void goto(localizedHref('/morse/learn'), {
+        replace: true,
+        state: { lessonComplete: true }
+      });
+      return;
+    }
+    if (sessionKey === null || sessionKey !== routeKey) {
+      historyReturn = isHistoryReturnNavigation(navigation.type);
+      if (sessionKey !== null) reviewRound = 0;
       void startSession();
     }
   });
@@ -730,6 +748,7 @@
     ctrl.suspend();
     try {
       if (!(await ctrl.flushPersistence()) || destroyed || owner !== getTrainingOwner()) return;
+      if (owner === 'unclaimed') writeTrainingStarted(true);
       await navigation?.restored;
       if (destroyed || owner !== getTrainingOwner()) return;
       suspendedControllers.add(ctrl);
@@ -843,14 +862,6 @@
       answerDraft = '';
       if (mixedPlan && controller.phase === 'ready' && !document.hidden) controller.play();
     }
-  }
-
-  /** A full-document reload or history return, as opposed to an in-app link. */
-  function isReloadNavigation(): boolean {
-    if (typeof performance === 'undefined') return false;
-    const entry = performance.getEntriesByType('navigation')[0] as
-      PerformanceNavigationTiming | undefined;
-    return entry?.type === 'reload' || entry?.type === 'back_forward';
   }
 
   function handleContinue() {
@@ -1023,6 +1034,7 @@
         </p>
       {/if}
       {#if reviewPlan || mixedPlan}<TrainingSyncStatus
+          assessment={Boolean(mixedPlan)}
           expanded={!mixedPlan || ['paused', 'complete'].includes(controller.phase)}
           {...learningSyncState}
         />{:else}<TrainingSyncStatus
@@ -1299,17 +1311,12 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-6);
+    justify-content: center;
+    gap: var(--space-4);
     width: 100%;
     max-width: 30rem;
-    min-height: min(36rem, calc(100dvh - 8rem));
-    padding-block: var(--space-8);
-  }
-  .paused-banner.check-paused {
     min-height: auto;
-  }
-  .paused-banner.check-paused button {
-    margin-top: var(--space-4);
+    padding-block: var(--space-8);
   }
   .paused-banner h1 {
     margin: 0;
@@ -1324,8 +1331,13 @@
     color: var(--text-secondary);
   }
   .paused-banner button {
-    margin-top: auto;
+    margin-top: var(--space-4);
     min-height: 3.5rem;
-    width: 100%;
+    width: min(100%, 20rem);
+  }
+  @media (max-width: 599px) {
+    .paused-banner button {
+      width: 100%;
+    }
   }
 </style>

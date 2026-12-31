@@ -56,7 +56,6 @@
 
   .progress-divider {
     margin: 0 0.15rem;
-    opacity: 0.6;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -3,8 +3,11 @@ set -euo pipefail
 source scripts/lib/image-build.sh
 
 fail() { echo "$*" >&2; exit 1; }
-[[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch && ${GITHUB_REF:-} == refs/heads/main ]] ||
-  fail 'Publishing requires manual dispatch on main'
+[[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]] || fail 'Publishing requires manual dispatch'
+case ${GITHUB_REF:-} in
+  refs/heads/main|refs/heads/dev) ;;
+  *) fail 'Publishing requires main or dev' ;;
+esac
 sha_pattern='^[0-9a-f]{40}$'
 [[ ${GITHUB_SHA:-} =~ $sha_pattern && $(git rev-parse HEAD) == "$GITHUB_SHA" ]] ||
   fail 'Expected the full checked-out commit SHA'
@@ -35,6 +38,9 @@ visibility() {
 }
 
 version=$(python3 scripts/release-bundle.py --version)
+if [[ $GITHUB_REF == refs/heads/dev && $version != *-* ]]; then
+  fail 'Publishing from dev requires a prerelease version'
+fi
 tag=v$version
 for endpoint in tags releases; do
   names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/$endpoint?per_page=100" --jq '.[] | .tag_name // .name')

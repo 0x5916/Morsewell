@@ -58,8 +58,10 @@
   let active = $state('preferences');
   let lastRow = '';
   let listScroll: number | undefined;
+  let jumpId = '';
   let jumpTarget: HTMLElement | null = null;
   let jumpPosition = 0;
+  let revealedFragment: string | null = null;
 
   onMount(() => {
     const viewport = window.matchMedia('(min-width: 960px)');
@@ -91,16 +93,33 @@
     jumpPosition = window.scrollY;
   }
 
+  function resolveTarget(id: string): HTMLElement | null {
+    const target = id ? document.getElementById(id) : null;
+    return target && content.contains(target) ? target : null;
+  }
+
   function revealDesktop(id: string) {
-    const target = document.getElementById(id);
-    jumpTarget = target && content.contains(target) ? target : null;
-    if (!jumpTarget) {
+    const target = resolveTarget(id);
+    jumpId = target ? id : '';
+    jumpTarget = target;
+    if (!target) {
       content.style.removeProperty('padding-block-end');
       return;
     }
-    if (jumpTarget instanceof HTMLDetailsElement) jumpTarget.open = true;
-    alignJump(jumpTarget);
-    focusHeading(jumpTarget);
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    alignJump(target);
+    focusHeading(target);
+  }
+
+  function realignJump() {
+    if (!jumpId || Math.abs(window.scrollY - jumpPosition) > 2) return;
+    const target = resolveTarget(jumpId);
+    if (!target) return;
+    const remounted = target !== jumpTarget;
+    jumpTarget = target;
+    if (remounted && target instanceof HTMLDetailsElement) target.open = true;
+    alignJump(target);
+    if (remounted && document.activeElement === document.body) focusHeading(target);
   }
 
   function navigate(event: MouseEvent, id = '') {
@@ -129,6 +148,9 @@
 
   $effect(() => {
     if (desktop) return;
+    jumpId = '';
+    jumpTarget = null;
+    revealedFragment = null;
     const dest = selected;
     const id = fragment;
     const origin = page.state.settingsDirectory;
@@ -153,24 +175,33 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  let revealedFragment: string | null = null;
   $effect(() => {
     if (!desktop) return;
     const id = fragment;
-    const targets = sections
-      .map((section) => document.getElementById(section.id))
-      .filter((target): target is HTMLElement => !!target);
-    if (!targets.length) return;
+    if (jumpId && jumpId !== id) {
+      jumpId = '';
+      jumpTarget = null;
+    }
+    const sectionIds = sections.map((section) => section.id);
+    if (!sectionIds.length) return;
     let frame = 0;
 
     function readPosition() {
       frame = 0;
+      const targets = sectionIds
+        .map((sectionId) => document.getElementById(sectionId))
+        .filter((target): target is HTMLElement => !!target);
+      if (!targets.length) return;
       // Track the section being read, even when the last heading cannot reach the top.
       const atBottom =
         window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
       const offset = window.innerHeight * (atBottom ? 0.6 : 0.3);
-      if (Math.abs(window.scrollY - jumpPosition) > 2) jumpTarget = null;
-      let current = jumpTarget && targets.find((target) => target.contains(jumpTarget));
+      if (jumpId && Math.abs(window.scrollY - jumpPosition) > 2) {
+        jumpId = '';
+        jumpTarget = null;
+      }
+      const jumped = jumpId ? resolveTarget(jumpId) : null;
+      let current = jumped && targets.find((target) => target.contains(jumped));
       if (!current) {
         current = targets[0];
         for (const target of targets) {
@@ -184,7 +215,7 @@
       if (!frame) frame = requestAnimationFrame(readPosition);
     }
     function layoutChanged() {
-      if (jumpTarget && Math.abs(window.scrollY - jumpPosition) <= 2) alignJump(jumpTarget);
+      realignJump();
       scheduleRead();
     }
     frame = requestAnimationFrame(() => {
@@ -192,11 +223,13 @@
       // re-scroll or re-focus a user who has started reading/scrolling. A
       // deferred section (e.g. #account-data behind an API) must not be marked
       // revealed before it exists, or its later insertion never scrolls to it.
-      const target = id ? document.getElementById(id) : null;
-      const ready = !id || (target !== null && content.contains(target));
+      const target = resolveTarget(id);
+      const ready = !id || target !== null;
       if (ready && revealedFragment !== id) {
         revealedFragment = id;
         revealDesktop(id);
+      } else {
+        realignJump();
       }
       readPosition();
     });
@@ -209,7 +242,6 @@
       observer.disconnect();
       window.removeEventListener('scroll', scheduleRead);
       window.removeEventListener('resize', layoutChanged);
-      jumpTarget = null;
     };
   });
 </script>
@@ -217,7 +249,7 @@
 <div class="settings-layout" class:detail>
   {#if detail}
     <a
-      class="settings-back"
+      class="crumb-link settings-back"
       href={directoryHref}
       aria-label={m.settings_back_to_settings()}
       onclick={(event) => navigate(event)}
@@ -235,7 +267,7 @@
               aria-current={desktop && active === item.id ? 'location' : undefined}
               onclick={(event) => navigate(event, item.id)}
             >
-              {item.label}<ChevronRight size={18} aria-hidden="true" />
+              <span>{item.label}</span><ChevronRight size={18} aria-hidden="true" />
             </a>
           {/each}
         </div>
@@ -258,18 +290,19 @@
     margin-inline: auto;
   }
   .settings-back {
-    display: inline-flex;
-    align-items: center;
     min-height: var(--nav-control-height);
-    gap: var(--space-2);
-    margin-block-end: var(--space-3);
-    color: var(--accent);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    text-decoration: none;
+    margin-block: 0 var(--space-3);
+    padding-block: 0;
+  }
+  .section-index {
+    min-width: 0;
   }
   .section-links a {
+    min-width: 0;
     text-decoration: none;
+  }
+  .section-links a span {
+    min-width: 0;
   }
   .settings-content,
   .directory-status {
@@ -288,19 +321,31 @@
     padding-block-start: var(--space-3);
     border-block-start: 1px solid var(--border);
   }
-  .settings-content > :global(*) {
+  .settings-content > :global(:not(dialog)) {
     margin-block: 0;
+  }
+  .settings-content > :global(* + :not(dialog)) {
+    padding-top: var(--space-8);
+    border-top: 1px solid var(--border);
   }
   .settings-content :global(section[id]),
   .settings-content :global(details[id]) {
     scroll-margin-block-start: var(--settings-offset);
   }
+  .settings-content :global(:is(h1, h2, h3)[tabindex='-1']:focus:not(:focus-visible)) {
+    outline: none;
+  }
   @media (width < 960px) {
     .settings-layout:not(.detail) .settings-content {
       display: none;
     }
+    .settings-layout:not(.detail) .settings-release {
+      margin-block-start: 0;
+      border-block-start: 0;
+    }
     .section-links {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       margin-block-start: var(--space-6);
     }
     .section-links a {
@@ -309,9 +354,11 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--space-4);
+      padding-block: var(--space-2);
       color: var(--text-primary);
       font-weight: 500;
       border-block-end: 1px solid var(--border);
+      overflow-wrap: anywhere;
     }
     .section-links a :global(svg) {
       flex: none;
@@ -352,6 +399,7 @@
     }
     .section-links {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--space-1);
     }
     .section-links :global(svg) {
@@ -359,6 +407,11 @@
     }
     .directory-status {
       grid-column: 2;
+      max-width: var(--max-width-form);
+    }
+    .settings-content,
+    .settings-release {
+      max-width: var(--max-width-form);
     }
     .section-links a {
       display: flex;
@@ -376,8 +429,8 @@
       color: var(--text-primary);
     }
     .section-links a[aria-current] {
-      background: var(--selection-bg);
-      box-shadow: inset 3px 0 var(--accent);
+      background: transparent;
+      box-shadow: inset 2px 0 var(--accent);
       color: var(--text-primary);
       font-weight: 600;
     }

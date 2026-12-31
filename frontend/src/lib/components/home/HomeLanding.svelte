@@ -2,7 +2,9 @@
   import { readDeviceVolume } from '#lib/cwSync.ts';
   import { onMount } from 'svelte';
   import { ArrowRight, CircleAlert, CircleCheck, Play, Volume2 } from '@lucide/svelte';
+  import { user } from '#lib/auth.ts';
   import { createWebAudioEngine } from '#lib/audio/engine.ts';
+  import { writeTrainingStarted } from '#lib/home-history-hint.ts';
   import { getLessonCharacterSet } from '#lib/training/sequence.ts';
   import { DEFAULT_LESSON_PLAN_CONFIG as sound } from '#lib/training/v2/lesson-builder.ts';
   import { buildAudioPlan } from '#lib/training/timing.ts';
@@ -51,7 +53,6 @@
   }
 
   function playPrompt() {
-    if (playing === 'warmup') return;
     playButton.focus({ preventScroll: true });
     if (!prompt || answer) prompt = choices[Math.floor(Math.random() * choices.length)];
     answer = '';
@@ -68,6 +69,10 @@
     const key = event.key.toUpperCase();
     if (ready && choices.includes(key)) choose(key);
   }
+
+  function handleTrainingEntry() {
+    if (!$user) writeTrainingStarted(true);
+  }
 </script>
 
 <div class="welcome">
@@ -76,10 +81,12 @@
       <h1 id="home-title">{m.home_hero_title()}</h1>
       <p class="welcome-lede">{m.home_hero_subtitle()}</p>
       <div class="welcome-actions flex flex-wrap items-center gap-x-6 gap-y-2">
-        <a href={href('/morse/learn/session?step=1')} class="btn-cta">
+        <a href={href('/morse/learn/session?step=1')} class="btn-cta" onclick={handleTrainingEntry}>
           {m.welcome_start()}<ArrowRight size={20} aria-hidden="true" />
         </a>
-        <a class="link" href={href('/morse/practice')}>{m.home_hero_cta_secondary()}</a>
+        <a class="link-quiet" href={href('/morse/practice')} onclick={handleTrainingEntry}
+          >{m.home_hero_cta_secondary()}</a
+        >
       </div>
       <p class="reassurance">{m.home_reassurance()}</p>
     </div>
@@ -92,7 +99,7 @@
     <div>
       <h2 id="lesson-preview-title">{m.home_preview_title()}</h2>
       <p>{m.home_preview_listen()}</p>
-      <div class="flex flex-wrap gap-x-6">
+      <div class="lesson-preview-links flex flex-wrap gap-x-6">
         <a class="link" href={href('/morse/learn')}>
           {m.home_all_lessons()}<ArrowRight size={16} aria-hidden="true" />
         </a>
@@ -153,24 +160,12 @@
       </div>
     </div>
     {#if answer && answer !== prompt}
-      <button
-        class="btn-ghost"
-        aria-disabled={playing === 'warmup'}
-        onclick={() => {
-          if (playing !== 'warmup') listen(prompt, 'warmup');
-        }}
-      >
+      <button class="btn-ghost" onclick={() => listen(prompt, 'warmup')}>
         <Volume2 size={18} aria-hidden="true" />{m.lesson_feedback_expected({ character: prompt })}
       </button>
     {/if}
     <div role="group" aria-labelledby="warmup-title">
-      <button
-        bind:this={playButton}
-        class="btn-cta"
-        onkeydown={handleKey}
-        onclick={playPrompt}
-        aria-disabled={playing === 'warmup'}
-      >
+      <button bind:this={playButton} class="btn-cta" onkeydown={handleKey} onclick={playPrompt}>
         {#if playing === 'warmup'}
           <Volume2 size={18} aria-hidden="true" />{m.check_playing()}
         {:else}
@@ -193,7 +188,7 @@
         </button>
       {/each}
     </div>
-    <a class="link" href={href('/morse/learn/session?step=1')}>
+    <a class="link" href={href('/morse/learn/session?step=1')} onclick={handleTrainingEntry}>
       {m.home_cta()}<ArrowRight size={16} aria-hidden="true" />
     </a>
   </section>
@@ -205,7 +200,7 @@
     overflow-wrap: anywhere;
   }
   section {
-    max-width: var(--max-width-container);
+    max-width: var(--max-width-wide);
     margin-inline: auto;
     padding-block: clamp(3rem, 7vw, 6rem);
   }
@@ -273,20 +268,18 @@
     gap: var(--space-2);
     font-weight: 600;
   }
-  .welcome-actions .link,
-  .reassurance,
   li span {
     font-size: var(--text-sm);
   }
   .reassurance {
+    font-size: var(--text-xs);
     color: var(--text-muted);
     max-width: none;
     margin-bottom: 0;
   }
   .lesson-preview {
-    background: var(--bg-surface);
-    box-shadow: 0 0 0 100vmax var(--bg-surface);
-    clip-path: inset(0 -100vmax);
+    background: var(--bg-base);
+    border-block: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     grid-template-columns: 45% 51%;
     gap: 4%;
   }
@@ -417,12 +410,12 @@
       gap: var(--space-4);
     }
     .welcome-hero {
-      padding-block: 0 var(--space-10);
+      padding-block: var(--space-2) var(--space-10);
     }
     .welcome-art {
       grid-row: 1;
       max-width: 17rem;
-      margin-block: calc(-1 * var(--space-3));
+      margin-block: 0 calc(-1 * var(--space-2));
     }
     h1 {
       font-size: clamp(1.875rem, 9.5vw, 2.625rem);
@@ -435,7 +428,8 @@
     .warmup {
       --key-size: 3rem;
     }
-    .welcome-actions {
+    .welcome-actions,
+    .lesson-preview-links {
       justify-content: center;
     }
     .welcome-actions .btn-cta {

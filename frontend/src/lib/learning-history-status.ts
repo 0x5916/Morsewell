@@ -12,7 +12,7 @@
  * - `SyncFreshness` (see learning-sync.svelte.ts) reports synchronization
  *   activity separately and never downgrades a ready projection.
  */
-import type { EvidenceRecord } from './data/learning-evidence';
+import type { EvidenceRecord } from './data/learning-evidence-model';
 
 export type HistoryCompleteness = 'complete' | 'local' | 'partial' | 'unknown';
 export type HistoryStatus = 'ready' | 'initializing' | 'incomplete' | 'unavailable' | 'local-only';

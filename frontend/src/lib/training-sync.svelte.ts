@@ -328,6 +328,7 @@ export function initializeTrainingSync(): () => void {
       content: boolean
     ) => {
       if (owner !== getTrainingOwner()) return;
+      if (scope === 'checkpoint') return;
       // Evidence and pilot data are not part of the learning snapshot, and
       // outbox bookkeeping cannot change projected training content.
       if (scope === 'learning-evidence' || scope === 'settings' || !content) {
@@ -350,12 +351,7 @@ export function initializeTrainingSync(): () => void {
     });
     if (channel)
       channel.onmessage = (event) => {
-        changed(
-          String(event.data?.owner),
-          event.data?.scope,
-          event.data?.local === true,
-          event.data?.content !== false
-        );
+        changed(String(event.data?.owner), event.data?.scope, false, event.data?.content !== false);
       };
     const stopWake = listenForWake(
       (reason) => void syncTrainingNow({ reason }),

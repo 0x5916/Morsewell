@@ -124,6 +124,7 @@
 
   {#if persistenceStatus === 'saved' && summary.remainingMasteries?.length}
     <LessonRequirements
+      defaultOpen
       unlockTitle={m.lesson_result_requirements()}
       remainingMasteries={summary.remainingMasteries}
     />
@@ -195,6 +196,7 @@
     gap: var(--space-4);
     margin: 0;
     text-align: start;
+    font-variant-numeric: tabular-nums;
   }
   .metrics > div {
     flex: 1 1 8rem;
@@ -209,6 +211,7 @@
   }
   .value {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-2xl);
     font-weight: 600;
     overflow-wrap: anywhere;
@@ -228,6 +231,7 @@
   }
   .replays dd {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .recommendation {
     margin: 0;

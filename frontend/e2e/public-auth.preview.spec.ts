@@ -1,8 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { loadEnv } from 'vite';
 
-test.use({ serviceWorkers: 'block' });
-
 const googleEnabled = Boolean(
   loadEnv('production', process.cwd(), 'PUBLIC_GOOGLE_CLIENT_ID').PUBLIC_GOOGLE_CLIENT_ID
 );

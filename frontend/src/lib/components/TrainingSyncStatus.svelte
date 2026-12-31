@@ -13,6 +13,7 @@
     syncing,
     synced = false,
     expanded = false,
+    assessment = false,
     onSync,
     onDiscard
   }: {
@@ -26,6 +27,7 @@
     syncing: boolean;
     synced?: boolean;
     expanded?: boolean;
+    assessment?: boolean;
     onSync?: () => void;
     onDiscard?: () => void;
   } = $props();
@@ -48,7 +50,11 @@
       </p>
     {:else if error || pending > 0 || rejected > 0 || blocked > 0}
       {#if error}<p class="sync-state">
-          <CircleAlert size={16} aria-hidden="true" />{m.history_sync_error()}
+          <CircleAlert
+            size={16}
+            class="sync-alert-icon"
+            aria-hidden="true"
+          />{m.history_sync_error()}
         </p>{/if}
       <ul class="sync-state sync-issues">
         {#if pending > 0}<li>
@@ -59,12 +65,20 @@
                 })}
           </li>{/if}
         {#if rejected > 0}<li>
-            <CircleAlert size={16} aria-hidden="true" />{m.history_sync_rejected({
+            <CircleAlert
+              size={16}
+              class="sync-alert-icon"
+              aria-hidden="true"
+            />{m.history_sync_rejected({
               count: rejected
             })}
           </li>{/if}
         {#if blocked > 0}<li>
-            <CircleAlert size={16} aria-hidden="true" />{m.history_sync_blocked({
+            <CircleAlert
+              size={16}
+              class="sync-alert-icon"
+              aria-hidden="true"
+            />{m.history_sync_blocked({
               count: blocked
             })}
           </li>{/if}
@@ -94,13 +108,13 @@
     {/if}
   </aside>
 {:else if needsAttention}
-  <aside class="w-full text-secondary type-sm" aria-live="polite">
+  <aside class="w-full text-secondary type-sm" aria-live={assessment ? undefined : 'polite'}>
     <a
       class="sync-details flex items-center gap-2 min-h-(--answer-target-min) text-secondary no-underline"
       href={`${localizedHref('/settings')}#sync-storage`}
     >
       {#if error || rejected > 0 || blocked > 0}
-        <CircleAlert size={16} aria-hidden="true" />
+        <CircleAlert size={16} class="sync-alert-icon" aria-hidden="true" />
         <span>{m.history_sync_attention()}</span>
       {:else}
         <CloudUpload size={16} aria-hidden="true" />
@@ -141,6 +155,14 @@
   .sync-state :global(svg),
   .sync-details :global(svg) {
     flex-shrink: 0;
+  }
+  .sync-state :global(.sync-alert-icon) {
+    align-self: flex-start;
+    margin-top: 0.2rem;
+    color: var(--status-bad);
+  }
+  .sync-details :global(.sync-alert-icon) {
+    color: var(--status-bad);
   }
   .sync-details:hover {
     color: var(--accent);

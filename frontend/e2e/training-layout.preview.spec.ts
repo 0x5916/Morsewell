@@ -9,36 +9,24 @@ const trainingPages = [
 for (const theme of ['light', 'dark'] as const) {
   test(`training titles and content share the shell gutter in ${theme} mode`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-    for (const dismissed of [false, true]) {
-      if (dismissed) {
-        await page
-          .locator('.migration-banner')
-          .getByRole('button', { name: 'Dismiss announcement' })
-          .click();
-      }
-      for (const training of trainingPages) {
-        await page.goto(`/en/morse/${training.path}`);
-        const title = page.getByRole('heading', { level: 1 });
-        const banner = page.locator('.migration-banner');
-        if (!dismissed && training.path !== 'practice') await expect(banner).toBeVisible();
-        else await expect(banner).toHaveCount(0);
-        for (const width of [390, 959, 960, 1440]) {
-          await page.setViewportSize({ width, height: 900 });
-          const size = width < 960 ? 32 : 40;
-          await expect(title).toHaveCSS('font-size', `${size}px`);
-          await expect(title).toHaveCSS('font-weight', '600');
-          const leading = await title.evaluate((node) =>
-            parseFloat(getComputedStyle(node).lineHeight)
-          );
-          expect(leading).toBeCloseTo(size * 1.15, 2);
-          const column = await page.locator('.training-page').boundingBox();
-          const left = (await title.boundingBox())!.x;
-          expect(column!.width).toBeCloseTo(Math.min(width - 48, training.width), 0);
-          expect(left).toBeCloseTo((width - column!.width) / 2, 0);
-          if (!dismissed && training.path !== 'practice') {
-            expect((await banner.boundingBox())!.x).toBeCloseTo(left, 0);
-          }
-        }
+    for (const training of trainingPages) {
+      await page.goto(`/en/morse/${training.path}`);
+      const title = page.getByRole('heading', { level: 1 });
+      await expect(page.locator('.migration-banner')).toHaveCount(0);
+      for (const width of [390, 959, 960, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const size = width < 960 ? 32 : 40;
+        await expect(title).toHaveCSS('font-size', `${size}px`);
+        await expect(title).toHaveCSS('font-weight', '600');
+        const leading = await title.evaluate((node) =>
+          parseFloat(getComputedStyle(node).lineHeight)
+        );
+        expect(leading).toBeCloseTo(size * 1.15, 2);
+        const column = await page.locator('.training-page').boundingBox();
+        const left = (await title.boundingBox())!.x;
+        const gutter = width < 960 ? 32 : 48;
+        expect(column!.width).toBeCloseTo(Math.min(width - gutter, training.width), 0);
+        expect(left).toBeCloseTo((width - column!.width) / 2, 0);
       }
     }
     await page.goto('/en/settings');
@@ -80,14 +68,27 @@ test.describe('training disclosures', () => {
       await page.emulateMedia({ colorScheme });
       await page.goto('/en/morse/learn');
       const requirements = page.locator('.unlock-checks');
-      await expect(requirements).toHaveJSProperty('open', true);
-      await requirements.locator(':scope > summary').tap();
+      await expect(requirements).toHaveJSProperty('open', false);
       await toggleSummary(requirements.locator(':scope > summary'), tab);
       await page.goto('/en/morse/practice');
-      await toggleSummary(page.locator('.character-details > summary'), tab);
-      const audio = page.locator('summary', { hasText: 'Audio settings' });
-      await expect(audio).toHaveCSS('font-size', '22px');
-      await toggleSummary(audio, tab);
+      const audio = page.getByRole('button', { name: /^Audio settings/ });
+      const audioDialog = page.getByRole('dialog', { name: 'Audio settings' });
+      await expect(audio).toHaveAttribute('aria-haspopup', 'dialog');
+      for (const input of ['tap', 'Enter', 'Space'] as const) {
+        if (input === 'tap') {
+          await audio.tap();
+        } else {
+          await audio.focus();
+          await audio.press(input);
+        }
+        await expect(audioDialog).toBeVisible();
+        const dialogBox = (await audioDialog.boundingBox())!;
+        const navBox = (await page.locator('.bottom-nav').boundingBox())!;
+        expect(dialogBox.y + dialogBox.height).toBeLessThanOrEqual(navBox.y + navBox.height);
+        await page.keyboard.press('Escape');
+        await expect(audioDialog).toHaveCount(0);
+        await expect(audio).toBeFocused();
+      }
 
       await page.goto('/en/settings');
       const row = page.locator('.section-links a[href="#preferences"]');
@@ -105,7 +106,7 @@ test('the reference player names the selected character and its repeated playbac
   page
 }) => {
   await page.goto('/en/morse', { waitUntil: 'networkidle' });
-  await expect(page.locator('.migration-banner')).toBeVisible();
+  await expect(page.locator('.migration-banner')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'K', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Inspect M' }).click();
   await expect(page.getByRole('heading', { name: 'M', exact: true })).toBeVisible();

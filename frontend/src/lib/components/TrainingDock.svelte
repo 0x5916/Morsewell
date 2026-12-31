@@ -176,7 +176,8 @@
     .docked .dock-actions > :global(.btn-ghost) {
       flex-basis: 8rem;
       min-width: 0;
-      padding-inline: var(--space-1);
+      padding: var(--space-1) var(--space-2);
+      font-size: var(--text-sm);
     }
   }
   .dock-actions :global(kbd) {

@@ -8,7 +8,25 @@
   import { hasPendingTrainingPersistence } from '#lib/pending-training-persistence.ts';
   import { initializeTrainingSync } from '#lib/training-sync.svelte.ts';
   import { initializeLearningSync } from '#lib/learning-sync.svelte.ts';
-  import { initializeLearningData, primeLearningData } from '#lib/learning-data-state.svelte.ts';
+  import {
+    initializeLearningData,
+    learningData,
+    primeLearningData
+  } from '#lib/learning-data-state.svelte.ts';
+  import {
+    hasSnapshotTrainingProgress,
+    observeLocalTrainingProgress,
+    type LocalTrainingProgressObserver
+  } from '#lib/home-redirect.ts';
+  import {
+    HOME_HISTORY_HINT_KEY,
+    TRAINING_STARTED_KEY,
+    clearPrePaintHint,
+    readHomeHistoryHint,
+    readTrainingStarted,
+    subscribeTrainingStarted,
+    writeHomeHistoryHint
+  } from '#lib/home-history-hint.ts';
   import { LESSONS } from '#lib/training/sequence.ts';
   import { reconcileSettingsWithServer } from '#lib/cwSync.ts';
   import {
@@ -19,14 +37,15 @@
   } from '#lib/seo.ts';
   import { logoutToHome } from '#lib/logout-to-home.ts';
   import { afterNavigate } from '$app/navigation';
+  import { browser } from '$app/env';
   import { page } from '$app/state';
   import {
     Dumbbell,
     Ellipsis,
-    House,
     LogIn,
     LogOut,
     Menu,
+    Radio,
     Settings,
     ShieldUser,
     User,
@@ -49,7 +68,7 @@
   import { subscribeTrainingEpoch, tryGetTrainingOwner } from '#lib/training-owner.ts';
   import LocalDataRecovery from '#lib/components/LocalDataRecovery.svelte';
   import { navigationDestination } from '#lib/navigation.ts';
-  import { noteTrainingRoute } from '#lib/whats-new.ts';
+  import { hasLegacyLearningActivity, noteTrainingRoute } from '#lib/whats-new.ts';
   import { ProfileIcon, ProgressIcon } from '#lib/navigation-icons.ts';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -62,12 +81,29 @@
     { path: '/forum', label: m.nav_forum }
   ];
   const TAB_NAV = [
-    { path: '/', label: m.nav_home, icon: House },
+    { path: '/morse/learn', label: m.nav_learn, icon: Radio },
     { path: '/morse/practice', label: m.nav_practice, icon: Dumbbell },
     { path: '/morse/progress', label: m.nav_progress, icon: ProgressIcon },
     { path: '/more', label: m.nav_more, icon: Ellipsis }
   ];
   const isHome = $derived(page.route.id === '/' && page.status < 400);
+  let hasLocalProgress = $state(false);
+  let hasLegacyProgress = $state(false);
+  let hasEnteredTraining = $state(false);
+  let localProgressChecked = $state(false);
+  const hasSnapshotProgress = $derived(hasSnapshotTrainingProgress(learningData.snapshot));
+  const isReturningLearner = $derived(
+    browser &&
+      Boolean(
+        $user ||
+        hasSnapshotProgress ||
+        hasLocalProgress ||
+        hasLegacyProgress ||
+        (learningData.ownerKey === 'unclaimed' &&
+          (hasEnteredTraining || (!localProgressChecked && readHomeHistoryHint())))
+      )
+  );
+  const brandPath = $derived(isReturningLearner ? '/morse/learn' : '/');
   let mobileSection = $derived(navigationDestination(page.route.id, true));
   let desktopSection = $derived(navigationDestination(page.route.id));
   let bottomNavHeight = $state(0);
@@ -94,7 +130,7 @@
   const structuredDataScripts = $derived(
     data.seo.structuredData.map((schema) => {
       // eslint-disable-next-line no-useless-escape -- Svelte ends script blocks at a literal closing script tag
-      return `<script type="application/ld+json">${JSON.stringify(schema)}<\/script>`;
+      return `<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}<\/script>`;
     })
   );
 
@@ -107,21 +143,11 @@
     initAuth();
     // The pre-paint session hint only suppresses guest chrome; once auth is
     // resolved the real state owns rendering. Clear the fail-open timer too.
-    if (typeof document !== 'undefined') delete document.documentElement.dataset.authHint;
-    if (typeof window !== 'undefined') clearTimeout(window.__morsewellAuthHintTimer);
+    clearPrePaintHint('auth');
   });
 
-  $effect(() => {
-    if (!$user) {
-      reconciledSettingsForSession = null;
-      return;
-    }
-
-    const session = getAuthSession();
-    if (reconciledSettingsForSession === session.generation) return;
-    reconciledSettingsForSession = session.generation;
+  function reconcileAccountSettings() {
     const current = scope.capture();
-
     void reconcileSettingsWithServer({
       maxLesson: LESSONS.length,
       // A static build cannot read the stored preference while prerendering,
@@ -133,6 +159,18 @@
     }).catch(() => {
       // Keep app startup/login resilient if reconciliation fails.
     });
+  }
+
+  $effect(() => {
+    if (!$user) {
+      reconciledSettingsForSession = null;
+      return;
+    }
+
+    const session = getAuthSession();
+    if (reconciledSettingsForSession === session.generation) return;
+    reconciledSettingsForSession = session.generation;
+    reconcileAccountSettings();
   });
 
   restoreAppearance();
@@ -143,27 +181,65 @@
     ownerError = !tryGetTrainingOwner().ok;
   });
 
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    if (!isHome) {
+      clearPrePaintHint('home');
+    }
+    if (learningData.ownerKey !== 'unclaimed') {
+      writeHomeHistoryHint(false);
+      return;
+    }
+    if (hasSnapshotProgress || hasLocalProgress || hasLegacyProgress || hasEnteredTraining) {
+      writeHomeHistoryHint(true);
+      return;
+    }
+    if (
+      localProgressChecked &&
+      (learningData.snapshot !== null || learningData.phase === 'failed')
+    ) {
+      writeHomeHistoryHint(false);
+    }
+  });
+
   // Begin the learning-data lifecycle during hydration so the first projection
   // starts before route components mount. This reads local storage only and
   // cannot change the prerendered markup.
   primeLearningData();
 
+  let triggerLocalProgressCheck: (() => void) | null = null;
+
   onMount(() => {
+    hasLegacyProgress = hasLegacyLearningActivity();
+    hasEnteredTraining = readTrainingStarted();
+    const unsubscribeTrainingStarted = subscribeTrainingStarted(() => {
+      hasEnteredTraining = readTrainingStarted();
+    });
     const unsubscribeEpoch = subscribeTrainingEpoch(refreshOwnerError);
     let stopLearningData = () => {};
     let stopTraining = () => {};
     let stopLearning = () => {};
+    let progressObserver: LocalTrainingProgressObserver | null = null;
     try {
       stopLearningData = initializeLearningData();
       stopTraining = initializeTrainingSync();
       stopLearning = initializeLearningSync();
+      progressObserver = observeLocalTrainingProgress(({ hasLocalActivity, hasLegacyActivity }) => {
+        hasLocalProgress = hasLocalActivity;
+        hasLegacyProgress = hasLegacyActivity;
+        localProgressChecked = true;
+      });
+      triggerLocalProgressCheck = progressObserver.refresh;
     } catch {
       // Blocked storage can throw from the runtimes' owner resolution; render
       // the recovery surface instead of an uncaught error in the layout effect.
       ownerError = true;
     }
     return () => {
+      triggerLocalProgressCheck = null;
+      unsubscribeTrainingStarted();
       unsubscribeEpoch();
+      progressObserver?.dispose();
       stopLearning();
       stopTraining();
       stopLearningData();
@@ -189,6 +265,15 @@
     if (event.key === null || Object.values(AUTH_STORAGE_KEYS).some((key) => key === event.key)) {
       initAuth();
       refreshOwnerError();
+    }
+    hasLegacyProgress = hasLegacyLearningActivity();
+    if (
+      event.key === null ||
+      event.key === HOME_HISTORY_HINT_KEY ||
+      event.key === TRAINING_STARTED_KEY
+    ) {
+      hasEnteredTraining = readTrainingStarted();
+      triggerLocalProgressCheck?.();
     }
   }
 
@@ -236,7 +321,16 @@
   });
 </script>
 
-<svelte:window onstorage={handleStorage} onbeforeunload={handlePendingTrainingUnload} />
+<svelte:window
+  onstorage={handleStorage}
+  onbeforeunload={handlePendingTrainingUnload}
+  ononline={() => {
+    if ($user) {
+      reconcileAccountSettings();
+      adminMail.refresh();
+    }
+  }}
+/>
 
 <svelte:head>
   <title>{data.seo.title}</title>
@@ -269,18 +363,55 @@
   {/each}
 </svelte:head>
 
-<div class="page-wrapper" style:--bottom-nav-height={`${bottomNavHeight}px`}>
+{#snippet accountDropdown(id: string, label: string, signedIn: boolean)}
+  <Dropdown {id} {label}>
+    {#snippet trigger()}
+      <span class="nav-account-label">{label}</span>
+      <User class="nav-icon" aria-hidden="true" />
+    {/snippet}
+    {#snippet menu()}
+      <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
+        ><ProfileIcon aria-hidden="true" /> {m.nav_profile()}</a
+      >
+      {#if signedIn && adminMail.owner}
+        <a href={href('/admin')} class="user-dropdown-item" role="menuitem"
+          ><ShieldUser /> {m.admin_title()}</a
+        >
+      {/if}
+      <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
+        ><Settings /> {m.nav_settings()}</a
+      >
+      {#if signedIn}
+        <button type="button" onclick={logoutToHome} class="user-dropdown-item" role="menuitem"
+          ><LogOut /> {m.nav_logout()}</button
+        >
+      {:else}
+        <a href={href('/login')} class="user-dropdown-item" role="menuitem"
+          ><LogIn /> {m.nav_login()}</a
+        >
+        <a href={href('/register')} class="user-dropdown-item" role="menuitem"
+          ><UserPlus /> {m.nav_register()}</a
+        >
+      {/if}
+    {/snippet}
+  </Dropdown>
+{/snippet}
+
+<div
+  class="page-wrapper"
+  style:--bottom-nav-height={bottomNavHeight > 0 ? `${bottomNavHeight}px` : undefined}
+>
   {#if !isTrainingSession}
     <a class="skip-link" href="#main-content">{m.nav_skip_to_content()}</a>
     <nav class="navbar" aria-label={m.nav_primary()}>
       <div class="navbar-inner">
         <!-- Brand -->
-        <!-- Brand is the home affordance, so "Home" is not duplicated in the links -->
+        <!-- Brand routes returning learners straight to Learn and newcomers to the Welcome page -->
         <a
-          href={href('/')}
+          href={href(brandPath)}
           class="navbar-brand"
-          title={m.nav_home()}
-          aria-current={isHome ? 'page' : undefined}
+          title={isReturningLearner ? m.nav_learn() : m.nav_home()}
+          aria-current={!isReturningLearner && isHome ? 'page' : undefined}
         >
           {SITE_NAME}
         </a>
@@ -304,53 +435,10 @@
           <div class="navbar-account">
             <span class="navbar-auth-placeholder" aria-hidden="true"></span>
             {#if $user}
-              <Dropdown id="user-menu" label={$user.username}>
-                {#snippet trigger()}
-                  <span class="nav-account-label">{$user.username}</span>
-                  <User class="nav-icon" aria-hidden="true" />
-                {/snippet}
-                {#snippet menu()}
-                  <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
-                    ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
-                  >
-                  {#if adminMail.owner}
-                    <a href={href('/admin')} class="user-dropdown-item" role="menuitem"
-                      ><ShieldUser size={14} /> {m.admin_title()}</a
-                    >
-                  {/if}
-                  <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
-                    ><Settings size={14} /> {m.nav_settings()}</a
-                  >
-                  <button
-                    type="button"
-                    onclick={logoutToHome}
-                    class="user-dropdown-item"
-                    role="menuitem"><LogOut size={14} /> {m.nav_logout()}</button
-                  >
-                {/snippet}
-              </Dropdown>
+              {@render accountDropdown('user-menu', $user.username, true)}
             {:else}
               <div class="navbar-guest">
-                <Dropdown id="guest-menu" label={m.nav_guest()}>
-                  {#snippet trigger()}
-                    <span class="nav-account-label">{m.nav_guest()}</span>
-                    <User class="nav-icon" aria-hidden="true" />
-                  {/snippet}
-                  {#snippet menu()}
-                    <a href={href('/profile')} class="user-dropdown-item" role="menuitem"
-                      ><ProfileIcon size={14} aria-hidden="true" /> {m.nav_profile()}</a
-                    >
-                    <a href={href('/settings')} class="user-dropdown-item" role="menuitem"
-                      ><Settings size={14} /> {m.nav_settings()}</a
-                    >
-                    <a href={href('/login')} class="user-dropdown-item" role="menuitem"
-                      ><LogIn size={14} /> {m.nav_login()}</a
-                    >
-                    <a href={href('/register')} class="user-dropdown-item" role="menuitem"
-                      ><UserPlus size={14} /> {m.nav_register()}</a
-                    >
-                  {/snippet}
-                </Dropdown>
+                {@render accountDropdown('guest-menu', m.nav_guest(), false)}
               </div>
             {/if}
           </div>
@@ -387,7 +475,7 @@
       {#if ownerError}
         <LocalDataRecovery />
       {:else if showMigrationBanner}
-        <MigrationBanner>{@render children()}</MigrationBanner>
+        <MigrationBanner allowCompact={isHome}>{@render children()}</MigrationBanner>
       {:else}
         {@render children()}
       {/if}
@@ -401,7 +489,7 @@
     {/if}
     <SiteFooter variant="minimal" primaryLinks={PRIMARY_NAV} />
 
-    <!-- The compact shell uses bottom tabs for internal views, including the Home dashboard. -->
+    <!-- The compact shell uses bottom tabs for internal views. -->
     <nav class="bottom-nav" aria-label={m.nav_primary()} bind:offsetHeight={bottomNavHeight}>
       {#each TAB_NAV as item (item.path)}
         <a

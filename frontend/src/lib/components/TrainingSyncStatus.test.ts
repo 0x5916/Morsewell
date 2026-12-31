@@ -22,8 +22,24 @@ describe('training sync presentation', () => {
   it('links waiting uploads to the full controls without adding a sync button', () => {
     const { body } = render(TrainingSyncStatus, { props: { ...account, pending: 3 } });
     expect(body).toContain('3 changes waiting to sync');
+    expect(body).toContain('aria-live="polite"');
     expect(body).toContain('href="/en/settings#sync-storage"');
     expect(body).not.toContain('<button');
+  });
+
+  it('keeps changing sync issues accessible without announcing them during assessment', () => {
+    for (const change of [
+      { pending: 1 },
+      { pending: 2 },
+      { error: 'TRAINING_SYNC_FAILED' },
+      { rejected: 1 }
+    ]) {
+      const { body } = render(TrainingSyncStatus, {
+        props: { ...account, ...change, assessment: true }
+      });
+      expect(body).not.toMatch(/aria-live|role="(status|alert)"/);
+      expect(body).toContain('href="/en/settings#sync-storage"');
+    }
   });
 
   it.each([false, true])(

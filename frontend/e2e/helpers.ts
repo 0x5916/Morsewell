@@ -23,8 +23,15 @@ export async function resetAcceptance(page: Page, scenario: Scenario, expected: 
   await page.waitForTimeout(1_200);
 }
 
+const RETURNING_SCENARIOS = new Set<Scenario>([
+  'Returning learner / populated history',
+  'Course complete',
+  'Guest with saved unfinished practice'
+]);
+
 export async function resetToHome(page: Page, scenario: Scenario = 'New learner / empty history') {
-  await resetAcceptance(page, scenario, /\/en$/);
+  const expected = RETURNING_SCENARIOS.has(scenario) ? /\/en\/morse\/learn$/ : /\/en$/;
+  await resetAcceptance(page, scenario, expected);
 }
 
 export async function readCopyCheckpoint(page: Page, database = EVIDENCE_DB, owner = 'unclaimed') {
@@ -143,5 +150,5 @@ export async function startAndType(page: Page, text = 'KM') {
 
 export async function saveAndLeave(page: Page) {
   await page.getByRole('button', { name: 'Save & leave' }).click();
-  await page.waitForURL('**/en');
+  await page.waitForURL('**/en/morse/learn');
 }

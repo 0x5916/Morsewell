@@ -417,6 +417,50 @@ test('Back offers save and end without revealing the saved answer', async ({ pag
   await expect(page.locator('.saved-sessions article')).toContainText('Prompt 1 of 14');
 });
 
+test('Forward after Save & leave resumes the saved prompt without creating a duplicate session', async ({
+  page
+}) => {
+  await resetToHome(page);
+  await installDeterministicAudioClock(page);
+  await page.goto('/en/morse/learn');
+  await page.getByRole('button', { name: 'Start lesson 1', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Listen to K', exact: true }).click();
+  const proceed = page.getByRole('button', { name: 'Continue', exact: true });
+  await expect(proceed).toBeVisible({ timeout: 10_000 });
+  await proceed.click();
+  await expect(page.getByRole('heading', { name: 'Meet M' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Prompt 2 of 15' })).toBeVisible();
+
+  await page.evaluate(() => window.history.back());
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByRole('heading', { name: 'End this guided session?' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save & leave', exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+  await expect(page.locator('.saved-sessions article')).toHaveCount(1);
+  await expect(page.locator('.saved-sessions article')).toContainText('Prompt 2 of 15');
+
+  await page.goForward();
+  await expect(page).toHaveURL(/\/en\/morse\/learn\/session\?step=1$/);
+  await expect(page.getByRole('heading', { name: 'Session paused' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Prompt 2 of 15' })).toBeVisible();
+
+  await page.locator('.paused-banner').getByRole('button', { name: 'Resume session' }).click();
+  await expect(page.getByRole('heading', { name: 'Meet M' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Session paused' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Prompt 2 of 15' })).toBeVisible();
+
+  await page.goto('/en/morse/learn');
+  await expect(page.locator('.saved-sessions article')).toHaveCount(1);
+  await expect(page.locator('.saved-sessions article')).toContainText('Prompt 2 of 15');
+  expect(
+    (await readOwnedSessions(page)).filter((session) => session.mode === 'guided')
+  ).toHaveLength(1);
+});
+
 test('coaching explains its scope at entry and on pause, and keeps each answer focused on the sound', async ({
   page
 }) => {
@@ -501,6 +545,66 @@ for (const locale of ['en', 'de', 'ja', 'zh-Hans', 'zh-Hant']) {
     }
   });
 }
+
+test('mixed-check playback keeps sync recovery accessible without live announcements', async ({
+  page
+}) => {
+  await resetToHome(page, 'Returning learner / populated history');
+  await installDeterministicAudioClock(page);
+  await page.goto('/en/morse/learn/session?check=KM');
+  await holdAudio(page);
+  await page.getByRole('button', { name: 'Start first-listen check' }).click();
+  const playback = page.locator('.recognition .playback-state');
+  await expect(playback).toBeVisible();
+
+  const status = page.locator('.session-status');
+  const link = status.getByRole('link');
+  // Playback writes evidence. Keep the simulated account status in place when
+  // the guest ledger publishes its asynchronous IndexedDB refresh.
+  const sync = await page.evaluateHandle(async () => {
+    const modulePath = '/src/lib/learning-sync.svelte.ts';
+    const { learningSyncState, subscribeLearningSync } = await import(modulePath);
+    const fixture = {
+      owner: 'account:acceptance',
+      pending: 0,
+      syncing: false,
+      error: null,
+      rejected: 0
+    };
+    const apply = () => Object.assign(learningSyncState, fixture);
+    const unsubscribe = subscribeLearningSync(apply);
+    return {
+      update(patch: object) {
+        Object.assign(fixture, patch);
+        apply();
+      },
+      unsubscribe
+    };
+  });
+  for (const [change, name] of [
+    [{ pending: 1 }, '1 change waiting to sync'],
+    [{ pending: 2 }, '2 changes waiting to sync'],
+    [{ syncing: true }, null],
+    [{ syncing: false, error: 'TRAINING_SYNC_FAILED' }, 'Sync needs attention'],
+    [{ error: null, pending: 0, rejected: 1 }, 'Sync needs attention']
+  ] as const) {
+    await sync.evaluate((fixture, patch) => fixture.update(patch), change);
+    if (name) {
+      await expect(link).toHaveAccessibleName(name);
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', '/en/settings#sync-storage');
+      await expect(link).toHaveJSProperty('tabIndex', 0);
+    } else {
+      await expect(status.locator('aside')).toHaveCount(0);
+    }
+    await expect(
+      status.locator('[aria-live], [role="status"], [role="alert"], [role="log"]')
+    ).toHaveCount(0);
+    await expect(playback).toBeVisible();
+  }
+  await sync.evaluate((fixture) => fixture.unsubscribe());
+  await finishAudio(page);
+});
 
 test('a completed mixed check counts replayed and skipped targets in its first-listen total', async ({
   page

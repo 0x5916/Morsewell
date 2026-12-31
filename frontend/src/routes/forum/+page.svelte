@@ -238,7 +238,7 @@
       {#if !composerOpen}
         <button
           type="button"
-          class="btn-primary"
+          class={loadFailed && threads.length === 0 ? 'btn-ghost' : 'btn-primary'}
           bind:this={newThreadButton}
           onclick={openComposer}
         >
@@ -365,11 +365,14 @@
     </div>
     <p class="sr-only" role="status">{m.common_loading()}</p>
   {:else if loadFailed}
-    <div class="state-error">
-      <ErrorAlert message={loadFailed} />
-      <button type="button" class="btn-ghost" onclick={() => loadFirstPage(filter)}>
-        {m.forum_retry()}
-      </button>
+    <div class="forum-load-error">
+      <ErrorAlert message={loadFailed} fullWidth>
+        {#snippet action()}
+          <button type="button" class="btn-ghost" onclick={() => loadFirstPage(filter)}>
+            {m.forum_retry()}
+          </button>
+        {/snippet}
+      </ErrorAlert>
     </div>
   {:else if threads.length === 0}
     <section class="state-block forum-empty">
@@ -411,7 +414,9 @@
     </ul>
 
     {#if loadMoreError}
-      <ErrorAlert message={loadMoreError} />
+      <div class="forum-load-error">
+        <ErrorAlert message={loadMoreError} fullWidth />
+      </div>
     {/if}
 
     {#if nextCursor}
@@ -430,7 +435,7 @@
     min-width: 0;
   }
 
-  .masthead-row :global(.btn-primary) {
+  .masthead-row :global(:is(.btn-primary, .btn-ghost)) {
     flex: none;
   }
 
@@ -439,9 +444,10 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.65rem var(--space-4);
-    padding-bottom: var(--space-3);
-    margin-bottom: var(--space-4);
+    gap: 0.65rem var(--space-3);
+    padding-bottom: 0;
+    margin-bottom: var(--space-2);
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
   }
 
   .filter-link {
@@ -450,12 +456,13 @@
     justify-content: center;
     min-width: 2.75rem;
     min-height: 2.75rem;
-    padding: 0.15rem 0 0.45rem;
+    padding: 0.25rem var(--space-2) 0.5rem;
     color: var(--text-secondary);
     font-size: var(--text-sm);
     font-weight: 500;
     line-height: var(--leading-snug);
     text-decoration: none;
+    transition: color var(--transition-fast) var(--ease-smooth);
   }
 
   .filter-link:hover {
@@ -468,6 +475,10 @@
     /* Inset rule rather than a positioned pseudo-element: it stays attached to
        its own link when the filter row wraps on narrow screens. */
     box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  .forum-load-error {
+    margin-top: var(--space-4);
   }
 
   .forum-empty {
@@ -499,10 +510,14 @@
     margin-bottom: var(--block-gap);
   }
 
+  .thread-list li + li {
+    border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  }
+
   .thread-row {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
   }
 
   .load-more-row {
@@ -521,7 +536,7 @@
       gap: var(--space-4);
     }
 
-    .masthead-row :global(.btn-primary) {
+    .masthead-row :global(:is(.btn-primary, .btn-ghost)) {
       width: 100%;
       justify-content: center;
     }
@@ -548,7 +563,7 @@
     }
 
     .filter-link {
-      padding: 0.25rem 0.3rem;
+      padding: 0.25rem 0.35rem 0.45rem;
     }
   }
 </style>

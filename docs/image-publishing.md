@@ -4,9 +4,18 @@ The manual workflow publishes images and a [deployment bundle](bundles.md) toget
 
 ## Before dispatch
 
-1. Bump [VERSION](../VERSION) in review using SemVer without build metadata. The workflow reserves both the full SHA and `v<VERSION>` on each package. The Git tag and release must also be unused. Check the approved full SHA is the tip of `main` and CI passed for it. Confirm each package is public or absent. Restrict write access to the workflow because tag checks and pushes are separate operations. Review the build inputs, image contents, SBOM and provenance for public release.
+Choose the branch for the reviewed version. Both branches publish public images through manual dispatch.
+
+| Branch | Allowed versions |
+| --- | --- |
+| `main` | Stable releases and prereleases |
+| `dev` | Prereleases only, such as `0.1.4-rc.1` |
+
+The publisher rejects stable versions on `dev` before contacting GitHub or GHCR. For a stable release after an RC, use a new version and commit on `main`.
+
+1. Bump [VERSION](../VERSION) in review using SemVer without build metadata. The workflow reserves both the full SHA and `v<VERSION>` on each package. The Git tag and release must also be unused. Check the approved full SHA is the tip of the selected branch and CI passed for it. For `dev`, manually run CI on that branch and verify the exact SHA. Confirm each package is public or absent. Restrict write access to the workflow because tag checks and pushes are separate operations. Review the build inputs, image contents, SBOM and provenance for public release.
 2. From the repository root, run `bash scripts/tests/test-publish-images.sh` for stubbed checks. With a Linux amd64 Buildx builder supporting OCI export, run `bash scripts/tests/test-buildkit.sh SERVICE` for each of `pgadmin`, `backend` and `frontend`. These local checks verify the project license and notice under `/usr/share/doc/morsewell/`, SBOM and provenance. The pgAdmin build also runs the Brotli tests. Neither script publishes.
-3. In Actions, select **Publish public images → Run workflow → main**. Check the run SHA. Save the run URL and all three verified `image@sha256:…` references from the summary. A successful build can still require activation.
+3. In Actions, select **Publish public images → Run workflow** and select the reviewed branch. Check the run SHA. Save the run URL and all three verified `image@sha256:…` references from the summary. A successful build can still require activation.
 
 Check the GitHub Release targets the reviewed commit. A version with a prerelease suffix is marked as a prerelease. Verify `morsewell-v<VERSION>.tar.gz` against its adjacent `.sha256`, compare the extracted `REVISION` and `images.lock` with the verified indexes, and retain both assets. Before creating a public release the workflow checks every pinned digest, including PostgreSQL and Cloudflared, and pulls it for Linux amd64 with an empty Docker configuration. First-time private packages leave the release in draft. Publish that same draft only after activation and anonymous checks. Include anonymous pulls of the `db` and `cloudflared` pins from `images.lock` using the clean Docker configuration below. Remove pending instructions from the notes and confirm its target commit first.
 

@@ -476,6 +476,20 @@ describe('V1 training synchronization', () => {
     }
   );
 
+  it.each([403, 408, 409, 413])(
+    'keeps queued batch records pending instead of poisoning them on HTTP %i',
+    async (status) => {
+      const current = await device(async () => json({ code: `HTTP_${status}` }, status));
+      await createAttemptRepository(current.db, owner).saveAttempt(baseAttempt);
+      await expect(synchronizeTraining(current.ports)).rejects.toMatchObject({
+        code: `HTTP_${status}`,
+        permanent: false
+      });
+      expect(await current.repository.countPending()).toBe(1);
+      expect(await current.repository.getFailures()).toEqual([]);
+    }
+  );
+
   it('classifies non-JSON transient HTTP errors while keeping queued work', async () => {
     const current = await device(
       async () =>

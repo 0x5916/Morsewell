@@ -94,6 +94,43 @@ describe('same-browser domain recovery', () => {
     db.close();
   });
 
+  it('handles omitted v1 stores and rejects non-array v1 stores as invalid', async () => {
+    const factory = new IDBFactory();
+    const storage = preferences();
+    expect(
+      await restoreDeviceHistory(
+        {
+          snapshots: [
+            {
+              name: TRAINING_DB_NAME,
+              version: 1,
+              stores: { sessions: [{ id: 'only-session' }], meta: [] }
+            }
+          ],
+          preferences: []
+        },
+        storage,
+        factory
+      )
+    ).toBe(2);
+    await expect(
+      restoreDeviceHistory(
+        {
+          snapshots: [
+            {
+              name: TRAINING_DB_NAME,
+              version: 1,
+              stores: { sessions: 'corrupt' as unknown as Record<string, unknown>[], meta: [] }
+            }
+          ],
+          preferences: []
+        },
+        storage,
+        factory
+      )
+    ).rejects.toThrow('invalid');
+  });
+
   it('rejects unrecognized databases and credential keys', async () => {
     const storage = preferences();
     await expect(

@@ -164,7 +164,7 @@ for (const theme of ['light', 'dark'] as const)
           const bottom = page.locator('.bottom-nav');
           await expect(bottom).toBeVisible();
           await expect(bottom.getByRole('link')).toHaveText([
-            'Home',
+            'Learn',
             'Practice',
             'Progress',
             'More'
@@ -191,7 +191,7 @@ for (const theme of ['light', 'dark'] as const)
         } else {
           await expect(page.locator('.navbar-brand')).toBeVisible();
           await expect(footer).toBeVisible();
-          await expect(footer.getByRole('link')).toHaveText(['About', 'GitHub']);
+          await expect(footer.getByRole('link')).toHaveText(['Morse table', 'About', 'GitHub']);
           await expect(footer).not.toContainText('Learn Morse code the smart way');
           await expect(page.locator('.bottom-nav')).toBeHidden();
           if (path === '/login') {
@@ -213,30 +213,41 @@ test('localized Home routes update the shell during client navigation', async ({
     await page.goto(`/${locale}`, { waitUntil: 'networkidle' });
     await expect(page.locator('.navbar-mobile button')).toBeVisible();
     await expect(page.locator('.bottom-nav')).toBeHidden();
-    await expect(page.getByRole('contentinfo')).toBeHidden();
+    await expect(page.getByRole('contentinfo')).toBeVisible();
+    await expect(page.locator('.site-footer--minimal')).toBeHidden();
     await page.locator('.welcome a[href$="/morse/practice"]').click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/morse/practice$`));
     await expect(page.locator('.navbar-mobile')).toHaveCount(0);
     await expect(page.locator('.site-footer--full')).toHaveCount(0);
-    const home = page.locator(`.bottom-nav a[href="/${locale}"]`);
-    await expect(home).toBeVisible();
-    await home.click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}$`));
-    await expect(page.locator('.navbar-mobile button')).toBeVisible();
+    const learn = page.locator(`.bottom-nav a[href="/${locale}/morse/learn"]`);
+    await expect(learn).toBeVisible();
+    await learn.click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}/morse/learn$`));
+    await expect(learn).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.bottom-nav')).toBeVisible();
     await expect(page.getByRole('contentinfo')).toBeHidden();
+    await page.evaluate(() => {
+      localStorage.removeItem('morsewell.training-started');
+      localStorage.removeItem('morsewell.home-history-hint');
+    });
   }
   await page.goto('/', { waitUntil: 'networkidle' });
   await expect(page.locator('.navbar-mobile button')).toBeVisible();
-  await expect(page.getByRole('contentinfo')).toBeHidden();
+  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.locator('.site-footer--minimal')).toBeHidden();
 });
 
-test('internal More navigation still reaches Learn, Forum and account settings', async ({
+test('internal More navigation reaches Morse table, Forum and account settings without duplicating Learn', async ({
   page
 }) => {
   await page.setViewportSize({ width: 375, height: 844 });
   await page.goto('/en/morse/practice', { waitUntil: 'networkidle' });
+  await page.locator('.bottom-nav').getByRole('link', { name: 'More', exact: true }).click();
+  await expect(page.locator('main').getByRole('link', { name: 'Learn', exact: true })).toHaveCount(
+    0
+  );
   for (const [label, path] of [
-    ['Learn', '/morse/learn'],
+    ['Morse table', '/morse'],
     ['Forum', '/forum'],
     ['Settings', '/settings']
   ]) {
@@ -293,4 +304,67 @@ test('mobile Settings keeps release notes and language available', async ({ page
   await page.keyboard.press('Escape');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('de');
   await expect(page).toHaveURL(/\/de\/settings(?:#preferences)?$/);
+});
+
+test('German Settings, More, and Practice reflow without clipping at 320px and 200% text', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const textFitsViewport = (selector: string) =>
+    page.locator(selector).evaluateAll((elements) =>
+      elements.map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const textRight = Math.max(
+          ...Array.from(range.getClientRects(), (rect) => rect.right),
+          element.getBoundingClientRect().right
+        );
+        return {
+          text: element.textContent?.trim() ?? '',
+          textRight,
+          overflow: element.scrollWidth - element.clientWidth
+        };
+      })
+    );
+
+  await page.goto('/de/settings', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const item of await textFitsViewport('h1.page-title')) {
+    expect(item.textRight, item.text).toBeLessThanOrEqual(320.5);
+    expect(item.overflow, item.text).toBeLessThanOrEqual(1);
+  }
+  for (const row of await page.locator('.section-links a').all()) {
+    const [rowBox, chevronBox] = await Promise.all([
+      row.boundingBox(),
+      row.locator('svg').boundingBox()
+    ]);
+    expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(320.5);
+    expect(chevronBox!.x + chevronBox!.width).toBeLessThanOrEqual(320.5);
+    expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+
+  await page.goto('/de/more', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const item of await textFitsViewport('.more-link span')) {
+    expect(item.textRight, item.text).toBeLessThanOrEqual(320.5);
+    expect(item.overflow, item.text).toBeLessThanOrEqual(1);
+  }
+  for (const row of await page.locator('.more-link').all()) {
+    const chevron = row.locator('svg').last();
+    const chevronBox = (await chevron.boundingBox())!;
+    expect(chevronBox.x + chevronBox.width).toBeLessThanOrEqual(320.5);
+    expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+
+  await page.goto('/de/morse/practice', { waitUntil: 'networkidle' });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  for (const item of await textFitsViewport('.practice-title h1')) {
+    expect(item.textRight, item.text).toBeLessThanOrEqual(320.5);
+    expect(item.overflow, item.text).toBeLessThanOrEqual(1);
+  }
+  const tipBox = (await page.locator('.practice-title .tip-trigger').boundingBox())!;
+  expect(tipBox.x).toBeGreaterThanOrEqual(0);
+  expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(320.5);
+  expect(tipBox.width).toBeGreaterThanOrEqual(44);
+  expect(tipBox.height).toBeGreaterThanOrEqual(44);
 });

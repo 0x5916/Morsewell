@@ -266,6 +266,7 @@ def check_public_config(tmp):
 
 def check_production_urls(tmp):
     env = clean_env({"MORSEWELL_EXPECT_ENV": "production"})
+    test_env = clean_env({"MORSEWELL_EXPECT_ENV": "test"})
     path = os.path.join(tmp, "production.env")
     write(path, valid_env_text(CORS_ORIGINS="https://one.example, https://two.example"))
     script("check-env.sh", "--env-file", path, env=env)
@@ -273,10 +274,18 @@ def check_production_urls(tmp):
         write(path, valid_env_text(PUBLIC_API_BASE=api))
         result = script("check-env.sh", "--env-file", path, env=env, expect=1)
         contains(result.stderr, "PUBLIC_API_BASE must use https", "production API")
-        script("check-env.sh", "--env-file", path, env=clean_env({"MORSEWELL_EXPECT_ENV": "test"}))
+        write(path, valid_env_text(PUBLIC_API_BASE=api, PUBLIC_TEST_ENVIRONMENT="true"))
+        script("check-env.sh", "--env-file", path, env=test_env)
     write(path, valid_env_text(CORS_ORIGINS="https://one.example, http://two.example"))
     result = script("check-env.sh", "--env-file", path, env=env, expect=1)
     contains(result.stderr, "every CORS_ORIGINS entry must use https", "production CORS")
+    write(path, valid_env_text(PUBLIC_TEST_ENVIRONMENT="true"))
+    result = script("check-env.sh", "--env-file", path, env=env, expect=1)
+    contains(result.stderr, "PUBLIC_TEST_ENVIRONMENT must not be true", "production test flag")
+    for flag in ("", "false"):
+        write(path, valid_env_text(PUBLIC_TEST_ENVIRONMENT=flag))
+        result = script("check-env.sh", "--env-file", path, env=test_env, expect=1)
+        contains(result.stderr, "PUBLIC_TEST_ENVIRONMENT must be true", "test env flag")
 
 
 def check_check_env_rejections(_tmp):
@@ -737,10 +746,11 @@ backend_migrate() { echo migrate >&2; }
 
 def check_release_bundle(tmp):
     tool = [sys.executable, os.path.join(ROOT, "scripts/release-bundle.py")]
-    for value in ("1.2.3", "0.1.0-alpha.1", "01.0.1", "1.0.0-01", "1.2.3+meta", "1.2.3\nfoo"):
+    valid = ("1.2.3", "0.1.0-alpha.1", "0.1.4-beta.1", "0.1.4-rc.1")
+    for value in (*valid, "01.0.1", "1.0.0-01", "1.2.3+meta", "1.2.3\nfoo"):
         Path(tmp, "VERSION").write_text(value + "\n")
         result = run(tool + ["--version"], cwd=tmp)
-        truth((result.returncode == 0) == (value in ("1.2.3", "0.1.0-alpha.1")), value)
+        truth((result.returncode == 0) == (value in valid), value)
 
     releases = Path(tmp, "releases")
     releases.mkdir()
@@ -764,6 +774,22 @@ def check_release_bundle(tmp):
     truth(run(command).returncode == 0, "unmodified bundle")
     (root / "images.lock").write_text("backend=bad\n")
     truth(run(command).returncode != 0, "altered bundle accepted")
+
+    # Package a fixed RC independently of the version currently in the checkout.
+    for item in ("scripts", "docs", "db", "frontend", "docker-compose.yaml", "LICENSE.md",
+                 "NOTICE", "example.env", "DEPLOYMENT.md"):
+        Path(tmp, item).symlink_to(Path(ROOT, item))
+    Path(tmp, "VERSION").write_text("0.1.4-rc.1\n")
+    rc = Path(tmp, "rc", "releases")
+    rc.mkdir(parents=True)
+    packaged = run(tool + [str(rc), "f" * 40] + refs, cwd=tmp)
+    truth(packaged.returncode == 0, packaged.stderr)
+    bundle = rc / "v0.1.4-rc.1"
+    truth(run([str(bundle / "scripts/bundle.sh"), "status", "--help"]).returncode == 0,
+          "prerelease bundle rejected")
+    renamed = bundle.rename(rc / "v0.1.4")
+    truth(run([str(renamed / "scripts/bundle.sh"), "status", "--help"]).returncode != 0,
+          "prerelease accepted under a stable directory name")
 
 
 CHECKS = [

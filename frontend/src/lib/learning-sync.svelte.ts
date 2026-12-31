@@ -44,7 +44,8 @@ async function refresh(expected: string) {
   try {
     db = await openLearningEvidenceDb();
     const status = await createLearningEvidenceRepository(db, expected).getSyncStatus();
-    if (mounted && owner() === expected) publish(status);
+    if (mounted && owner() === expected)
+      publish({ ...status, ...(status.pending > 0 ? { synced: false } : {}) });
   } finally {
     db?.close();
   }
@@ -86,67 +87,70 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
   const began = Date.now();
   diagnostics.rounds++;
   running = (async () => {
-    let db: IDBDatabase | null = null;
     // Settle status and syncing flag in one publication per round.
     let settle: Partial<LearningSyncSnapshot> | null = null;
     try {
-      db = await openLearningEvidenceDb();
-      if (!active()) return;
-      const repository = createLearningEvidenceRepository(db, expected);
-      if (!options.force) {
-        // Automatic triggers skip the network only when there is no pending
-        // work, no detected record loss and the last success is fresh.
-        const status = await repository.getSyncStatus();
-        const needsRepair = await repository.needsFullResync();
-        if (
-          status.pending === 0 &&
-          !needsRepair &&
-          isSyncFresh(status.lastSyncedAt) &&
-          !learningSyncState.error &&
-          !learningSyncState.unavailable
-        ) {
-          diagnostics.skippedFresh++;
-          diagnostics.lastSkipReason = reason;
-          if (active())
-            publish({
-              ...status,
-              synced: true,
-              version: learningSyncState.version + 1
-            });
-          return;
+      const run = async () => {
+        if (!active()) return;
+        const db = await openLearningEvidenceDb();
+        try {
+          if (!active()) return;
+          const repository = createLearningEvidenceRepository(db, expected);
+          if (!options.force) {
+            // Automatic triggers skip the network only when there is no pending
+            // work, no detected record loss and the last success is fresh.
+            const status = await repository.getSyncStatus();
+            const needsRepair = await repository.needsFullResync();
+            if (
+              status.pending === 0 &&
+              !needsRepair &&
+              isSyncFresh(status.lastSyncedAt) &&
+              !learningSyncState.error &&
+              !learningSyncState.unavailable
+            ) {
+              diagnostics.skippedFresh++;
+              diagnostics.lastSkipReason = reason;
+              if (active())
+                settle = {
+                  ...status,
+                  synced: true,
+                  version: learningSyncState.version + 1
+                };
+              return;
+            }
+          } else diagnostics.forcedRounds++;
+          if (!active()) return;
+          diagnostics.networkRounds++;
+          publish({ syncing: true, error: null, unavailable: false });
+          await synchronizeLearningEvidence({
+            repository,
+            isCurrent: active,
+            force: options.force,
+            request: (path, init) => requestTrainingData(expected, path, { ...init, signal })
+          });
+          if (active()) {
+            // Completeness is committed atomically with the drained download page
+            // (see learning-evidence applyPage), so later upload failures or a
+            // browser termination cannot leave a false incomplete state.
+            const status = await repository.getSyncStatus();
+            // Re-check after the await: the owner/session may change while the
+            // status read is in flight.
+            if (active())
+              settle = {
+                ...status,
+                synced: status.pending === 0,
+                version: learningSyncState.version + 1
+              };
+          }
+        } finally {
+          db.close();
         }
-      } else diagnostics.forcedRounds++;
-      if (!active()) return;
-      diagnostics.networkRounds++;
-      publish({ syncing: true, error: null, unavailable: false });
-      const synchronize = () =>
-        synchronizeLearningEvidence({
-          repository,
-          isCurrent: active,
-          force: options.force,
-          request: (path, init) => requestTrainingData(expected, path, { ...init, signal })
-        });
-      // One checkpoint writer per account across tabs; the protocol remains idempotent
-      // on browsers without Web Locks.
-      if (navigator.locks)
-        await navigator.locks.request(`opencw-learning-sync:${expected}`, { signal }, async () => {
-          if (active()) await synchronize();
-        });
-      else await synchronize();
-      if (active()) {
-        // Completeness is committed atomically with the drained download page
-        // (see learning-evidence applyPage), so later upload failures or a
-        // browser termination cannot leave a false incomplete state.
-        const status = await repository.getSyncStatus();
-        // Re-check after the await: the owner/session may change while the
-        // status read is in flight.
-        if (active())
-          settle = {
-            ...status,
-            synced: status.pending === 0,
-            version: learningSyncState.version + 1
-          };
-      }
+      };
+      // One freshness check, sync and checkpoint writer per account across tabs;
+      // the protocol remains idempotent on browsers without Web Locks.
+      if (navigator.locks?.request)
+        await navigator.locks.request(`opencw-learning-sync:${expected}`, { signal }, run);
+      else await run();
     } catch (error) {
       if (active()) {
         const unavailable = error instanceof EvidenceSyncError && error.unavailable;
@@ -162,7 +166,6 @@ export async function syncLearningNow(options: LearningSyncOptions = {}): Promis
           );
       }
     } finally {
-      db?.close();
       diagnostics.lastRoundMs = Date.now() - began;
       if (active()) publish({ syncing: false, ...(settle ?? {}) });
     }
@@ -272,7 +275,7 @@ export function initializeLearningSync(): () => void {
   });
   if (channel)
     channel.onmessage = (event) =>
-      changed(String(event.data?.owner), event.data?.local === true, event.data?.content !== false);
+      changed(String(event.data?.owner), false, event.data?.content !== false);
   const stopWake = listenForWake(
     (reason) => void syncLearningNow({ reason }),
     () => diagnostics.coalescedTriggers++

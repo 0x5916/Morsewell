@@ -1,3 +1,4 @@
+import { readStorage, writeStorage } from '#lib/browser-storage.ts';
 import { UI_STORAGE_KEYS } from '#lib/storageKeys.ts';
 
 export type Theme = 'auto' | 'light' | 'dark';
@@ -8,20 +9,7 @@ export const themePreference = $state<{ value: Theme; temperature: number }>({
 });
 
 function readPreference(key: string): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function storePreference(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // The choice still applies to this page when storage is unavailable.
-  }
+  return typeof window === 'undefined' ? null : readStorage('local', key);
 }
 
 export function readStoredTheme(): Theme {
@@ -60,12 +48,12 @@ export function restoreAppearance(): void {
 
 export function setTheme(theme: Theme): void {
   if (typeof window === 'undefined') return;
-  storePreference(UI_STORAGE_KEYS.theme, theme);
+  writeStorage('local', UI_STORAGE_KEYS.theme, theme);
   applyTheme(theme);
 }
 
 export function setTemperature(temperature: number): void {
   if (typeof window === 'undefined') return;
   previewTemperature(temperature);
-  storePreference(UI_STORAGE_KEYS.palette, String(temperature));
+  writeStorage('local', UI_STORAGE_KEYS.palette, String(temperature));
 }

@@ -75,8 +75,14 @@
       onchange={change}
     />
   {/if}
-  {#if error}<div tabindex="-1" bind:this={errorBox}><ErrorAlert message={error} /></div>
-    <button type="button" class="btn-ghost" onclick={load}>{m.common_retry()}</button>
+  {#if error}
+    <div tabindex="-1" bind:this={errorBox}>
+      <ErrorAlert message={error}>
+        {#snippet action()}
+          <button type="button" class="btn-ghost" onclick={load}>{m.common_retry()}</button>
+        {/snippet}
+      </ErrorAlert>
+    </div>
   {/if}
   <p role="status">
     {#if busy}{prefs ? m.common_saving() : m.common_loading()}{:else if saved}<Check

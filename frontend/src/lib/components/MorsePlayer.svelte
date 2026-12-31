@@ -11,9 +11,6 @@
     normalizePlaybackSettings,
     type PlaybackSettings
   } from '#lib/practice/playback.ts';
-  import { localizedHref } from '#lib/i18n.svelte.ts';
-  import { user } from '#lib/auth.ts';
-  import GuestNotice from '#lib/components/GuestNotice.svelte';
   import { computeSettingsPlacement, type SettingsPlacement } from './player-settings-placement';
   import * as m from '#lib/paraglide/messages.js';
 
@@ -30,6 +27,7 @@
     label?: string;
     showSettings?: boolean;
     practiceLayout?: boolean;
+    readyMeta?: Snippet;
     afterTransport?: Snippet;
     /* 'primary' keeps the play control accented; 'quiet' dresses it as a secondary
        action once the passage has already been played through once. */
@@ -63,6 +61,7 @@
     label = '',
     showSettings = false,
     practiceLayout = false,
+    readyMeta,
     afterTransport,
     playTone = 'primary',
     showTransportExtras = true,
@@ -292,13 +291,22 @@
   });
 
   $effect(() => {
-    if (!started) return;
+    if (!started || paused) return;
     const tick = () => {
       transport.update();
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
+  });
+
+  $effect(() => {
+    if (!started || paused) return;
+    const onVisibility = () => {
+      if (document.hidden && started && !paused) void transport.toggle(text);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   });
 
   function applySettings(next: PlaybackSettings) {
@@ -343,6 +351,11 @@
 
   export function focusPlay() {
     playButton?.focus();
+  }
+
+  export function setVolume(nextVolume: number) {
+    volume = normalizePlaybackSettings({ volume: nextVolume }).volume;
+    transport.setVolume(volume);
   }
 
   onDestroy(() => {
@@ -391,8 +404,11 @@
           type="button"
           class={[
             'player-play-btn',
-            (started && !paused) || playTone === 'primary' ? 'btn-primary' : 'btn-ghost',
-            practiceStart && 'training-start'
+            practiceStart
+              ? 'btn-cta training-start'
+              : (started && !paused) || playTone === 'primary'
+                ? 'btn-primary'
+                : 'btn-ghost'
           ]}
           onclick={() => transport.toggle(text)}
           bind:this={playButton}
@@ -400,9 +416,9 @@
           aria-label={started && !paused ? m.player_pause() : effectivePlayLabel}
         >
           {#if started && !paused}
-            <Pause size={16} />
+            <Pause size={16} aria-hidden="true" />
           {:else}
-            <Play size={practiceStart ? 18 : 16} />
+            <Play size={practiceStart ? 18 : 16} aria-hidden="true" />
           {/if}
           <span class="player-play-label grid min-w-0 text-center">
             {#each reservedPlayLabels as reservedLabel (reservedLabel)}
@@ -411,6 +427,9 @@
             <span>{started && !paused ? m.player_pause() : effectivePlayLabel}</span>
           </span>
         </button>
+        {#if practiceStart}
+          {@render readyMeta?.()}
+        {/if}
         {#if showTransportExtras}
           <button
             type="button"
@@ -437,18 +456,9 @@
             bind:this={settingsEl}
             bind:open={settingsOpen}
           >
-            <summary
-              class={practiceLayout
-                ? 'audio-settings-summary training-disclosure'
-                : 'player-settings-trigger'}
-              aria-label={practiceLayout ? m.practice_audio_heading() : m.trainer_label_settings()}
-            >
-              {#if practiceLayout}
-                {m.practice_audio_heading()}
-              {:else}
-                <SlidersHorizontal size={14} aria-hidden="true" />
-                <span>{m.trainer_label_settings()}</span>
-              {/if}
+            <summary class="player-settings-trigger" aria-label={m.trainer_label_settings()}>
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              <span>{m.trainer_label_settings()}</span>
             </summary>
             <div
               class="player-settings-popover card-sm"
@@ -492,6 +502,18 @@
                 />
               </label>
               <label class="player-settings-field">
+                <span class="label-text">{m.trainer_label_start_delay()}</span>
+                <input
+                  type="number"
+                  value={startDelay}
+                  min="0"
+                  max="10"
+                  step="0.5"
+                  class="input"
+                  onchange={(event) => commitSetting('startDelay', event)}
+                />
+              </label>
+              <label class="player-settings-field player-settings-field--wide">
                 <span class="label-text">{m.player_volume()}</span>
                 <div class="player-volume-row">
                   <input
@@ -506,42 +528,8 @@
                   <span class="player-volume-value">{Math.round(volume * 100)}%</span>
                 </div>
               </label>
-              <label class="player-settings-field">
-                <span class="label-text">{m.trainer_label_start_delay()}</span>
-                <input
-                  type="number"
-                  value={startDelay}
-                  min="0"
-                  max="10"
-                  step="0.5"
-                  class="input"
-                  onchange={(event) => commitSetting('startDelay', event)}
-                />
-              </label>
-              {#if practiceLayout}
-                <p class="type-sm text-secondary">
-                  {m.practice_audio_visit()}
-                  <a class="link standalone-target" href={localizedHref('/settings#sound-defaults')}
-                    >{m.settings_sound_defaults()}</a
-                  >
-                </p>
-              {/if}
             </div>
           </details>
-          {#if practiceStart}
-            <p class="audio-summary">
-              {m.practice_speed_summary({
-                character: settings.charWpm,
-                effective: settings.effWpm
-              })}<br />{m.practice_audio_summary({
-                frequency: freq,
-                volume: Math.round(volume * 100)
-              })}
-            </p>
-          {/if}
-          {#if !$user && practiceStart}
-            <GuestNotice class="type-sm text-secondary mt-2" />
-          {/if}
         </div>
       {/if}
     </div>
@@ -639,6 +627,7 @@
   .player-play-btn {
     flex: 0 0 auto;
     max-width: 100%;
+    gap: var(--space-2);
   }
 
   .player-play-label > span {
@@ -686,7 +675,7 @@
 
   .player-settings-menu[open] .player-settings-trigger {
     color: var(--text-primary);
-    border-color: var(--accent);
+    border-color: var(--border-control);
   }
 
   .player-settings-popover {
@@ -731,13 +720,15 @@
        comfortable pointer and touch target without enlarging the thumb. */
     min-height: var(--answer-target-min);
     margin: 0;
-    accent-color: var(--accent);
+    accent-color: var(--text-secondary);
     cursor: pointer;
   }
 
   .player-volume-value {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-xs);
-    color: var(--text-muted);
+    color: var(--text-secondary);
     min-width: 3ch;
     text-align: right;
   }
@@ -773,53 +764,6 @@
   .practice-layout .player-top,
   .practice-layout .player-buttons {
     display: contents;
-  }
-  .practice-layout .player-settings-region {
-    display: flex;
-    flex-direction: column;
-    grid-column: 1;
-    grid-row: 7;
-    min-width: 0;
-  }
-  .audio-summary {
-    margin: var(--space-2) 0 0;
-    color: var(--text-secondary);
-    line-height: 1.6;
-  }
-  /* While the controls are open they show every value themselves; the compact
-     summary underneath would only repeat them. */
-  .practice-layout .player-settings-menu[open] + .audio-summary {
-    display: none;
-  }
-  .practice-layout .player-settings-menu {
-    display: contents;
-    margin-left: 0;
-    position: static;
-  }
-  .audio-settings-summary {
-    width: fit-content;
-    max-width: calc(100% - 1em);
-    margin-inline-start: 1em;
-    list-style-position: outside;
-    overflow-wrap: anywhere;
-    hyphens: auto;
-    min-height: var(--answer-target-min);
-    padding-block: var(--space-2);
-    color: var(--text-primary);
-    font-size: var(--text-xl);
-    font-weight: 600;
-    line-height: var(--leading-snug);
-  }
-  .practice-layout .player-settings-popover {
-    order: 1;
-    position: static;
-    width: 100%;
-    max-height: none;
-    padding: var(--space-4) 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    gap: var(--space-4);
   }
   .practice-layout .player-playhead {
     grid-column: 1;

@@ -26,7 +26,7 @@ func TestResponseHeaders(t *testing.T) {
 				t.Fatal("missing unsubscribe CSP")
 			}
 		}
-		if r.Code != status || h.Get("Cache-Control") != cache || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != referrer {
+		if r.Code != status || h.Get("Cache-Control") != cache || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != referrer || h.Get("X-Robots-Tag") != "noindex, nofollow" {
 			t.Fatalf("%s returned %d with headers %v", input.path, r.Code, h)
 		}
 		return r

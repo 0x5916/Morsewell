@@ -1,4 +1,4 @@
-import type { EvidenceRecord } from './learning-evidence';
+import type { EvidenceRecord } from './learning-evidence-model';
 import { deliveryEvidence, deliveryValidity } from '../learning-evidence/exposure';
 import { canonical } from '../training/learning-policy/policy';
 

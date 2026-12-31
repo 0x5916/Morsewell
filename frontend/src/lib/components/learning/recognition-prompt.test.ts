@@ -27,7 +27,7 @@ describe('instructions at the change of exercise', () => {
     expect(renderChoice('ready', false)).toContain('Warm-ups are unscored');
     expect(renderChoice('ready', true)).toContain('counts toward the course requirements');
     expect(renderChoice('answering', false)).not.toContain('Warm-ups are unscored');
-    expect(renderChoice('feedback', true)).toContain('Answered in 1.2 s.');
+    expect(renderChoice('feedback', true)).toContain('Answered in 1.2\u00A0s.');
     expect(renderChoice('feedback', false)).not.toContain('Answered in');
   });
 

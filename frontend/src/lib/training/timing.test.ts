@@ -119,4 +119,15 @@ describe('buildAudioPlan', () => {
     expect(plan.frequency).toBe(600);
     expect(plan.volume).toBe(1);
   });
+
+  it('clamps effective speed to character speed and guards non-positive WPM', () => {
+    expect(getFarnsworthWpmSet(10, 20)).toEqual(getFarnsworthWpmSet(10, 10));
+    const inverted = buildAudioPlan('KM M', { charWpm: 10, effWpm: 25 });
+    expect(inverted.totalDuration).toBeGreaterThan(0);
+    for (let i = 1; i < inverted.events.length; i += 1) {
+      const prev = inverted.events[i - 1];
+      expect(inverted.events[i].start).toBeGreaterThan(prev.start + prev.duration);
+    }
+    expect(getFarnsworthWpmSet(0, -5)).toEqual(getFarnsworthWpmSet(20, 20));
+  });
 });

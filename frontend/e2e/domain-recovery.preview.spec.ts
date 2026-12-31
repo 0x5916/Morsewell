@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
-test.use({ serviceWorkers: 'block' });
-
 test('recovers a guest lesson from its original top-level origin without transferring the login', async ({
   context,
   page,

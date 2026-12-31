@@ -48,7 +48,10 @@ async function prepareStores(db: IDBDatabase, snapshot: DeviceDatabaseSnapshot) 
   if (snapshot.name === TRAINING_DB_NAME && snapshot.version === 1) {
     // Mirror the v1 → v2 schema upgrade for installations older than owned training stores.
     for (const name of ['attempts', 'sessions'] as const) {
-      stores[OWNED_STORES[name]] = stores[TRAINING_STORES[name]].map((row) => ({
+      const source = stores[TRAINING_STORES[name]];
+      if (source === undefined) continue;
+      if (!Array.isArray(source)) throw Error('invalid');
+      stores[OWNED_STORES[name]] = source.map((row) => ({
         ...row,
         ownerKey: 'unclaimed'
       }));

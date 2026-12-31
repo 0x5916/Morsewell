@@ -58,7 +58,7 @@
     content: '';
     position: absolute;
     inset: calc(50% - 3px) 0;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--temperature-track);
   }
   input {
@@ -128,19 +128,26 @@
     opacity: 0.75;
   }
   .presets {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
   button {
+    min-width: 44px;
     min-height: 44px;
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-xs);
+    text-align: center;
     cursor: pointer;
   }
   button:first-child {
+    margin-inline-start: calc(-1 * var(--space-1));
     text-align: start;
   }
   button:last-child {
+    margin-inline-end: calc(-1 * var(--space-1));
     text-align: end;
   }
   button[aria-current] {

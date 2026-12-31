@@ -1,28 +1,14 @@
 export const TEST_ENVIRONMENT_NOTICE_STORAGE_KEY = 'test.environment.notice.dismissed.v1';
 
-export type TestEnvironmentNoticeState = 'disabled' | 'dialog' | 'indicator';
-
-/** Explicit opt-in only: unset, empty and `false` all keep the notice disabled. */
-export function parseTestEnvironmentFlag(value: string | undefined | null): 'true' | 'false' {
-  if (value === 'true') return 'true';
-  if (value === undefined || value === null || value === '' || value === 'false') return 'false';
+export function parseTestEnvironmentFlag(v: string | undefined | null): 'true' | 'false' {
+  if (v === 'true') return 'true';
+  if (!v || v === 'false') return 'false';
   throw new Error('PUBLIC_TEST_ENVIRONMENT must be "true" or "false" when set');
 }
-
-export function isTestEnvironmentEnabled(value: string | undefined | null): boolean {
-  return parseTestEnvironmentFlag(value) === 'true';
-}
-
-/** The persistent indicator replaces the dialog once the visitor dismisses it. */
-export function testEnvironmentNoticeState(
-  enabled: boolean,
-  dismissed: boolean
-): TestEnvironmentNoticeState {
-  if (!enabled) return 'disabled';
-  return dismissed ? 'indicator' : 'dialog';
-}
-
-/** Domain used in the primary action label, without a leading `www.`. */
+export const isTestEnvironmentEnabled = (v: string | undefined | null) =>
+  parseTestEnvironmentFlag(v) === 'true';
+export const testEnvironmentNoticeState = (enabled: boolean, dismissed: boolean) =>
+  !enabled ? ('disabled' as const) : dismissed ? ('indicator' as const) : ('dialog' as const);
 export function officialSiteHost(url: string): string {
   try {
     return new URL(url).host.replace(/^www\./i, '');
@@ -30,17 +16,12 @@ export function officialSiteHost(url: string): string {
     return 'morsewell.com';
   }
 }
-
-/** Validate the configurable official URL; defaults to the production site. */
-export function parseOfficialSiteUrl(value: string | undefined | null): string {
-  const candidate = value?.trim() ? value.trim() : 'https://morsewell.com';
-  let parsed: URL;
+export function parseOfficialSiteUrl(v: string | undefined | null): string {
+  const candidate = v?.trim() || 'https://morsewell.com';
   try {
-    parsed = new URL(candidate);
+    if (/^https?:$/.test(new URL(candidate).protocol)) return candidate;
   } catch {
-    throw new Error('PUBLIC_OFFICIAL_URL must be an absolute http(s) URL');
+    /* invalid URL */
   }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
-    throw new Error('PUBLIC_OFFICIAL_URL must be an absolute http(s) URL');
-  return candidate;
+  throw new Error('PUBLIC_OFFICIAL_URL must be an absolute http(s) URL');
 }

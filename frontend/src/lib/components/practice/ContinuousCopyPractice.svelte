@@ -2,6 +2,7 @@
   import { ChevronRight, Clock3 } from '@lucide/svelte';
   import { browser } from '$app/env';
   import { onDestroy, tick, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import type { PracticeContext } from '../../training/contextual-practice';
   import { getLessonCharacterSet, LESSONS } from '../../training/sequence';
   import { canCheck } from '../../training/session';
@@ -16,7 +17,7 @@
     boundCopyInput,
     type CopyAttempt
   } from '../../practice/copy-attempt';
-  import { normalizePlaybackSettings } from '../../practice/playback';
+  import { normalizePlaybackSettings, type PlaybackSettings } from '../../practice/playback';
   import { practiceSessionId } from '../../training/contextual-practice';
   import { practiceKeyIntent } from '../../practice/keyboard';
   import TrainingDock from '../TrainingDock.svelte';
@@ -26,12 +27,15 @@
   import MorsePlayer from '../MorsePlayer.svelte';
   import ResultOverlay from '../ResultOverlay.svelte';
   import ExitSessionDialog from '../learning/ExitSessionDialog.svelte';
+  import AudioSettingsDialog from './AudioSettingsDialog.svelte';
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     initialMode?: PracticeContext;
     onSetup?: (mode: PracticeContext, lesson: number) => void;
     onVolume?: (volume: number) => void;
+    onAudioChange?: (settings: PlaybackSettings) => void;
+    onAudioDialogChange?: (open: boolean) => void;
     lesson?: number;
     resume?: import('../../data/session-checkpoints').CopyCheckpoint | null;
     onCheckpoint?: (attempt: CopyAttempt, draft: string) => void;
@@ -51,6 +55,8 @@
     initialMode = 'groups',
     onSetup,
     onVolume,
+    onAudioChange,
+    onAudioDialogChange,
     lesson = 1,
     resume = null,
     onCheckpoint,
@@ -73,18 +79,52 @@
   let lessonText = $derived(attempt.exercise.text);
 
   let context = $state<PracticeContext>('groups');
+  let savedLessonBeforeAll = $state(1);
   let editSetup = $state(false);
+  const narrowViewport = new MediaQuery('(max-width: 599px)', false);
+  let compactActive = $state(false);
   const setupId = $props.id();
+
+  function observeCompactSetup(node: HTMLElement) {
+    const sync = () => {
+      compactActive = node.getBoundingClientRect().width > 0;
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
+  const MAX_VISIBLE_SCOPE_CHARS = 14;
+  const allCourseCharCount = LESSONS.join('').length;
+  const PRACTICE_MODES: { value: PracticeContext; label: () => string }[] = [
+    { value: 'groups', label: m.context_groups },
+    { value: 'words', label: m.context_words },
+    { value: 'callsigns', label: m.context_callsigns },
+    { value: 'contact', label: m.context_contact }
+  ];
+  const MODE_SAMPLES: Record<Exclude<PracticeContext, 'groups'>, string> = {
+    words: 'THE · AND · FOR · YOU · WITH · COPY',
+    callsigns: 'K7M · W1AW · G3R · JA1 · VE3 · DL2',
+    contact: 'CQ CQ DE W1AW · RST 599 · QTH CT · K'
+  };
   let inputText = $state('');
   let result = $derived(attempt.review?.result.accuracy ?? -1);
   let showOverlay = $state(false);
   let comparison = $derived(attempt.review?.comparison);
   let playbackPaused = $state(false);
   let answerEl = $state<HTMLTextAreaElement | null>(null);
+  let anotherPassageBtn = $state<HTMLButtonElement | null>(null);
+  let retrySaveBtn = $state<HTMLButtonElement | null>(null);
+  let reviewBtn = $state<HTMLButtonElement | null>(null);
+  let prevLessonBtn = $state<HTMLButtonElement | null>(null);
+  let nextLessonBtn = $state<HTMLButtonElement | null>(null);
   const keyboard = phoneKeyboard();
   let discardOpen = $state(false);
   let discardReturnFocus = $state<HTMLElement | null>(null);
   let resolveDiscard: ((confirmed: boolean) => void) | null = null;
+  let audioDialogOpen = $state(false);
+  let audioReturnFocus = $state<HTMLElement | null>(null);
   let destroyed = false;
 
   let player = $state<{
@@ -92,6 +132,7 @@
     stopNow: () => Promise<void>;
     isStarted: () => boolean;
     focusPlay: () => void;
+    setVolume: (volume: number) => void;
   } | null>(null);
   let savePending = $derived(persistenceStatus === 'saving' || persistenceStatus === 'failed');
 
@@ -115,6 +156,7 @@
         context = mode;
         regenerate(nextLesson);
       }
+      onAudioChange?.({ ...settings });
     });
   });
 
@@ -125,6 +167,11 @@
   });
 
   let currentLessonChars = $derived(getLessonCharacterSet(activeLesson));
+  let isAllLessons = $derived(activeLesson === LESSONS.length);
+  let visibleScopeChars = $derived(currentLessonChars.slice(0, MAX_VISIBLE_SCOPE_CHARS));
+  let hiddenScopeCount = $derived(
+    Math.max(0, currentLessonChars.length - visibleScopeChars.length)
+  );
 
   /** Keep the learner's copy field above the pinned keyboard tray. */
   function keepCopyAboveDock() {
@@ -147,19 +194,20 @@
   // The pinned keyboard tray owns the bottom edge; the site tabs must yield to it.
   $effect(() => {
     if (!browser) return;
-    const tray = sessionStarted && keyboard.available;
+    const tray = editingCopy && keyboard.available;
     document.body.classList.toggle('practice-keyboard-open', tray);
     return () => document.body.classList.remove('practice-keyboard-open');
   });
 
   $effect(() => {
-    if (!keyboard.active || !sessionStarted) return;
+    if (!keyboard.active || !editingCopy) return;
     const frame = requestAnimationFrame(() => requestAnimationFrame(keepCopyAboveDock));
     return () => cancelAnimationFrame(frame);
   });
 
   let transportLive = $derived(session.status === 'playing' || session.status === 'paused');
   let sessionStarted = $derived(session.status !== 'ready' && session.status !== 'disposed');
+  let editingCopy = $derived(sessionStarted && result < 0);
   let checkEnabled = $derived(canCheck(session) && inputText.trim() !== '');
   let unfinished = $derived(result < 0 && (inputText.trim() !== '' || session.status !== 'ready'));
 
@@ -227,29 +275,56 @@
     if (!destroyed) player?.focusPlay();
   }
 
-  async function applySelection(select: HTMLSelectElement, nextLesson = activeLesson) {
+  async function applySelection(nextLesson = activeLesson) {
     onSetup?.(context, nextLesson);
     regenerate(nextLesson);
     await tick();
-    if (!destroyed && !select.isConnected) player?.focusPlay();
   }
 
-  async function selectContext(event: Event) {
-    const select = event.currentTarget as HTMLSelectElement;
-    const next = select.value as PracticeContext;
-    select.value = context;
+  async function selectContext(next: PracticeContext) {
     if (next !== context && (await confirmReplaceExercise())) {
       context = next;
-      await applySelection(select);
+      await applySelection();
     }
   }
 
-  async function selectLesson(event: Event) {
-    const select = event.currentTarget as HTMLSelectElement;
-    const nextLesson = Number(select.value);
-    select.value = String(activeLesson);
-    if (nextLesson !== activeLesson && (await confirmReplaceExercise()))
-      await applySelection(select, nextLesson);
+  async function selectLesson(nextLesson: number) {
+    const clamped = Math.max(1, Math.min(LESSONS.length, nextLesson));
+    const fromStepper =
+      document.activeElement === prevLessonBtn
+        ? 'prev'
+        : document.activeElement === nextLessonBtn
+          ? 'next'
+          : null;
+    if (clamped !== activeLesson && (await confirmReplaceExercise())) {
+      if (clamped < LESSONS.length) savedLessonBeforeAll = clamped;
+      await applySelection(clamped);
+      if (destroyed) return;
+      if (
+        fromStepper === 'prev' &&
+        prevLessonBtn?.disabled &&
+        nextLessonBtn &&
+        !nextLessonBtn.disabled
+      ) {
+        nextLessonBtn.focus({ preventScroll: true });
+      } else if (
+        fromStepper === 'next' &&
+        nextLessonBtn?.disabled &&
+        prevLessonBtn &&
+        !prevLessonBtn.disabled
+      ) {
+        prevLessonBtn.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  async function toggleAllLessons() {
+    if (isAllLessons) {
+      await selectLesson(Math.min(savedLessonBeforeAll, LESSONS.length - 1));
+    } else {
+      savedLessonBeforeAll = activeLesson;
+      await selectLesson(LESSONS.length);
+    }
   }
 
   export function focusCopy() {
@@ -261,9 +336,46 @@
   export function hasUnfinishedCopy() {
     return unfinished;
   }
+  export function openAudioSettings(trigger?: HTMLElement | null) {
+    audioReturnFocus =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    audioDialogOpen = true;
+    onAudioDialogChange?.(true);
+  }
+
+  function closeAudioSettings() {
+    if (!audioDialogOpen) return;
+    audioDialogOpen = false;
+    onAudioDialogChange?.(false);
+  }
+
+  function handleVolumeChange(nextVolume: number) {
+    const normalized = normalizePlaybackSettings({ volume: nextVolume }).volume;
+    settings.volume = normalized;
+    player?.setVolume(normalized);
+    onVolume?.(normalized);
+    attempt = { ...attempt, settings: { ...attempt.settings, volume: normalized } };
+    onAudioChange?.({ ...settings });
+  }
+
+  async function handleAudioSettingCommit(
+    key: 'charWpm' | 'effWpm' | 'freq' | 'startDelay',
+    value: number
+  ): Promise<boolean> {
+    const current = normalizePlaybackSettings(settings);
+    const next = normalizePlaybackSettings({ ...current, [key]: value });
+    if (next[key] === current[key]) return false;
+    if (!(await confirmReplaceExercise()) || destroyed) return false;
+    settings = next;
+    onAudioChange?.({ ...settings });
+    regenerate();
+    return true;
+  }
+
   export function prepareToLeave() {
     void player?.stopNow();
     showOverlay = false;
+    closeAudioSettings();
     finishDiscardDecision(false);
   }
   async function finishPractice() {
@@ -296,7 +408,7 @@
   }
 
   function onPracticeKeydown(event: KeyboardEvent) {
-    if (showOverlay || discardOpen) return;
+    if (showOverlay || discardOpen || audioDialogOpen) return;
     const intent = practiceKeyIntent(event);
     if (intent === 'check' && sessionStarted) {
       event.preventDefault();
@@ -327,58 +439,105 @@
   {@attach attachPracticeViewport}
 >
   {#snippet selectors()}
-    <div class="console-head grid gap-4 items-center">
-      <label class="field"
-        ><span class="label-text">{m.context_label()}</span><select
-          class="select"
-          value={context}
-          onchange={selectContext}
-          disabled={savePending}
-        >
-          <option value="groups">{m.context_groups()}</option><option value="words"
-            >{m.context_words()}</option
-          ><option value="callsigns">{m.context_callsigns()}</option><option value="contact"
-            >{m.context_contact()}</option
-          >
-        </select></label
-      >
-      {#if context === 'groups'}
-        <label class="field">
-          <span class="label-text">{m.trainer_current_lesson()}</span>
-          <select
-            class="select"
-            value={activeLesson}
-            onchange={selectLesson}
+    <div class="instrument-cluster">
+      <div class="mode-pills" role="group" aria-label={m.context_label()}>
+        {#each PRACTICE_MODES as mode (mode.value)}
+          <button
+            type="button"
+            class="mode-pill"
+            aria-pressed={context === mode.value}
             disabled={savePending}
+            onclick={() => void selectContext(mode.value)}
           >
-            {#each LESSONS as characters, index (index)}
-              <option value={index + 1}
-                >{index === LESSONS.length - 1
-                  ? m.practice_all_characters({
-                      count: getLessonCharacterSet(LESSONS.length).length
-                    })
-                  : m.practice_lesson_adds({
-                      step: index + 1,
-                      characters: characters.split('').join(', ')
-                    })}</option
+            {mode.label()}
+          </button>
+        {/each}
+      </div>
+
+      {#if context === 'groups'}
+        <div class="scope-panel">
+          <div class="scope-head">
+            <div class="scope-title-row">
+              <span class="scope-title">
+                {isAllLessons
+                  ? m.practice_scope_all({ count: currentLessonChars.length })
+                  : m.practice_scope_through({ step: activeLesson })}
+              </span>
+              {#if !sessionStarted && narrowViewport.current && !compactActive}
+                {@render readyDuration()}
+              {/if}
+            </div>
+            <div class="scope-controls">
+              <div class="lesson-stepper" role="group" aria-label={m.trainer_current_lesson()}>
+                <button
+                  type="button"
+                  class="stepper-btn"
+                  bind:this={prevLessonBtn}
+                  aria-label={m.practice_prev_lesson()}
+                  disabled={savePending || activeLesson <= 1}
+                  onclick={() => void selectLesson(activeLesson - 1)}>−</button
+                >
+                <span class="stepper-readout">{m.learn_path_lesson({ step: activeLesson })}</span>
+                <button
+                  type="button"
+                  class="stepper-btn"
+                  bind:this={nextLessonBtn}
+                  aria-label={m.practice_next_lesson()}
+                  disabled={savePending || activeLesson >= LESSONS.length}
+                  onclick={() => void selectLesson(activeLesson + 1)}>+</button
+                >
+              </div>
+              <button
+                type="button"
+                class="scope-all-btn"
+                aria-pressed={isAllLessons}
+                disabled={savePending}
+                onclick={() => void toggleAllLessons()}
               >
-            {/each}
-          </select>
-        </label>
-        <details class="character-details type-sm">
-          <summary class="training-disclosure"
-            >{m.practice_character_count({ count: currentLessonChars.length })}</summary
-          >
-          <p>{currentLessonChars.join(' ')}</p>
-        </details>
+                {m.practice_all_short({ count: allCourseCharCount })}
+              </button>
+            </div>
+          </div>
+          <div class="scope-chars-readout">
+            <span class={['scope-chars-letters', currentLessonChars.length > 10 && 'is-dense']}>
+              {visibleScopeChars.join(' ')}
+            </span>
+            <span class="scope-chars-meta">
+              {#if hiddenScopeCount > 0}
+                <span class="scope-chars-more"
+                  >{m.practice_chars_more({ count: hiddenScopeCount })}</span
+                >
+                <span class="scope-chars-sep" aria-hidden="true">·</span>
+              {/if}
+              <span class="scope-chars-count">
+                {m.practice_character_count({ count: currentLessonChars.length })}
+              </span>
+            </span>
+          </div>
+        </div>
       {:else}
-        <p class="character-details type-sm">
-          {context === 'words'
-            ? m.practice_word_count()
-            : context === 'callsigns'
-              ? m.practice_callsign_count()
-              : m.practice_contact_description()}
-        </p>
+        <div class="scope-passage">
+          <div class="scope-title-row">
+            <span class="scope-title">
+              {context === 'words'
+                ? m.practice_word_count()
+                : context === 'callsigns'
+                  ? m.practice_callsign_count()
+                  : m.context_contact()}
+            </span>
+            {#if !sessionStarted && narrowViewport.current && !compactActive}
+              {@render readyDuration()}
+            {/if}
+          </div>
+          <p class="scope-passage-desc">
+            {context === 'words'
+              ? m.practice_words_summary()
+              : context === 'callsigns'
+                ? m.practice_callsigns_summary()
+                : m.practice_contact_summary()}
+          </p>
+          <p class="scope-passage-sample">{MODE_SAMPLES[context]}</p>
+        </div>
       {/if}
     </div>
   {/snippet}
@@ -386,11 +545,18 @@
     {#if sessionStarted}
       <details class="setup-details">
         <summary class="training-disclosure">{setupLabel}</summary>
-        {@render selectors()}
+        <div class="setup-details-body">
+          {@render selectors()}
+        </div>
       </details>
     {:else}
-      <div class="compact-setup">
-        <p>{setupLabel}</p>
+      <div class="compact-setup" {@attach observeCompactSetup}>
+        <div class="compact-head">
+          <p>{setupLabel}</p>
+          {#if narrowViewport.current && compactActive}
+            {@render readyDuration()}
+          {/if}
+        </div>
         {#if context === 'groups'}
           <p class="compact-characters">
             {currentLessonChars.length <= 6
@@ -416,19 +582,21 @@
   {#if sessionStarted}
     <p class="session-state" role="status">{playbackStatus}</p>
   {:else if lessonText}
-    <p class="session-state ready-cue">
-      <span class="audio-length inline-flex items-center gap-1 tabular-nums"
-        ><Clock3 size={16} aria-hidden="true" /><span class="sr-only"
+    <p class="session-state copy-cue-ready">
+      {context === 'groups' ? m.practice_groups_cue() : m.practice_passage_cue()}
+    </p>
+  {/if}
+  {#snippet readyDuration()}
+    {#if lessonText}
+      <span class="audio-length inline-flex items-center gap-1.5 font-mono tabular-nums"
+        ><Clock3 size={15} aria-hidden="true" /><span class="sr-only"
           >{m.practice_audio_length()}
         </span>{formatClock(attempt.duration)}</span
       >
-      <span class="copy-cue"
-        >{context === 'groups' ? m.practice_groups_cue() : m.practice_passage_cue()}</span
-      >
-    </p>
-  {/if}
+    {/if}
+  {/snippet}
   {#snippet answerActions()}
-    {#if sessionStarted && result < 0}
+    {#if editingCopy}
       <button
         type="button"
         class="btn-primary"
@@ -440,13 +608,18 @@
       >
     {/if}
     {#if sessionStarted}
-      <button type="button" class="btn-ghost" onclick={requestNewExercise} disabled={savePending}
-        >{m.trainer_try_again()}</button
+      <button
+        type="button"
+        class={result >= 0 && !savePending ? 'btn-primary' : 'btn-ghost'}
+        bind:this={anotherPassageBtn}
+        onclick={requestNewExercise}
+        disabled={savePending}>{m.trainer_try_again()}</button
       >
     {/if}
     {#if persistenceStatus === 'failed'}<button
         type="button"
         class="btn-ghost"
+        bind:this={retrySaveBtn}
         onclick={() => {
           showOverlay = true;
           onRetrySave?.();
@@ -481,7 +654,12 @@
       {#if result >= 0}
         <p class="m-0 flex items-center flex-wrap gap-2 type-sm" aria-live="polite">
           {m.trainer_result_last({ percent: formatPercent(result) })}
-          <button type="button" class="quiet-btn" onclick={() => (showOverlay = true)}>
+          <button
+            type="button"
+            class="quiet-btn"
+            bind:this={reviewBtn}
+            onclick={() => (showOverlay = true)}
+          >
             {m.trainer_result_review()}
           </button>
         </p>
@@ -492,10 +670,11 @@
           mode={keyboard}
           field={answerEl}
           onEdit={editCopy}
-          disabled={result >= 0}
+          disabled={!editingCopy}
           lessonCharacters={context === 'groups' ? currentLessonChars : undefined}
           multiline
-          controls
+          docked={editingCopy}
+          controls={editingCopy}
           actions={answerActions}
         />
       {/if}
@@ -515,14 +694,8 @@
         bind:freq={settings.freq}
         bind:volume={settings.volume}
         bind:startDelay={settings.startDelay}
-        onVolumeChange={(volume) => {
-          onVolume?.(volume);
-          attempt = { ...attempt, settings: { ...attempt.settings, volume } };
-        }}
-        onBeforeSettingsInput={confirmReplaceExercise}
-        onSettingsInput={() => regenerate()}
-        showSettings
         practiceLayout
+        readyMeta={narrowViewport.current ? undefined : readyDuration}
         afterTransport={answerControls}
         playTone={sessionStarted ? 'quiet' : 'primary'}
         showTransportExtras={transportLive}
@@ -547,7 +720,7 @@
       lessonNum={activeLesson}
       sourceText={lessonText}
       onClose={() => (showOverlay = false)}
-      fallbackFocus={answerEl}
+      fallbackFocus={savePending ? (retrySaveBtn ?? reviewBtn) : anotherPassageBtn}
       onFinish={() => void finishPractice()}
       onRegenerate={() => void startNewExercise()}
       {persistenceStatus}
@@ -555,6 +728,19 @@
     />
   {/if}
 </div>
+
+<AudioSettingsDialog
+  isOpen={audioDialogOpen}
+  charWpm={settings.charWpm}
+  effWpm={settings.effWpm}
+  freq={settings.freq}
+  startDelay={settings.startDelay}
+  volume={settings.volume}
+  returnFocusTo={audioReturnFocus}
+  onClose={closeAudioSettings}
+  onCommitSetting={handleAudioSettingCommit}
+  onVolumeChange={handleVolumeChange}
+/>
 
 <ExitSessionDialog
   isOpen={discardOpen}
@@ -570,24 +756,15 @@
 
 <style>
   .continuous-copy-practice {
-    --practice-card-padding: var(--space-6);
+    --practice-card-padding: 0px;
     grid-template-columns: minmax(0, 1fr);
     isolation: isolate;
     container: copy-practice / inline-size;
   }
-  .continuous-copy-practice::before {
-    content: '';
-    grid-column: 1;
-    grid-row: 1 / 7;
-    background: var(--bg-surface);
-    box-shadow: inset 0 0 0 1px var(--border-card);
-    border-radius: var(--radius-lg);
-    z-index: -1;
-  }
   .passage-setup {
     grid-column: 1;
     grid-row: 1;
-    margin: var(--practice-card-padding) var(--practice-card-padding) 0;
+    margin: 0;
     min-width: 0;
   }
   .compact-setup {
@@ -598,6 +775,13 @@
       display: grid;
       gap: var(--space-1);
       overflow-wrap: anywhere;
+    }
+    .compact-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-3);
     }
     .compact-setup p {
       margin: 0;
@@ -631,64 +815,282 @@
     .ready-selectors:not(.editing) {
       display: none;
     }
-    .session-state.ready-cue {
-      display: contents;
-    }
-    .ready-cue .audio-length,
-    .ready-cue .copy-cue {
-      grid-column: 1;
-      margin-inline: var(--practice-card-padding);
-    }
-    .ready-cue .audio-length {
-      grid-row: 2;
-      margin-bottom: var(--space-2);
-    }
-    .ready-cue .copy-cue {
-      grid-row: 5;
-      margin-bottom: var(--practice-card-padding);
+    .copy-cue-ready {
       font-size: var(--text-sm);
     }
+  }
+  .instrument-cluster {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .mode-pills {
+    display: flex;
+    align-items: stretch;
+    flex-wrap: wrap;
+    gap: 0 var(--space-5);
+    width: 100%;
+    border-bottom: 1px solid var(--border-card);
+  }
+  .mode-pill {
+    appearance: none;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0.25rem var(--space-2) 0.55rem;
+    border: 0;
+    border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    white-space: nowrap;
+    text-align: center;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast) var(--ease-smooth),
+      box-shadow var(--transition-fast) var(--ease-smooth),
+      color var(--transition-fast) var(--ease-smooth);
+  }
+  @media (hover: hover) {
+    .mode-pill:hover:not(:disabled):not([aria-pressed='true']) {
+      color: var(--text-primary);
+      background: color-mix(in oklab, var(--bg-inset) 55%, transparent);
+    }
+  }
+  .mode-pill[aria-pressed='true'] {
+    background: transparent;
+    box-shadow: inset 0 -2px 0 var(--accent);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .mode-pill:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: -2px;
+  }
+  .mode-pill:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .scope-panel {
+    width: 100%;
+    padding-block: var(--space-1);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .scope-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+  .scope-title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
+  }
+  .scope-title {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .scope-controls {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 0.5rem;
+  }
+  .lesson-stepper {
+    display: inline-flex;
+    align-items: stretch;
+    max-width: 100%;
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    overflow: hidden;
+  }
+  .stepper-btn {
+    appearance: none;
+    flex: none;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    min-width: min(2.75rem, 48px);
+    min-height: min(2.75rem, 48px);
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: var(--text-base);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast),
+      color var(--transition-fast);
+  }
+  .stepper-btn:hover:not(:disabled) {
+    background: var(--selection-bg);
+  }
+  .stepper-btn:disabled {
+    color: var(--text-muted);
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .stepper-readout {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-width: min(5.5rem, 100px);
+    padding: var(--space-1) 0.5rem;
+    text-align: center;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-primary);
+    border-inline: 1px solid var(--border);
+    line-height: 1.25;
+  }
+  .scope-all-btn {
+    appearance: none;
+    min-height: min(2.75rem, 48px);
+    padding: 0 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-card);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast),
+      border-color var(--transition-fast),
+      color var(--transition-fast);
+  }
+  .scope-all-btn:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--border-card), var(--text-secondary) 22%);
+    color: var(--text-primary);
+  }
+  .scope-all-btn[aria-pressed='true'] {
+    background: var(--selection-bg);
+    border-color: var(--border-control);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .scope-all-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .scope-chars-readout {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+  }
+  .scope-chars-letters {
+    font-family: var(--font-mono);
+    font-size: 1.375rem;
+    font-weight: 600;
+    letter-spacing: 0.24em;
+    line-height: 1.45;
+    color: var(--text-primary);
+    overflow-wrap: normal;
+  }
+  .scope-chars-letters.is-dense {
+    font-size: 1.05rem;
+    letter-spacing: 0.16em;
+  }
+  .scope-chars-meta {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .scope-chars-more,
+  .scope-chars-count {
+    white-space: nowrap;
+  }
+  .scope-passage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding-block: var(--space-1);
+  }
+  .scope-passage-desc {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    line-height: var(--leading-normal);
+  }
+  .scope-passage-sample {
+    margin: 0;
+    padding-top: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    overflow-wrap: anywhere;
   }
   .setup-details summary {
     min-height: var(--answer-target-min);
     padding-block: var(--space-2);
   }
-  .setup-details[open] .console-head {
-    margin-top: var(--space-2);
-  }
-  .console-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .console-head .field {
-    grid-column: 1 / -1;
-  }
-  .console-head select {
-    min-height: 3.25rem;
-  }
-  .character-details summary {
-    min-height: var(--nav-control-height);
-    padding-block: var(--space-2);
-  }
-  .character-details p {
-    max-width: 24rem;
-    overflow-wrap: anywhere;
-    font-family: var(--font-mono);
-    margin: 0 0 var(--space-2);
+  .setup-details-body {
+    margin-top: var(--space-3);
   }
   .session-state {
     grid-column: 1;
     grid-row: 2;
     margin-inline: var(--practice-card-padding);
     margin-block: 0;
-    font-size: var(--text-base);
+    font-size: var(--text-sm);
     color: var(--text-secondary);
   }
-  .ready-cue {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-    margin-bottom: var(--space-3);
+  .copy-cue-ready {
+    grid-row: 5;
+    margin-top: var(--space-2);
+  }
+  .audio-length {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    margin-inline-start: var(--space-2);
+  }
+  @media (max-width: 599px) {
+    .mode-pills {
+      column-gap: var(--space-3);
+    }
+    .mode-pill {
+      padding: 0.25rem var(--space-1) 0.5rem;
+    }
+    .scope-head .scope-title-row {
+      flex: 1 0 100%;
+    }
+    .scope-chars-letters.is-dense {
+      font-size: 0.95rem;
+      letter-spacing: 0.12em;
+    }
+    .audio-length {
+      margin-inline-start: 0;
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+    }
   }
   .answer-section {
     --keyboard-outset: calc(var(--practice-card-padding) + var(--training-gutter));
@@ -703,9 +1105,18 @@
     font-size: var(--text-lg);
     text-transform: uppercase;
   }
+  .copy-textarea[readonly] {
+    color: var(--text-secondary);
+    border-color: var(--border-card);
+  }
+  .copy-textarea[readonly]:focus,
+  .copy-textarea[readonly]:focus-visible {
+    border-color: var(--border-control);
+    box-shadow: none;
+  }
   .phone-answer .copy-textarea {
-    min-height: 3lh;
-    height: calc(3lh + var(--space-4));
+    min-height: 2.25lh;
+    height: calc(2.25lh + var(--space-4));
   }
   .quiet-btn {
     background: none;
@@ -732,17 +1143,15 @@
     display: none;
   }
   .ready .passage-setup {
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-6);
   }
   .ready :global(.player-media-controls) {
-    margin-bottom: var(--practice-card-padding);
-  }
-  .ready :global(.player-settings-region) {
-    margin-top: var(--space-4);
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: 0;
   }
   @media (max-width: 959px) {
     .continuous-copy-practice {
-      --practice-card-padding: min(var(--space-4), 5vw);
+      --practice-card-padding: 0px;
     }
   }
   .answer-section.hidden {

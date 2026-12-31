@@ -10,6 +10,22 @@ export interface PendingSessionNavigation {
   resume(): void | Promise<void>;
 }
 
+/** True when a session URL was reached by reload or Back/Forward history traversal. */
+export function isHistoryReturnNavigation(
+  navigationType: string,
+  documentNavigationType?: string
+): boolean {
+  if (navigationType === 'popstate') return true;
+  if (navigationType !== 'enter') return false;
+  const type =
+    documentNavigationType ??
+    (typeof performance !== 'undefined'
+      ? (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
+          ?.type
+      : undefined);
+  return type === 'reload' || type === 'back_forward';
+}
+
 export async function saveBeforeSessionNavigation(
   controller: SessionNavigationPersistence,
   navigation: PendingSessionNavigation,

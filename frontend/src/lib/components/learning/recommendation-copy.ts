@@ -26,22 +26,16 @@ export function isOptionalCheck(value: Recommendation): boolean {
   return value.reason === 'calibrate' || value.reason === 'check-current';
 }
 
-export function guidedRepeatPair(pairs: readonly ConfusionPair[], step: number) {
-  const pool = getLessonChars(step);
-  return pairs.find((item) => pool.includes(item.expected) && pool.includes(item.actual));
-}
-
-export function confusionSummary(pair: ConfusionPair): string {
-  return m.guided_confusion_hint({
-    expected: pair.expected,
-    actual: pair.actual,
-    count: pair.confusionCount
-  });
-}
-
 export function guidedRepeatHint(pairs: readonly ConfusionPair[], step: number): string {
-  const pair = guidedRepeatPair(pairs, step);
-  return pair ? confusionSummary(pair) : '';
+  const pool = getLessonChars(step);
+  const pair = pairs.find((item) => pool.includes(item.expected) && pool.includes(item.actual));
+  return pair
+    ? m.guided_confusion_hint({
+        expected: pair.expected,
+        actual: pair.actual,
+        count: pair.confusionCount
+      })
+    : '';
 }
 
 export function savedSessionAction(entry: SessionCheckpoint) {

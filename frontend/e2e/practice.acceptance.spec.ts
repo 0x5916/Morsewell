@@ -360,7 +360,7 @@ test.describe('saving a passage after switching accounts on a phone', () => {
     await expect.poll(() => readSessionCount(page)).toBe(1);
     await expect.poll(() => readCopyCheckpoint(page)).toBeNull();
     await save.tap();
-    await expect(page).toHaveURL(/\/en$/);
+    await expect(page).toHaveURL(/\/en\/morse\/learn$/);
     await expect
       .poll(() => readCopyCheckpoint(page, EVIDENCE_DB, `account:${accountId}`))
       .toMatchObject({ draft: 'KM RR' });
@@ -457,7 +457,7 @@ test.describe('passage setup on a phone', () => {
       await keys.getByRole('button', { name, exact: true }).tap();
     await expect(answer).toHaveValue('K M');
     const score = page.getByRole('button', { name: 'Score this passage' });
-    await expect(page.getByRole('combobox', { name: 'Practice content' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Practice content' })).toBeHidden();
     await expect(page.locator('.score-shortcut')).toBeHidden();
     // Responsive action row: no clipping and no runaway button height at 390px.
     for (const action of await page.locator('.dock-actions > button').all()) {
@@ -478,7 +478,7 @@ test.describe('passage setup on a phone', () => {
     await expect(clock).toContainText('/ ' + length.match(/\d+:\d{2}/)![0]);
     const setup = page.locator('.setup-details > summary');
     await setup.tap();
-    await expect(page.getByRole('combobox', { name: 'Practice content' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Practice content' })).toBeVisible();
     await setup.tap();
     await expect(answer).toHaveValue('K M');
     await expect(keys).toHaveCount(0);
@@ -518,8 +518,11 @@ test.describe('passage setup on a phone', () => {
       );
     const letterPositions = await keyPositions();
     await setup.tap();
-    await page.getByLabel('Use characters through lesson').selectOption('18');
+    const nextLesson = page.getByRole('button', { name: 'Next lesson', exact: true });
+    await nextLesson.tap();
     await replace.tap();
+    for (let step = 2; step < 18; step++) await nextLesson.tap();
+    await expect(page.locator('.stepper-readout')).toHaveText('Lesson 18');
     await play.tap();
     await expectPhoneQwerty(page);
     await expect(button('R')).toBeEnabled();
@@ -532,7 +535,7 @@ test.describe('passage setup on a phone', () => {
     await expect(enabled).toHaveCount(19);
     expect(await keyPositions()).toEqual(letterPositions);
     await setup.tap();
-    await page.getByLabel('Practice content').selectOption('words');
+    await page.getByRole('button', { name: 'Words', exact: true }).tap();
     await replace.tap();
     await play.tap();
     await expect(enabled).toHaveText([...'1234567890QWERTYUIOPASDFGHJKLZXCVBNM?/,.']);
@@ -699,8 +702,10 @@ test('volume saves immediately while unsaved sound defaults guard navigation', a
   await sound.getByRole('button', { name: 'Update' }).click();
   await expect(sound.getByText('Saved!')).toBeVisible();
   await practice.click();
-  await page.getByText('Audio settings', { exact: true }).click();
-  await expect(page.getByRole('slider', { name: /Volume/ })).toHaveValue('0');
+  await page.getByRole('button', { name: /^Audio settings/ }).click();
+  const audioDialog = page.getByRole('dialog', { name: 'Audio settings' });
+  await expect(audioDialog.getByRole('slider', { name: /Volume/ })).toHaveValue('0');
+  await expect(audioDialog.getByRole('spinbutton', { name: 'Tone (Hz)' })).toHaveValue('700');
 });
 
 test('context choices preserve the groups lesson and checked playback stays listen-only', async ({
@@ -708,20 +713,29 @@ test('context choices preserve the groups lesson and checked playback stays list
 }) => {
   await resetToHome(page);
   await page.goto('/en/morse/practice');
-  const lesson = page.getByLabel('Use characters through lesson');
-  const content = page.getByLabel('Practice content');
-  await lesson.selectOption({ label: 'All characters (40)' });
-  await content.selectOption('callsigns');
+  const groupsBtn = page.getByRole('button', { name: 'Random groups', exact: true });
+  const wordsBtn = page.getByRole('button', { name: 'Words', exact: true });
+  const callsignsBtn = page.getByRole('button', { name: 'Callsigns', exact: true });
+  const allBtn = page.getByRole('button', { name: 'All 40', exact: true });
+  const nextBtn = page.getByRole('button', { name: 'Next lesson', exact: true });
+  const readout = page.locator('.stepper-readout');
+  await allBtn.click();
+  await expect(readout).toHaveText('Lesson 39');
+  await expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+  await callsignsBtn.click();
   await page.reload();
-  await expect(content).toHaveValue('callsigns');
-  await content.selectOption('groups');
-  await expect(lesson).toHaveValue('39');
-  await lesson.selectOption('2');
-  await content.selectOption('words');
+  await expect(callsignsBtn).toHaveAttribute('aria-pressed', 'true');
+  await groupsBtn.click();
+  await expect(readout).toHaveText('Lesson 39');
+  await expect(allBtn).toHaveAttribute('aria-pressed', 'true');
+  await allBtn.click();
+  await nextBtn.click();
+  await expect(readout).toHaveText('Lesson 2');
+  await wordsBtn.click();
   await expect(page.getByText('12 English words', { exact: true })).toBeVisible();
-  await content.selectOption('groups');
-  await expect(lesson).toHaveValue('2');
-  await content.selectOption('words');
+  await groupsBtn.click();
+  await expect(readout).toHaveText('Lesson 2');
+  await wordsBtn.click();
   const answer = await startAndType(page, 'RADIO');
   await answer.press('Enter');
   await expect(answer).toHaveValue('RADIO\n');
@@ -804,9 +818,12 @@ test('volume preserves playback and the draft; saved passages can be kept or exp
   const original = (await readCopyCheckpoint(page)) as {
     attempt: { id: string; exercise: { text: string } };
   };
-  await page.getByText('Audio settings', { exact: true }).click();
-  await page.getByRole('slider', { name: /Volume/ }).press('Home');
-  await page.getByRole('slider', { name: /Volume/ }).press('ArrowRight');
+  await page.getByRole('button', { name: /^Audio settings/ }).click();
+  const audioDialog = page.getByRole('dialog', { name: 'Audio settings' });
+  await audioDialog.getByRole('slider', { name: /Volume/ }).press('Home');
+  await audioDialog.getByRole('slider', { name: /Volume/ }).press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(audioDialog).toHaveCount(0);
   await expect(answer).toHaveValue('KM');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
@@ -840,6 +857,66 @@ test('volume preserves playback and the draft; saved passages can be kept or exp
   await dialog.getByRole('button', { name: 'Discard saved session' }).click();
   await expect.poll(() => readCopyCheckpoint(page)).toBeNull();
   await expect(page.getByRole('button', { name: 'Play passage' })).toBeVisible();
+});
+
+test('Practice header Audio button opens dialog, updates settings, persists volume, and restores focus', async ({
+  page
+}) => {
+  await resetToHome(page);
+  await page.goto('/en/morse/practice');
+  const trigger = page.getByRole('button', { name: /^Audio settings/ });
+  const dialog = page.getByRole('dialog', { name: 'Audio settings' });
+
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(trigger).toContainText('20/12');
+  await expect(trigger).toContainText('600');
+
+  // Open via click, update tone & speed & volume, and close via Close button.
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  const charInput = dialog.getByRole('spinbutton', { name: 'Character speed (WPM)' });
+  const freqInput = dialog.getByRole('spinbutton', { name: 'Tone (Hz)' });
+  const volumeSlider = dialog.getByRole('slider', { name: /Volume/ });
+  await charInput.fill('24');
+  await charInput.press('Tab');
+  await freqInput.fill('650');
+  await freqInput.press('Tab');
+  await volumeSlider.press('Home');
+  await volumeSlider.press('ArrowRight');
+  await volumeSlider.press('ArrowRight');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toContainText('24/12');
+  await expect(trigger).toContainText('650');
+  await expect(trigger).toContainText('10%');
+
+  // Open via Enter and close via Escape.
+  await trigger.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Open via Space and close via backdrop click.
+  await trigger.press('Space');
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(4, 4);
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Open via click and close via Done button.
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Volume persists across reload.
+  await page.reload();
+  await trigger.click();
+  await expect(dialog.getByRole('slider', { name: /Volume/ })).toHaveValue('0.1');
 });
 
 test('passage feedback identifies changed letters in the original groups', async ({ page }) => {

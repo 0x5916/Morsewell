@@ -15,6 +15,7 @@ import {
   stripOwner,
   type Owned
 } from './owned-training';
+import { writeHomeHistoryHint } from '../home-history-hint';
 import { notifyTrainingDataChange } from './training-data-events';
 
 export interface AttemptRepository {
@@ -35,6 +36,7 @@ export function createAttemptRepository(
   const account = ownerKey.startsWith('account:');
   const saveAttempts = async (attempts: AttemptEvent[]) => {
     if (!attempts.length) return;
+    let persisted = false;
     await withTransaction(
       db,
       [OWNED_STORES.attempts, OWNED_STORES.sessions, OWNED_STORES.outbox, OWNED_STORES.meta],
@@ -72,9 +74,13 @@ export function createAttemptRepository(
             );
           await enqueueFrozen(stores, ownerKey, 'attempt', attempt);
         }
-        if (changed) await bumpTrainingContentRevision(stores, ownerKey);
+        if (changed) {
+          persisted = true;
+          await bumpTrainingContentRevision(stores, ownerKey);
+        }
       }
     );
+    if (persisted && ownerKey === 'unclaimed') writeHomeHistoryHint(true);
     notifyTrainingDataChange(ownerKey, true);
   };
   const all = () =>

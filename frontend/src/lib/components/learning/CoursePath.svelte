@@ -1,105 +1,398 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { ArrowUp, ArrowDown, Compass } from '@lucide/svelte';
   import { LESSONS } from '../../training/sequence';
-  import CoursePathItem from './CoursePathItem.svelte';
   import type { CharacterMastery } from '../../training/v2/types';
-  import { deriveCoursePathItemStatus } from '../../training/v2/course-guidance';
+  import { DEFAULT_ROUTE_SEED } from './course-trail';
+  import CourseTrailMap from './CourseTrailMap.svelte';
   import * as m from '#lib/paraglide/messages.js';
 
   interface Props {
     currentStep: number;
     /** Highest lesson whose unlock history is recorded; never decreased by review. */
     unlockedStep?: number;
+    selectedStep?: number | null;
     current: Snippet;
     requirements?: Snippet;
     ready?: boolean;
-    masteryMap?: Map<string, CharacterMastery>;
+    masteryMap?: ReadonlyMap<string, CharacterMastery>;
+    remainingMasteries?: readonly CharacterMastery[];
     suggestedStep?: number;
+    courseComplete?: boolean;
+    routeSeed?: number;
     onSelectStep: (step: number) => void;
+    onPreviewLocked?: (step: number) => void;
+    onNewRoute?: () => void;
   }
 
   let {
-    currentStep = 1,
+    currentStep,
     unlockedStep = currentStep,
+    selectedStep = null,
     current,
     requirements,
     ready = true,
     masteryMap = new Map(),
+    remainingMasteries = [],
     suggestedStep,
-    onSelectStep = () => {}
+    courseComplete = false,
+    routeSeed = DEFAULT_ROUTE_SEED,
+    onSelectStep,
+    onPreviewLocked,
+    onNewRoute
   }: Props = $props();
 
-  let expanded = $state(false);
-  let nearbyStart = $derived(Math.max(1, Math.min(currentStep - 1, LESSONS.length - 2)));
+  const desktopQuery = new MediaQuery('(min-width: 960px)', false);
+
+  let trailMapRef = $state<CourseTrailMap | null>(null);
+  let activeVisibility = $state({ offscreen: false, above: false });
+  let stickyProgressHeight = $state(0);
+  let routeChanged = $state(false);
+
+  let coursePercent = $derived(
+    Math.max(0, Math.min(100, Math.round((unlockedStep / LESSONS.length) * 100)))
+  );
+  let showJumpCurrent = $derived(
+    activeVisibility.offscreen ||
+      (!desktopQuery.current && selectedStep !== null && selectedStep !== currentStep)
+  );
+  let jumpPointsUp = $derived(
+    activeVisibility.offscreen
+      ? activeVisibility.above
+      : selectedStep === null || selectedStep > currentStep
+  );
+  let mobileStickyInset = $derived(desktopQuery.current ? 0 : stickyProgressHeight);
+
+  async function handleJumpCurrent() {
+    onSelectStep(currentStep);
+    await tick();
+    trailMapRef?.scrollToActive(true);
+  }
+
+  function handleNewRouteClick() {
+    routeChanged = true;
+    onNewRoute?.();
+  }
 </script>
 
-{#snippet lessons(start: number, end: number)}
-  <ol class="grid gap-2 list-none m-0 p-0" {start} role="list">
-    {#each LESSONS.slice(start - 1, end) as chars, idx (start + idx)}
-      {@const stepNum = start + idx}
-      <li>
-        <CoursePathItem
-          step={stepNum}
-          characters={chars}
-          status={deriveCoursePathItemStatus(stepNum, chars, {
-            currentStep,
-            unlockedStep,
-            masteryMap,
-            suggestedStep
-          })}
-          isCurrent={stepNum === currentStep}
-          onSelect={() => onSelectStep(stepNum)}
-        />
-      </li>
-    {/each}
-  </ol>
+{#snippet courseProgressBar()}
+  <div class="course-progress" bind:offsetHeight={stickyProgressHeight}>
+    <div class="course-progress-head">
+      <h3 class="course-progress-heading">{m.learn_course_progress()}</h3>
+      <p class="course-progress-count">
+        {m.learn_path_unlocked({ count: unlockedStep, total: LESSONS.length })}
+      </p>
+    </div>
+    {#if showJumpCurrent || onNewRoute}
+      <div class="course-progress-meta">
+        {#if showJumpCurrent}
+          <button type="button" class="action-quiet course-jump-btn" onclick={handleJumpCurrent}>
+            {#if jumpPointsUp}
+              <ArrowUp size={13} aria-hidden="true" />
+            {:else}
+              <ArrowDown size={13} aria-hidden="true" />
+            {/if}
+            <span>{m.learn_status_current()}</span>
+          </button>
+        {/if}
+        {#if onNewRoute}
+          <button
+            type="button"
+            class="action-quiet course-reroll-btn"
+            aria-label={m.learn_new_route_aria()}
+            onclick={handleNewRouteClick}
+          >
+            <Compass size={13} strokeWidth={1.75} aria-hidden="true" />
+            <span>{m.learn_new_route()}</span>
+          </button>
+        {/if}
+      </div>
+    {/if}
+    <div class="course-progress-track" aria-hidden="true">
+      <div class="course-progress-fill" style:width={`${coursePercent}%`}></div>
+    </div>
+    {#if onNewRoute}
+      <p class="sr-only" role="status" aria-live="polite">
+        {#if routeChanged}
+          {m.learn_new_route_announced()}
+        {/if}
+      </p>
+    {/if}
+  </div>
 {/snippet}
 
-<section class="course-path grid gap-10 items-start" aria-label={m.learn_next_recommendation()}>
-  <div class="path-panel">
-    <div class="current-content grid gap-6">{@render current()}</div>
-    {#if requirements}{@render requirements()}{/if}
-  </div>
+<section class={['course-path', ready && 'is-ready']} aria-label={m.learn_next_recommendation()}>
+  <aside class="lesson-cockpit">
+    <div class="current-content">{@render current()}</div>
+    {#if requirements}
+      <div class="requirements-wrap">{@render requirements()}</div>
+    {/if}
+    {#if ready && desktopQuery.current}
+      {@render courseProgressBar()}
+    {/if}
+  </aside>
+
+  {#if ready && !desktopQuery.current}
+    {@render courseProgressBar()}
+  {/if}
+
   {#if ready}
-    <section class="min-w-0" aria-labelledby="course-heading">
-      <h2 class="mb-6 type-xl" id="course-heading">{m.lessons_course_heading()}</h2>
-      {#if unlockedStep > 1}<p>{m.learn_unlocked_revisit()}</p>{/if}
-      {#if !expanded}{@render lessons(nearbyStart, nearbyStart + 2)}{/if}
-      <details bind:open={expanded}>
-        <summary>{m.lessons_browse_all({ count: LESSONS.length })}</summary>
-        {@render lessons(1, LESSONS.length)}
-      </details>
-    </section>
+    <div class="course-trail-column">
+      <CourseTrailMap
+        bind:this={trailMapRef}
+        {currentStep}
+        {unlockedStep}
+        {selectedStep}
+        {masteryMap}
+        {remainingMasteries}
+        {suggestedStep}
+        {courseComplete}
+        {routeSeed}
+        stickyTopInset={mobileStickyInset}
+        {onSelectStep}
+        {onPreviewLocked}
+        onActiveVisibilityChange={(next) => (activeVisibility = next)}
+      />
+    </div>
   {/if}
 </section>
 
 <style>
-  .path-panel {
-    padding: var(--space-6);
-    background: var(--bg-surface);
-    box-shadow: inset 0 0 0 1px var(--border-card);
-    border-radius: var(--radius-lg);
+  .course-path {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    min-width: 0;
+    width: 100%;
+  }
+
+  .lesson-cockpit {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
     min-width: 0;
   }
-  summary {
-    min-height: var(--answer-target-min);
-    padding-block: var(--space-3);
-    margin-top: var(--space-4);
-    color: var(--accent);
+
+  .current-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .requirements-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .requirements-wrap:has(> :global(*)) {
+    margin-top: var(--space-5);
+    padding-top: var(--space-5);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+
+  .course-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: var(--space-5);
+    padding-top: var(--space-5);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+
+  .course-progress-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: var(--space-2);
+    row-gap: 0.15rem;
+    flex-wrap: wrap;
+  }
+
+  .course-progress-heading {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: var(--text-sm);
     font-weight: 600;
-    cursor: pointer;
+    line-height: var(--leading-snug);
+    color: var(--text-primary);
   }
-  summary:focus-visible {
+
+  .course-jump-btn,
+  .course-reroll-btn {
+    position: relative;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    border: 0;
+    background: transparent;
+    font-family: var(--font-ui);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .course-jump-btn {
+    padding: 0 0.25rem;
+    color: var(--text-secondary);
+  }
+
+  .course-reroll-btn {
+    margin-inline-start: auto;
+    padding: 0 0.25rem;
+    color: var(--text-muted);
+  }
+
+  .course-jump-btn:hover,
+  .course-jump-btn:focus-visible,
+  .course-reroll-btn:hover:not(:disabled),
+  .course-reroll-btn:focus-visible {
+    color: var(--text-primary);
+    background-color: transparent;
+  }
+
+  .course-jump-btn:focus-visible,
+  .course-reroll-btn:focus-visible {
     outline: 2px solid var(--focus-color);
-    outline-offset: 2px;
+    outline-offset: -4px;
+    border-radius: var(--radius-xs);
   }
-  details[open] > summary {
-    margin-bottom: var(--space-4);
+
+  .course-progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
   }
+
+  .course-progress-count {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-xs);
+    line-height: var(--leading-snug);
+    color: var(--text-secondary);
+  }
+
+  .course-progress-track {
+    width: 100%;
+    height: 4px;
+    border-radius: var(--radius-xs);
+    background-color: var(--bg-surface);
+    box-shadow: inset 0 0 0 1px var(--border-card);
+    overflow: hidden;
+  }
+
+  .course-progress-fill {
+    height: 100%;
+    background-color: var(--accent);
+    border-radius: var(--radius-xs);
+    transition: width var(--transition-base) var(--ease-smooth);
+  }
+
+  .course-trail-column {
+    min-width: 0;
+    padding-top: var(--space-4);
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+
+  @media (width < 960px) {
+    .course-path.is-ready {
+      gap: 0;
+    }
+
+    .course-path.is-ready .lesson-cockpit {
+      padding-bottom: var(--space-4);
+    }
+
+    .course-path.is-ready > .course-progress {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      margin-top: 0;
+      margin-inline: calc(-1 * var(--training-gutter, var(--space-4)));
+      padding: calc(0.375rem + env(safe-area-inset-top, 0px)) var(--training-gutter, var(--space-4))
+        0.5rem;
+      gap: 0;
+      background-color: var(--bg-base);
+      border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .course-path.is-ready > .course-progress .course-progress-track {
+      height: 3px;
+    }
+
+    .course-path.is-ready .course-trail-column {
+      padding-top: var(--space-3);
+      border-top: 0;
+    }
+  }
+
   @media (min-width: 960px) {
-    .course-path {
-      grid-template-columns: minmax(0, 650fr) minmax(0, 422fr);
-      gap: 3rem;
+    /* Right column inner width matches button.training-start (16.25rem / 260px) so the
+       primary CTA spans 100% of the Cockpit flush with the Unlock and Course progress bars. */
+    .course-path.is-ready {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) calc(16.25rem + var(--space-8) + 0.5rem);
+      gap: 0;
+      align-items: stretch;
+    }
+
+    .course-path.is-ready .course-trail-column {
+      grid-column: 1;
+      grid-row: 1;
+      margin-inline-start: calc(-1 * max(24px, (100vw - 70rem) / 2));
+      padding-top: 0;
+      padding-inline: 0;
+      border-top: 0;
+      border-inline-end: 1px solid var(--border-card);
+    }
+
+    .course-path.is-ready .lesson-cockpit {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: start;
+      position: sticky;
+      top: var(--navbar-min-height, 4rem);
+      max-height: calc(100dvh - var(--navbar-min-height, 4rem));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklab, var(--border-control) 75%, transparent) transparent;
+      padding-top: var(--space-5);
+      padding-bottom: var(--space-4);
+      padding-inline-start: var(--space-8);
+      padding-inline-end: 0.5rem;
+    }
+
+    .course-path.is-ready .current-content {
+      gap: var(--space-3);
+    }
+
+    .course-path.is-ready .lesson-cockpit :global(.learn-hero-card) {
+      gap: var(--space-3);
+    }
+
+    .course-path.is-ready .requirements-wrap:has(> :global(*)) {
+      margin-top: var(--space-4);
+      padding-top: var(--space-4);
+    }
+
+    .course-path.is-ready .lesson-cockpit > .course-progress {
+      margin-top: var(--space-3);
+      padding-top: var(--space-3);
+      gap: 0.125rem;
+    }
+
+    .course-path.is-ready .lesson-cockpit :global(.cockpit-preview-actions > .btn-ghost) {
+      width: 100%;
     }
   }
 </style>

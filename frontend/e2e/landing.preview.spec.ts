@@ -10,7 +10,9 @@ for (const theme of ['light', 'dark'] as const)
       await page.goto('/en');
       const banner = page.locator('.migration-banner');
       await expect(banner.getByRole('heading')).toHaveText('Used OpenCW before?');
-      await expect(banner).toContainText('Progress saves in this browser');
+      await expect(
+        banner.getByRole('link', { name: 'Recover history', exact: true })
+      ).toBeVisible();
       await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(
         'Learn the code. Communicate well.'
       );
@@ -39,24 +41,22 @@ for (const theme of ['light', 'dark'] as const)
       ]);
       const footer = page.getByRole('contentinfo');
       await expect(page.locator('.welcome').getByRole('link', { name: 'Sign in' })).toHaveCount(0);
-      if (width < 960) await expect(footer).toBeHidden();
-      else {
-        await expect(footer).toBeVisible();
-        await expect(
-          footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
-        ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
-        await expect(
-          footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
-        ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
-        const languages = footer.getByRole('group', { name: 'Language' });
-        await expect(languages.getByRole('button')).toHaveText([
-          'English',
-          'Deutsch',
-          '日本語',
-          '简体中文',
-          '繁體中文'
-        ]);
-      }
+      await expect(footer).toBeVisible();
+      await expect(page.locator('.site-footer--minimal')).toBeHidden();
+      await expect(
+        footer.getByRole('navigation', { name: 'Explore' }).getByRole('link')
+      ).toHaveText(['Learn', 'Practice', 'Progress', 'Forum']);
+      await expect(
+        footer.getByRole('navigation', { name: 'Morsewell' }).getByRole('link')
+      ).toHaveText(['About', 'Resources & settings', 'Privacy policy', 'GitHub']);
+      const languages = footer.getByRole('group', { name: 'Language' });
+      await expect(languages.getByRole('button')).toHaveText([
+        'English',
+        'Deutsch',
+        '日本語',
+        '简体中文',
+        '繁體中文'
+      ]);
       const mobileMenu = page.locator('.navbar-mobile button');
       if (width < 960) {
         await expect(mobileMenu).toBeVisible();
@@ -123,15 +123,22 @@ for (const theme of ['light', 'dark'] as const)
         }
         await page.goto('/en');
         if (signedIn) {
-          await expect(page.locator('.home-dashboard')).toBeVisible();
+          await expect(page).toHaveURL(/\/en\/morse\/learn$/);
+          await expect(page.getByRole('heading', { name: 'Learn', level: 1 })).toBeVisible();
           await expect(page.getByRole('contentinfo')).toBeHidden();
           await expect(page.locator('.navbar')).toBeHidden();
           const tabs = page.locator('.bottom-nav');
-          await expect(tabs.getByRole('link', { name: 'Home' })).toHaveAttribute(
+          await expect(tabs.getByRole('link', { name: 'Learn' })).toHaveAttribute(
             'aria-current',
             'page'
           );
           await tabs.getByRole('link', { name: 'More' }).tap();
+          await expect(
+            page.locator('main').getByRole('link', { name: 'Learn', exact: true })
+          ).toHaveCount(0);
+          await expect(
+            page.locator('main').getByRole('link', { name: 'Morse table', exact: true })
+          ).toBeVisible();
           await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible();
           await page.locator('main').getByRole('link', { name: 'Profile', exact: true }).tap();
           await expect(page).toHaveURL(/\/en\/profile$/);
@@ -362,8 +369,8 @@ test('guest can sample a lesson and try unscored recognition before entering les
     expect(stores.find((store) => store.name === name)?.records, name).toEqual([]);
   }
   await page.reload({ waitUntil: 'networkidle' });
+  await expect(page).toHaveURL(/\/en$/);
   await expect(page.locator('.welcome')).toBeVisible();
-  await expect(page.locator('.home-dashboard')).toHaveCount(0);
   await warmup.getByRole('link', { name: 'Start lesson 1' }).tap();
   await expect(page.getByRole('heading', { name: 'Meet K' })).toBeVisible();
 });

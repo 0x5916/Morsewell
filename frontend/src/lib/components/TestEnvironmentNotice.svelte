@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { readStorage, writeStorage } from '#lib/browser-storage.ts';
   import { PUBLIC_OFFICIAL_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
   import ExitSessionDialog from './learning/ExitSessionDialog.svelte';
   import {
     isTestEnvironmentEnabled,
     officialSiteHost,
+    parseOfficialSiteUrl,
     TEST_ENVIRONMENT_NOTICE_STORAGE_KEY
   } from '../test-environment';
   import * as m from '#lib/paraglide/messages.js';
@@ -28,27 +30,26 @@
 
   onMount(() => {
     hydrated = true;
-    try {
-      dismissed = sessionStorage.getItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) === '1';
-    } catch {
-      // Storage can be unavailable; keep the notice per page in that case.
-    }
+    dismissed = readStorage('session', TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) === '1';
   });
 
   function dismiss() {
     dismissed = true;
-    try {
-      sessionStorage.setItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY, '1');
-    } catch {
-      // The in-memory dismissal still applies for this page.
-    }
+    writeStorage('session', TEST_ENVIRONMENT_NOTICE_STORAGE_KEY, '1');
   }
 
-  const officialHost = $derived(officialSiteHost(officialUrl));
+  const safeOfficialUrl = $derived.by(() => {
+    try {
+      return parseOfficialSiteUrl(officialUrl);
+    } catch {
+      return 'https://morsewell.com';
+    }
+  });
+  const officialHost = $derived(officialSiteHost(safeOfficialUrl));
 </script>
 
 {#snippet noticeActions()}
-  <a class="btn-primary" href={officialUrl} onclick={dismiss}
+  <a class="btn-primary" href={safeOfficialUrl} onclick={dismiss}
     >{m.test_notice_primary({ domain: officialHost })}</a
   >
   <button type="button" class="btn-ghost" onclick={dismiss}>{m.test_notice_continue()}</button>
@@ -107,6 +108,28 @@
     flex: none;
     border-radius: 999px;
     background-color: var(--status-extra);
+  }
+
+  @media (width < 960px) {
+    .test-environment-indicator {
+      left: 0;
+      right: 0;
+      bottom: var(--bottom-nav-height, 0px);
+      max-width: none;
+      min-height: var(--test-bar-height, 1.5rem);
+      justify-content: center;
+      padding: var(--space-1) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-1)
+        max(var(--space-3), env(safe-area-inset-left, 0px));
+      border-inline: 0;
+      border-bottom: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    :global(.page-wrapper:has(> .page-content--home .welcome)) .test-environment-indicator,
+    :global(.page-wrapper:has(> .page-content--session)) .test-environment-indicator {
+      padding-bottom: calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+    }
   }
 
   /* A pinned training keyboard hides the corner label so it cannot cover controls. */

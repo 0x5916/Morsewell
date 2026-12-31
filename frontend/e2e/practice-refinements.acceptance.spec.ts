@@ -23,8 +23,8 @@ for (const [width, lang, labels] of [
     ).toBeVisible();
     await expect(setup.locator('.compact-characters')).toHaveText('K M');
     const edit = setup.getByRole('button', { name: labels.practice_change_setup });
-    const context = setup.getByRole('combobox', { name: labels.context_label });
-    await expect(context).toBeHidden();
+    const contextGroup = setup.getByRole('group', { name: labels.context_label });
+    await expect(contextGroup).toBeHidden();
     await expect(page.locator('.audio-length')).toContainText(/\d+:\d{2}/);
     const play = page.getByRole('button', { name: labels.practice_start, exact: true });
     const bar = (await page.locator('.bottom-nav').boundingBox())!;
@@ -32,9 +32,9 @@ for (const [width, lang, labels] of [
     expect(playBox.y + playBox.height).toBeLessThanOrEqual(bar.y);
     await edit.click();
     await expect(edit).toHaveAttribute('aria-expanded', 'true');
-    await setup.getByRole('combobox', { name: labels.trainer_current_lesson }).selectOption('2');
+    await setup.getByRole('button', { name: labels.practice_next_lesson, exact: true }).click();
     await expect(setup.locator('.compact-characters')).toContainText('R');
-    await context.selectOption('words');
+    await contextGroup.getByRole('button', { name: labels.context_words, exact: true }).click();
     await edit.click();
     await expect(setup.locator('.compact-setup p')).toHaveText(labels.context_words);
     await expect(setup.locator('.compact-characters')).toHaveCount(0);
@@ -60,18 +60,26 @@ for (const width of [390, 1280]) {
     for (const control of [
       copy,
       page.getByRole('button', { name: de.trainer_check }),
-      page.getByRole('button', { name: de.trainer_try_again }),
-      page.locator('.audio-settings-summary')
+      page.getByRole('button', { name: de.trainer_try_again })
     ]) {
       await page.keyboard.press(tab);
       await expect(control).toBeFocused();
     }
-    const disclosure = page.locator('.audio-settings-summary');
-    await disclosure.press('Enter');
-    await expect(page.getByRole('slider', { name: de.player_volume })).toBeVisible();
-    const box = (await disclosure.boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(width);
-    expect(await disclosure.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const audioTrigger = page.getByRole('button', {
+      name: new RegExp(`^${de.practice_audio_heading}`)
+    });
+    await audioTrigger.focus();
+    await expect(audioTrigger).toBeFocused();
+    const box = (await audioTrigger.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    expect(await audioTrigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await audioTrigger.press('Enter');
+    const dialog = page.getByRole('dialog', { name: de.practice_audio_heading });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('slider', { name: de.player_volume })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(audioTrigger).toBeFocused();
   });
 }
 

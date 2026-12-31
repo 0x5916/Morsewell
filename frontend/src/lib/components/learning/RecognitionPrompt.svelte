@@ -422,6 +422,7 @@
   }
   .reassurance {
     font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
     color: var(--text-muted);
   }
   .skip {

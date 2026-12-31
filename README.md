@@ -42,4 +42,4 @@ For the full stack, configure the root `example.env` as `.env`, then follow the 
 
 Morsewell's original code and documentation are licensed under the [Apache License 2.0](LICENSE.md). Copyright 2026 Alan; see [NOTICE](NOTICE).
 
-Third-party dependencies and bundled materials retain their own licenses and notices, including [PGTune](db/PGTUNE-LICENSE) and the bundled [agent skills](.agents/skills/). These materials are not relicensed by the project license. Bundled agent skills and generated/dependency documentation are separate from the project guides above.
+Third-party dependencies and bundled materials retain their own licenses and notices, including [PGTune](db/PGTUNE-LICENSE). These materials are not relicensed by the project license. Generated and dependency documentation are separate from the project guides above.

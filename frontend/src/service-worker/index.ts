@@ -15,7 +15,13 @@ function localizedPaths(paths: readonly string[]): string[] {
   return locales.flatMap((locale) => paths.map((path) => localizedRoutePath(path, locale)));
 }
 
-const CORE_ROUTES = ['/', '/morse/learn', '/morse/practice', '/morse/progress'];
+const CORE_ROUTES = [
+  '/',
+  '/morse/learn',
+  '/morse/learn/session',
+  '/morse/practice',
+  '/morse/progress'
+];
 const NETWORK_ONLY = new Set([
   '/runtime-config.js',
   '/robots.txt',

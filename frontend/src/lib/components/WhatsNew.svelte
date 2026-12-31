@@ -1,5 +1,7 @@
 <script lang="ts">
   import { ArrowLeft, ArrowRight, Check, X } from '@lucide/svelte';
+  import { tick } from 'svelte';
+  import { readStorage } from '#lib/browser-storage.ts';
   import * as m from '#lib/paraglide/messages.js';
   import { PUBLIC_DISCORD_INVITE_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
   import { TEST_ENVIRONMENT_NOTICE_STORAGE_KEY } from '#lib/test-environment.ts';
@@ -30,13 +32,17 @@
   } = $props();
   const release = import.meta.env.RELEASE;
   const pages = [
-    ['email', m.news_email, m.news_email_body],
-    ['security', m.news_security, m.news_security_body],
-    ['sync', m.news_sync, m.news_sync_body],
+    ['interface', m.news_interface, m.news_interface_body],
+    ['training', m.news_training, m.news_training_body],
+    ['progress', m.news_progress, m.news_progress_body],
+    ['profile', m.news_profile, m.news_profile_body],
     ['community', m.news_community, m.news_community_body]
   ] as const;
   const count = PUBLIC_DISCORD_INVITE_URL ? pages.length : pages.length - 1;
   let dialog: HTMLDialogElement;
+  let closeButton = $state<HTMLButtonElement>();
+  let previousButton = $state<HTMLButtonElement>();
+  let nextButton = $state<HTMLButtonElement>();
   let opener: HTMLElement | null = null;
   let index = $state(0);
   let visible = $state(false);
@@ -46,15 +52,11 @@
   $effect(() => {
     if (!automatic || autoChecked || !ready) return;
     if (typeof window === 'undefined' || hasPendingLocaleCanonicalization()) return;
-    try {
-      if (
-        PUBLIC_TEST_ENVIRONMENT === 'true' &&
-        sessionStorage.getItem(TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) !== '1'
-      )
-        return;
-    } catch {
+    if (
+      PUBLIC_TEST_ENVIRONMENT === 'true' &&
+      readStorage('session', TEST_ENVIRONMENT_NOTICE_STORAGE_KEY) !== '1'
+    )
       return;
-    }
     autoChecked = true;
     if (
       shouldAutoOpenWhatsNew({
@@ -74,6 +76,17 @@
     rememberWhatsNewSeen(release);
   }
 
+  async function stepPrevious() {
+    if (!index) return;
+    const focused = document.activeElement === previousButton;
+    index--;
+    if (!focused || index) return;
+    await tick();
+    if (!visible) return;
+    const fallback = nextButton && !nextButton.disabled ? nextButton : closeButton;
+    fallback?.focus({ preventScroll: true });
+  }
+
   function navigate(event: KeyboardEvent) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === 'Tab') {
@@ -85,7 +98,7 @@
       }
     }
     if (event.key === 'ArrowRight' && !last) index++;
-    if (event.key === 'ArrowLeft' && index) index--;
+    if (event.key === 'ArrowLeft' && index) void stepPrevious();
   }
 </script>
 
@@ -110,6 +123,7 @@
 {#if visible}
   {@const [scene, title, body] = pages[index]}
   <dialog
+    class="modal-dialog"
     {@attach show}
     aria-label={m.news_title()}
     onkeydown={navigate}
@@ -124,8 +138,11 @@
   >
     <header>
       <strong>{m.news_title()} <span>{release}</span></strong>
-      <button class="btn-icon" aria-label={m.overlay_close()} onclick={() => dialog.close()}
-        ><X size={20} /></button
+      <button
+        class="btn-icon"
+        bind:this={closeButton}
+        aria-label={m.overlay_close()}
+        onclick={() => dialog.close()}><X size={20} /></button
       >
     </header>
     {#key scene}
@@ -139,9 +156,10 @@
     <footer>
       <button
         class="btn-ghost"
+        bind:this={previousButton}
         disabled={!index}
         aria-label={m.news_previous()}
-        onclick={() => index--}><ArrowLeft size={18} /></button
+        onclick={() => void stepPrevious()}><ArrowLeft size={18} /></button
       >
       <div class="steps">
         {#each pages.slice(0, count) as [id, label], i (id)}
@@ -152,7 +170,11 @@
           ></button>
         {/each}
       </div>
-      <button class="btn-primary" onclick={() => (last ? dialog.close() : index++)}>
+      <button
+        class="btn-primary"
+        bind:this={nextButton}
+        onclick={() => (last ? dialog.close() : index++)}
+      >
         {#if last}{m.news_done()} <Check size={16} />{:else}{m.news_next()}
           <ArrowRight size={16} />{/if}
       </button>
@@ -162,20 +184,9 @@
 
 <style>
   dialog {
-    margin: auto;
-    width: min(29rem, 100% - var(--space-6));
-    max-height: calc(100dvh - var(--space-6));
+    --dialog-max-width: 29rem;
     padding: var(--space-4);
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    box-shadow: var(--shadow-overlay);
-    border: 1px solid var(--border-card);
-    border-radius: var(--radius-lg);
     text-align: center;
-    overscroll-behavior: contain;
-  }
-  dialog::backdrop {
-    background: color-mix(in srgb, var(--bg-base) 76%, transparent);
   }
   header,
   footer,
@@ -195,12 +206,13 @@
   }
   .release-info {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
+    max-width: 100%;
     color: var(--text-muted);
     font-size: var(--text-xs);
     line-height: var(--leading-snug);
-    white-space: nowrap;
   }
   .release-version {
     font-variant-numeric: tabular-nums;
@@ -208,18 +220,22 @@
   .release-link {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-width: var(--nav-control-height);
+    min-height: var(--nav-control-height);
+    max-width: 100%;
     padding: 0;
     border: 0;
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
+    text-align: start;
     text-decoration: underline;
     text-underline-offset: 0.15em;
+    overflow-wrap: anywhere;
     cursor: pointer;
   }
   .release-info.compact .release-link {
-    min-height: var(--space-8);
+    min-height: var(--footer-link-height, var(--nav-control-height));
   }
   .release-link:hover {
     color: var(--accent);
@@ -260,7 +276,7 @@
     margin: auto;
     width: 0.5rem;
     height: 0.5rem;
-    border-radius: 1rem;
+    border-radius: 999px;
     background: var(--border-control);
   }
   .steps [aria-current]::before {

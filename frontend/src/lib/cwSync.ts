@@ -1,3 +1,4 @@
+import { readStorage, writeStorage } from './browser-storage';
 import { getTrainingOwner } from './training-owner';
 import { notifyTrainingDataChange } from './data/training-data-events';
 import { assertAuthSessionCurrent, getAuthAccountId, getAuthSession } from '#lib/auth.ts';
@@ -66,21 +67,11 @@ function parseUpdatedAt(value: string | null | undefined): number {
 }
 
 function storageGet(key: string): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
+  return typeof window === 'undefined' ? null : readStorage('local', key);
 }
 
 function storageSet(key: string, value: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Device-local preferences stay in memory for this document.
-  }
+  if (typeof window !== 'undefined') writeStorage('local', key, value);
 }
 
 function readLocalUpdatedAt(storageKey: string): number {
@@ -192,9 +183,10 @@ export function clearPracticeLesson() {
 }
 
 function normalizeClientCwSettings(raw: Partial<CWSettings> | null | undefined): CWSettings {
+  const char_wpm = clampNumber(raw?.char_wpm ?? DEFAULT_CW_SETTINGS.char_wpm, 5, 50);
   return {
-    char_wpm: clampNumber(raw?.char_wpm ?? DEFAULT_CW_SETTINGS.char_wpm, 5, 50),
-    eff_wpm: clampNumber(raw?.eff_wpm ?? DEFAULT_CW_SETTINGS.eff_wpm, 5, 50),
+    char_wpm,
+    eff_wpm: clampNumber(raw?.eff_wpm ?? DEFAULT_CW_SETTINGS.eff_wpm, 5, char_wpm),
     freq: clampNumber(raw?.freq ?? DEFAULT_CW_SETTINGS.freq, 300, 2000),
     start_delay: clampNumber(raw?.start_delay ?? DEFAULT_CW_SETTINGS.start_delay, 0, 10)
   };
@@ -215,12 +207,15 @@ export function readClientCwSettings(): CWSettings {
   }
 }
 
-export function saveClientCwSettings(settings: CWSettings): CWSettings {
+export function saveClientCwSettings(
+  settings: CWSettings,
+  updatedAt: string = nowIso()
+): CWSettings {
   const normalized = normalizeClientCwSettings(settings);
 
   storageSet(accountScopedStorageKey(CW_SETTINGS_STORAGE_KEY), JSON.stringify(normalized));
 
-  touchLocalCwSettingsUpdatedAt();
+  touchLocalCwSettingsUpdatedAt(updatedAt);
   // Sound settings are the learning-policy profile input: a change can alter
   // recommendation eligibility and evidence classification.
   notifyTrainingDataChange(getTrainingOwner(), true, 'settings', true);
@@ -290,6 +285,7 @@ export async function reconcileSettingsWithServer(args: {
   onLocale: (preference: LocalePreference, options?: { navigate?: boolean }) => void;
 }): Promise<void> {
   if (typeof localStorage === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
   const session = getAuthSession();
   const owner = getTrainingOwner();
@@ -313,10 +309,7 @@ export async function reconcileSettingsWithServer(args: {
     await saveCWSettings(localCw);
     assertAuthSessionCurrent(session);
   } else if (serverCwUpdatedAt > localCwUpdatedAt) {
-    saveClientCwSettings(serverCw);
-    if (settings.cw_settings.updated_at && serverCwUpdatedAt > 0) {
-      touchLocalCwSettingsUpdatedAt(settings.cw_settings.updated_at);
-    }
+    saveClientCwSettings(serverCw, settings.cw_settings.updated_at);
   }
 
   // Ignore a settings snapshot overtaken by a language choice.

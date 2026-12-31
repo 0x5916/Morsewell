@@ -4,7 +4,8 @@ import { MIN_OUTPUT_TAIL, START_LEAD_IN, createWebAudioEngine } from './engine';
 import { buildAudioPlan } from '../training/timing';
 
 type ParamCall = {
-  method: 'setValueAtTime' | 'linearRampToValueAtTime' | 'setTargetAtTime';
+  method:
+    'setValueAtTime' | 'linearRampToValueAtTime' | 'setTargetAtTime' | 'cancelScheduledValues';
   value: number;
   time: number;
 };
@@ -23,6 +24,9 @@ class FakeParam {
   }
   setTargetAtTime(value: number, time: number): void {
     this.calls.push({ method: 'setTargetAtTime', value, time });
+  }
+  cancelScheduledValues(time: number): void {
+    this.calls.push({ method: 'cancelScheduledValues', value: 0, time });
   }
 }
 
@@ -71,6 +75,7 @@ class FakeAudioContext {
   state = 'running';
   baseLatency: number | undefined;
   outputLatency: number | undefined;
+  onstatechange: (() => void) | null = null;
   oscillators: FakeOscillatorNode[] = [];
   gains: FakeGainNode[] = [];
   closeCalls = 0;
@@ -218,6 +223,7 @@ describe('WebAudioEngine', () => {
   });
 
   it('keeps the context alive after the last tone so a final dot is not clipped', () => {
+    expect(MIN_OUTPUT_TAIL).toBeGreaterThanOrEqual(0.15);
     const { contexts, engine } = setup();
     const dots = buildAudioPlan('S', { charWpm: 20, effWpm: 20, startDelay: 0 });
     engine.play(dots);
@@ -231,21 +237,31 @@ describe('WebAudioEngine', () => {
     expect(context.oscillators[0].stoppedAt).toBeCloseTo(lastTone.time + MIN_OUTPUT_TAIL, 12);
   });
 
-  it('extends the tail by the output latency the device reports', () => {
-    const context = new FakeAudioContext();
-    context.baseLatency = 0.01;
-    context.outputLatency = 0.3;
-    const engine = createWebAudioEngine({
-      createContext: () => context as unknown as AudioContext
-    });
+  it.each([
+    [undefined, 0.3, 0.35],
+    [0.2, undefined, 0.25],
+    [NaN, 0.3, 0.35],
+    [0.01, 0.3, 0.36],
+    [0, 0, 0.15]
+  ] as const)(
+    'preserves usable latency with base %s and output %s (tail %s s)',
+    (baseLatency, outputLatency, tail) => {
+      const context = new FakeAudioContext();
+      context.baseLatency = baseLatency;
+      context.outputLatency = outputLatency;
+      const engine = createWebAudioEngine({
+        createContext: () => context as unknown as AudioContext
+      });
 
-    engine.play(plan);
+      engine.play(plan);
 
-    expect(context.oscillators[0].stoppedAt).toBeCloseTo(
-      10 + START_LEAD_IN + 1 + plan.totalDuration + 0.36,
-      12
-    );
-  });
+      const leadIn = Math.max(START_LEAD_IN, tail);
+      const firstTone = context.gains[0].gain.calls[1];
+      expect(firstTone.time).toBeCloseTo(context.currentTime + leadIn + plan.startDelay, 12);
+      const end = context.currentTime + leadIn + plan.startDelay + plan.totalDuration;
+      expect(context.oscillators[0].stoppedAt).toBeCloseTo(end + tail, 12);
+    }
+  );
 
   it('falls back to the minimum tail when latency is missing or unusable', () => {
     for (const latency of [undefined, Number.NaN, -1, Number.POSITIVE_INFINITY]) {
@@ -266,6 +282,7 @@ describe('WebAudioEngine', () => {
   });
 
   it('leaves a silent lead-in so a cold context does not swallow the first tone', () => {
+    expect(START_LEAD_IN).toBeGreaterThanOrEqual(0.2);
     const { contexts, engine } = setup();
     engine.play({ ...plan, startDelay: 0 });
 
@@ -307,7 +324,7 @@ describe('WebAudioEngine', () => {
     }
   });
 
-  it('notifies ended exactly once when the oscillator finishes naturally', async () => {
+  it('notifies ended exactly once when the oscillator finishes naturally and reuses the context', async () => {
     const { contexts, engine } = setup();
     const events: string[] = [];
     engine.subscribe((event) => events.push(event));
@@ -320,25 +337,32 @@ describe('WebAudioEngine', () => {
     expect(events).toEqual(['ended']);
     expect(engine.isActive()).toBe(false);
     expect(engine.elapsed()).toBe(0);
-    expect(contexts[0].closeCalls).toBe(1);
+    expect(contexts[0].closeCalls).toBe(0);
+    expect(contexts[0].oscillators[0].connected).toBeNull();
+    expect(contexts[0].gains[0].connected).toBeNull();
 
     // A repeated callback from the same (stale) playback does nothing.
     contexts[0].oscillators[0].onended?.();
     await flush();
     expect(events).toEqual(['ended']);
+
+    await engine.dispose();
+    expect(contexts[0].closeCalls).toBe(1);
   });
 
-  it('ignores a stale completion from a playback replaced by a newer one', async () => {
+  it('reuses a warm context with a short lead-in and ignores stale completion', async () => {
     const { contexts, engine } = setup();
     const events: string[] = [];
     engine.subscribe((event) => events.push(event));
 
     engine.play(plan);
     const staleOsc = contexts[0].oscillators[0];
-    engine.play(plan);
+    engine.play({ ...plan, startDelay: 0 });
 
-    expect(contexts).toHaveLength(2);
-    expect(contexts[0].closeCalls).toBe(1);
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0].closeCalls).toBe(0);
+    expect(contexts[0].oscillators).toHaveLength(2);
+    expect(contexts[0].gains[2].gain.calls[1].time).toBeCloseTo(10 + 0.025, 12);
     expect(engine.isActive()).toBe(true);
 
     staleOsc.onended?.();
@@ -346,108 +370,125 @@ describe('WebAudioEngine', () => {
     expect(events).toEqual([]);
     expect(engine.isActive()).toBe(true);
 
-    contexts[1].oscillators[0].onended?.();
+    contexts[0].oscillators[1].onended?.();
     await flush();
     expect(events).toEqual(['ended']);
     expect(engine.isActive()).toBe(false);
+    await engine.dispose();
   });
 
-  it('detaches replaced audio before its context finishes closing', async () => {
-    const { contexts, engine } = setup(true);
+  it('fades out replaced audio and disconnects it on old oscillator end', async () => {
+    const { contexts, engine } = setup();
     engine.play(plan);
-    const previous = contexts[0];
-    const osc = previous.oscillators[0];
+    const audio = contexts[0];
+    const previousOsc = audio.oscillators[0];
+    const previousOutput = audio.gains[1];
 
     engine.play(plan);
 
-    expect(previous.state).toBe('running');
-    expect(previous.closeCalls).toBe(1);
-    expect(osc.onended).toBeNull();
-    expect(osc.stopTimes).toHaveLength(2);
-    expect(osc.stopTimes[1]).toBeLessThanOrEqual(previous.currentTime);
-    expect(osc.connected).toBeNull();
-    expect(previous.gains[0].connected).toBeNull();
-    expect(previous.gains[1].connected).toBeNull();
-    expect(contexts[1].gains[1].connected).toBe(contexts[1].destination);
+    expect(contexts).toHaveLength(1);
+    expect(audio.closeCalls).toBe(0);
+    expect(previousOsc.stopTimes).toHaveLength(2);
+    expect(previousOsc.stopTimes[1]).toBeCloseTo(audio.currentTime + 0.006, 12);
+    expect(previousOutput.gain.calls.slice(-3)).toEqual([
+      { method: 'cancelScheduledValues', value: 0, time: audio.currentTime },
+      { method: 'setValueAtTime', value: 0.5, time: audio.currentTime },
+      { method: 'linearRampToValueAtTime', value: 0, time: audio.currentTime + 0.005 }
+    ]);
+    expect(audio.gains[3].connected).toBe(audio.destination);
     expect(engine.isActive()).toBe(true);
 
-    previous.finishClose();
-    const disposing = engine.dispose();
-    contexts[1].finishClose();
-    await disposing;
+    previousOsc.onended?.();
+    expect(previousOsc.connected).toBeNull();
+    expect(audio.gains[0].connected).toBeNull();
+    expect(previousOutput.connected).toBeNull();
+    expect(audio.gains[3].connected).toBe(audio.destination);
+
+    await engine.dispose();
+    expect(audio.closeCalls).toBe(1);
   });
 
-  it('detaches audio synchronously on stop and dispose', async () => {
-    for (const action of ['stop', 'dispose'] as const) {
-      const { contexts, engine } = setup(true);
-      const events: string[] = [];
-      engine.subscribe((event) => events.push(event));
-      engine.play(plan);
-      const previous = contexts[0];
-
-      const stopping = engine[action]();
-
-      expect(engine.isActive()).toBe(false);
-      expect(previous.state).toBe('running');
-      expect(previous.oscillators[0].onended).toBeNull();
-      expect(previous.oscillators[0].connected).toBeNull();
-      expect(previous.gains[0].connected).toBeNull();
-      expect(previous.oscillators[0].stopTimes[1]).toBeLessThanOrEqual(previous.currentTime);
-      expect(events).toEqual([]);
-
-      previous.finishClose();
-      await stopping;
-      expect(events).toEqual(action === 'stop' ? ['ended'] : []);
-      await engine.dispose();
-    }
-  });
-
-  it('does not emit a delayed natural completion after replay starts', async () => {
+  it('fades out on stop without closing context and closes cleanly on dispose', async () => {
     const { contexts, engine } = setup(true);
+    const events: string[] = [];
+    engine.subscribe((event) => events.push(event));
+    engine.play(plan);
+    const audio = contexts[0];
+    const osc = audio.oscillators[0];
+
+    await engine.stop();
+
+    expect(engine.isActive()).toBe(false);
+    expect(audio.closeCalls).toBe(0);
+    expect(osc.stopTimes[1]).toBeCloseTo(audio.currentTime + 0.006, 12);
+    expect(audio.gains[1].gain.calls.at(-1)).toEqual({
+      method: 'linearRampToValueAtTime',
+      value: 0,
+      time: audio.currentTime + 0.005
+    });
+    expect(events).toEqual(['ended']);
+    osc.onended?.();
+    expect(osc.connected).toBeNull();
+    expect(audio.gains[0].connected).toBeNull();
+
+    engine.play(plan);
+    const disposing = engine.dispose();
+    expect(engine.isActive()).toBe(false);
+    // Allow the short fade wait to schedule close(), then resolve the close gate.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(audio.closeCalls).toBe(1);
+    audio.finishClose();
+    await disposing;
+    expect(events).toEqual(['ended']);
+  });
+
+  it('completes naturally without closing the context and supports immediate replay', async () => {
+    const { contexts, engine } = setup();
     const events: string[] = [];
     engine.subscribe((event) => events.push(event));
     engine.play(plan);
     contexts[0].oscillators[0].onended?.();
+    expect(events).toEqual(['ended']);
+    expect(engine.isActive()).toBe(false);
 
     engine.play(plan);
-    contexts[0].finishClose();
-    await flush();
-
-    expect(events).toEqual([]);
-    expect(engine.isActive()).toBe(true);
-    contexts[1].oscillators[0].onended?.();
-    contexts[1].finishClose();
     await flush();
     expect(events).toEqual(['ended']);
+    expect(engine.isActive()).toBe(true);
+    contexts[0].oscillators[1].onended?.();
+    await flush();
+    expect(events).toEqual(['ended', 'ended']);
     await engine.dispose();
   });
 
   it('keeps only the newest graph connected during rapid replay', async () => {
-    const { contexts, engine } = setup(true);
+    const { contexts, engine } = setup();
     const events: string[] = [];
     engine.subscribe((event) => events.push(event));
-    const staleCompletions: Array<(() => void) | null> = [];
     for (let index = 0; index < 5; index += 1) {
       engine.play(plan);
-      staleCompletions.push(contexts[index].oscillators[0].onended);
     }
 
-    for (const previous of contexts.slice(0, -1)) {
-      expect(previous.oscillators[0].connected).toBeNull();
-      expect(previous.gains[0].connected).toBeNull();
+    expect(contexts).toHaveLength(1);
+    const audio = contexts[0];
+    expect(audio.oscillators).toHaveLength(5);
+    for (const previous of audio.oscillators.slice(0, -1)) previous.onended?.();
+    for (let index = 0; index < 4; index += 1) {
+      expect(audio.oscillators[index].connected).toBeNull();
+      expect(audio.gains[index * 2].connected).toBeNull();
+      expect(audio.gains[index * 2 + 1].connected).toBeNull();
     }
-    const latest = contexts.at(-1)!;
-    expect(latest.oscillators[0].connected).toBe(latest.gains[0]);
-    expect(latest.gains[0].connected).toBe(latest.gains[1]);
-    expect(latest.gains[1].connected).toBe(latest.destination);
-    for (const complete of staleCompletions.slice(0, -1)) complete?.();
-    for (const previous of contexts.slice(0, -1)) previous.finishClose();
+    const latestOsc = audio.oscillators.at(-1)!;
+    const latestEnv = audio.gains.at(-2)!;
+    const latestOut = audio.gains.at(-1)!;
+    expect(latestOsc.connected).toBe(latestEnv);
+    expect(latestEnv.connected).toBe(latestOut);
+    expect(latestOut.connected).toBe(audio.destination);
     await flush();
     expect(events).toEqual([]);
     expect(engine.isActive()).toBe(true);
 
-    latest.oscillators[0].onended?.();
-    latest.finishClose();
+    latestOsc.onended?.();
     await flush();
     expect(events).toEqual(['ended']);
     expect(engine.isActive()).toBe(false);
@@ -465,6 +506,8 @@ describe('WebAudioEngine', () => {
 
     expect(events).toEqual(['ended']);
     expect(engine.isActive()).toBe(false);
+    expect(contexts[0].closeCalls).toBe(0);
+    await engine.dispose();
     expect(contexts[0].closeCalls).toBe(1);
   });
 
@@ -478,10 +521,11 @@ describe('WebAudioEngine', () => {
 
     expect(events).toEqual([]);
     expect(engine.isActive()).toBe(false);
-    expect(contexts[0].closeCalls).toBe(1);
+    expect(contexts[0].closeCalls).toBe(0);
+    await engine.dispose();
   });
 
-  it('suspends and resumes the timeline, and is safe while idle', async () => {
+  it('suspends and resumes the timeline with gain ramps, and is safe while idle', async () => {
     const { contexts, engine } = setup();
 
     await engine.pause();
@@ -492,6 +536,11 @@ describe('WebAudioEngine', () => {
     await engine.pause();
     expect(engine.isPaused()).toBe(true);
     expect(contexts[0].suspendCalls).toBe(1);
+    expect(contexts[0].gains[1].gain.calls.at(-1)).toEqual({
+      method: 'linearRampToValueAtTime',
+      value: 0,
+      time: contexts[0].currentTime + 0.005
+    });
 
     await engine.pause();
     expect(contexts[0].suspendCalls).toBe(1);
@@ -499,9 +548,15 @@ describe('WebAudioEngine', () => {
     await engine.resume();
     expect(engine.isPaused()).toBe(false);
     expect(contexts[0].resumeCalls).toBe(1);
+    expect(contexts[0].gains[1].gain.calls.at(-1)).toEqual({
+      method: 'linearRampToValueAtTime',
+      value: 0.5,
+      time: contexts[0].currentTime + 0.005
+    });
 
     await engine.resume();
     expect(contexts[0].resumeCalls).toBe(1);
+    await engine.dispose();
   });
 
   it('ignores delayed suspension after replay, stop, or dispose', async () => {
@@ -519,7 +574,7 @@ describe('WebAudioEngine', () => {
 
       expect(engine.isPaused()).toBe(false);
       expect(engine.isActive()).toBe(action === 'replay');
-      if (action === 'replay') expect(contexts[1].state).toBe('running');
+      if (action === 'replay') expect(contexts[0].state).toBe('running');
       await engine.dispose();
     }
   });
@@ -539,7 +594,77 @@ describe('WebAudioEngine', () => {
 
     expect(engine.isActive()).toBe(true);
     expect(engine.isPaused()).toBe(true);
-    expect(contexts[1].state).toBe('suspended');
+    expect(contexts[0].state).toBe('suspended');
+    await engine.dispose();
+  });
+
+  it('resumes suspended and iOS-interrupted contexts across play, prepare, and resume', async () => {
+    const { contexts, engine } = setup();
+    await engine.prepare!();
+    const audio = contexts[0];
+    audio.state = 'interrupted';
+    await engine.prepare!();
+    expect(audio.resumeCalls).toBe(1);
+    expect(audio.state).toBe('running');
+
+    audio.state = 'suspended';
+    engine.play(plan);
+    expect(audio.resumeCalls).toBe(2);
+
+    // Recover from an OS interruption even when pause() was never called.
+    audio.state = 'interrupted';
+    await engine.resume();
+    expect(audio.resumeCalls).toBe(3);
+    expect(audio.state).toBe('running');
+    await engine.dispose();
+  });
+
+  it('emits error when resume rejects during play or context closes unexpectedly', async () => {
+    const { contexts, engine } = setup();
+    const events: string[] = [];
+    engine.subscribe((event) => events.push(event));
+
+    await engine.prepare!();
+    const first = contexts[0];
+    first.state = 'suspended';
+    first.resume = async () => {
+      throw new Error('autoplay blocked');
+    };
+    engine.play(plan);
+    await flush();
+    expect(events).toEqual(['error']);
+    expect(engine.isActive()).toBe(false);
+
+    // Unexpected context close triggers error and recreates on next play().
+    first.state = 'running';
+    engine.play(plan);
+    first.state = 'closed';
+    first.onstatechange?.();
+    expect(events).toEqual(['error', 'error']);
+    expect(engine.isActive()).toBe(false);
+
+    engine.play(plan);
+    expect(contexts).toHaveLength(2);
+    expect(engine.isActive()).toBe(true);
+    await engine.dispose();
+  });
+
+  it('cleans up active state and nodes if play throws mid-setup', async () => {
+    const { contexts, engine } = setup();
+    await engine.prepare!();
+    const createOsc = contexts[0].createOscillator.bind(contexts[0]);
+    contexts[0].createOscillator = () => {
+      const osc = createOsc();
+      osc.start = () => {
+        throw new Error('start failed');
+      };
+      return osc;
+    };
+
+    expect(() => engine.play(plan)).toThrow('start failed');
+    expect(engine.isActive()).toBe(false);
+    expect(contexts[0].oscillators[0].connected).toBeNull();
+    expect(contexts[0].gains[0].connected).toBeNull();
     await engine.dispose();
   });
 

@@ -1,5 +1,6 @@
 import { baseLocale, locales, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { goto } from '$app/navigation';
+import { readStorage, writeStorage } from '#lib/browser-storage.ts';
 import { migrateLegacyPreferences } from '#lib/cookies.ts';
 import {
   localePreferenceStorageKey,
@@ -68,12 +69,8 @@ function currentPreferenceKey(): string {
 /** The preference the current visitor or account stored on this device, if any. */
 function readStoredPreference(): LocalePreference {
   if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(currentPreferenceKey());
-      if (stored) return normalizeLocalePreference(stored);
-    } catch {
-      // Storage unavailable: fall back to the URL/browser preference.
-    }
+    const stored = readStorage('local', currentPreferenceKey());
+    if (stored) return normalizeLocalePreference(stored);
   }
 
   return 'auto';
@@ -153,11 +150,7 @@ export function setLangPreference(
 ) {
   langPreference.value = preference;
   if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(currentPreferenceKey(), preference);
-    } catch {
-      // The in-memory preference still applies for this document.
-    }
+    writeStorage('local', currentPreferenceKey(), preference);
   }
   // Passive account reconciliation saves the preference without replacing the
   // language explicitly selected by the current URL.

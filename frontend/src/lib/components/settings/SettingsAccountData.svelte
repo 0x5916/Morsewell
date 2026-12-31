@@ -269,6 +269,7 @@
 </section>
 
 <dialog
+  class="modal-dialog"
   bind:this={dialog}
   role="alertdialog"
   aria-labelledby={`${id}-title`}
@@ -390,25 +391,10 @@
   .data-item .feedback {
     margin-block-start: var(--space-2);
   }
-  dialog {
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-overlay);
-    padding: var(--space-6);
-    margin: auto;
-    width: min(26rem, calc(100% - 2 * var(--space-4)));
-    max-height: calc(100dvh - 2 * var(--space-4));
-    overflow: auto;
-  }
   dialog[open] {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-  }
-  dialog::backdrop {
-    background: color-mix(in srgb, var(--bg-base) 70%, transparent);
   }
   .section-title {
     margin: 0;

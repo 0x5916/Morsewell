@@ -90,6 +90,15 @@ production_url_errors() {
   done
 }
 
+test_environment_errors() {
+  local env_name="$1" flag="${2:-false}"
+  if [[ $env_name == production && $flag == true ]]; then
+    echo "PUBLIC_TEST_ENVIRONMENT must not be true for a production deployment"
+  elif [[ $env_name == test && $flag != true ]]; then
+    echo "PUBLIC_TEST_ENVIRONMENT must be true for a test deployment"
+  fi
+}
+
 # Resolve and validate the enrolled deployment. This is deliberately a small
 # check of the documented deployment files, not a Compose override interpreter.
 validate_deployment() {
@@ -130,6 +139,9 @@ validate_deployment() {
     die "${ENV_FILE}: POSTGRES_DATA_PATH resolves to '${configured}', not the enrolled data path '${DATA_PATH}'"
 
   validate_lock_target
+  local env_errors
+  env_errors=$(test_environment_errors "${DEPLOYMENT_ENV}" "$(env_get PUBLIC_TEST_ENVIRONMENT || true)")
+  [[ -z $env_errors ]] || die "${ENV_FILE}: $env_errors"
   if [[ ${DEPLOYMENT_ENV} == production ]]; then
     local errors
     errors=$(production_url_errors "$(env_get PUBLIC_API_BASE || true)" "$(env_get CORS_ORIGINS || true)")

@@ -38,15 +38,20 @@ export class MailDraft {
 export class AdminMailSession {
   owner = $state(false);
   draft = $state(new MailDraft());
+  #check: (() => void) | null = null;
 
   clear() {
     this.owner = false;
     this.draft = new MailDraft();
   }
+  refresh() {
+    this.#check?.();
+  }
   observe() {
     let generation = -1;
     let alive = true;
-    const unsubscribe = user.subscribe((account) => {
+    let currentAccount: unknown = null;
+    const check = () => {
       let session;
       try {
         session = getAuthSession();
@@ -58,21 +63,28 @@ export class AdminMailSession {
         generation = -1;
         return;
       }
-      if (!account || generation !== session.generation) this.clear();
-      if (!account) {
+      if (!currentAccount || generation !== session.generation) this.clear();
+      if (!currentAccount) {
         generation = -1;
         return;
       }
       if (generation === session.generation && this.owner) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       generation = session.generation;
       void getUserInfo()
         .then((info) => {
           if (alive && isAuthSessionCurrent(session)) this.owner = info.can_lookup_users === true;
         })
         .catch(() => {});
+    };
+    this.#check = check;
+    const unsubscribe = user.subscribe((account) => {
+      currentAccount = account;
+      check();
     });
     return () => {
       alive = false;
+      this.#check = null;
       unsubscribe();
       this.clear();
     };

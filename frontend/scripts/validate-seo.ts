@@ -156,11 +156,16 @@ function validateInfra(): CheckResult[] {
 
   // Canonical routes are slashless. The redirect must run before the forum SPA
   // fallback so `/en/forum/<id>/` cannot be served as a 200 alias.
+  const canonicalHostMap =
+    /map\s+\$host\s+\$canonical_host\s*\{[\s\S]*?default\s+morsewell\.com;[\s\S]*?\}/.test(
+      nginxConfig
+    );
   const slashRedirectIndex = nginxConfig.indexOf('location ~ ^(.+)/$');
   const forumIndex = alternation?.index ?? -1;
   if (
+    !canonicalHostMap ||
     slashRedirectIndex === -1 ||
-    !nginxConfig.includes('return 301 https://morsewell.com$1$is_args$args;') ||
+    !nginxConfig.includes('return 301 https://$canonical_host$1$is_args$args;') ||
     forumIndex === -1 ||
     slashRedirectIndex > forumIndex
   ) {
@@ -188,9 +193,10 @@ function validateInfra(): CheckResult[] {
   // Production is HTTPS on the apex host; local health checks send no forwarding
   // headers and must keep returning 200.
   const schemeRedirect =
+    canonicalHostMap &&
     nginxConfig.includes('if ($http_x_forwarded_proto = "http")') &&
     nginxConfig.includes('if ($http_cf_visitor ~* \'"scheme":"http"\')') &&
-    nginxConfig.includes('return 301 https://morsewell.com$request_uri;');
+    nginxConfig.includes('return 301 https://$canonical_host$request_uri;');
   const hostRedirect = nginxConfig.includes('server_name www.morsewell.com www.opencw.net;');
   const legacyRecovery =
     nginxConfig.includes('server_name opencw.net;') &&

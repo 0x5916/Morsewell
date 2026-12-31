@@ -70,7 +70,6 @@
   import { buildAudioPlan } from '#lib/training/timing.ts';
   import LoadingSpinner from '#lib/components/LoadingSpinner.svelte';
   import ErrorAlert from '#lib/components/ErrorAlert.svelte';
-  import GuestNotice from '#lib/components/GuestNotice.svelte';
   import SaveButton from '#lib/components/SaveButton.svelte';
   import SegmentedControl from '#lib/components/SegmentedControl.svelte';
   import EmailPreferences from '#lib/components/settings/EmailPreferences.svelte';
@@ -82,7 +81,7 @@
   import { clearDeletedAccountData, resetAccountProgress } from '#lib/account-data.ts';
   import { downloadAccountData } from '#lib/data/account-export.ts';
   import { themePreference, setTheme } from '#lib/theme.svelte.ts';
-  import { Volume2 } from '@lucide/svelte';
+  import { Check, Volume2 } from '@lucide/svelte';
   import * as m from '#lib/paraglide/messages.js';
 
   // Account section
@@ -243,13 +242,14 @@
       return;
     const session = getAuthSession();
     const current = () => isAuthSessionCurrent(session) && owner === getTrainingOwner();
-    const history = unclaimedCount;
     guestImport = 'busy';
     try {
-      // Each journal queues its own upload on commit. Check the captured
-      // account and epoch again before starting the second transaction.
-      if (guestEvidence.count) await importGuestLearningEvidence();
-      if (history && current()) await importUnclaimedTraining();
+      // Re-read fresh status inside the action rather than trusting reactive
+      // UI counts, and recheck the captured account/epoch before the second DB.
+      const evidenceStatus = await getGuestEvidenceImportStatus();
+      if (current() && !evidenceStatus.blocked && evidenceStatus.count > 0)
+        await importGuestLearningEvidence();
+      if (current()) await importUnclaimedTraining();
       if (current() && syncMounted) guestImport = 'done';
     } catch {
       if (current() && syncMounted) guestImport = 'error';
@@ -854,7 +854,13 @@
       </label>
       <label class="field">
         <span class="label-text">{m.trainer_label_eff_wpm()}</span>
-        <input type="number" bind:value={effWpm} min="5" max="50" class="input" />
+        <input
+          type="number"
+          bind:value={effWpm}
+          min="5"
+          max={Number.isFinite(charWpm) ? Math.min(50, Math.max(5, charWpm)) : 50}
+          class="input"
+        />
       </label>
       <div class="field">
         <label class="label-text" for="settings-frequency">{m.trainer_label_freq()}</label>
@@ -894,6 +900,7 @@
           max="1"
           step="0.05"
           value={volume}
+          style:--range-fill={`${Math.round(volume * 100)}%`}
           oninput={(event) => {
             volume = event.currentTarget.valueAsNumber;
             saveDeviceVolume(volume);
@@ -970,10 +977,13 @@
   {#if loading}
     <LoadingSpinner />
   {:else if loadError}
-    <ErrorAlert message={loadError} />
-    <button type="button" class="btn-ghost" onclick={() => void loadAll()}
-      >{m.common_retry()}</button
-    >
+    <ErrorAlert message={loadError}>
+      {#snippet action()}
+        <button type="button" class="btn-ghost" onclick={() => void loadAll()}
+          >{m.common_retry()}</button
+        >
+      {/snippet}
+    </ErrorAlert>
   {/if}
 {/snippet}
 
@@ -1076,9 +1086,15 @@
 
       <div class="settings-email-verification">
         <p class={`settings-email-status ${emailVerified ? 'is-verified' : 'is-unverified'}`}>
-          {emailVerified
-            ? m.settings_email_verify_status_verified()
-            : m.settings_email_verify_status_unverified()}
+          {#if emailVerified}
+            <Check
+              size={14}
+              class="shrink-0"
+              aria-hidden="true"
+            />{m.settings_email_verify_status_verified()}
+          {:else}
+            {m.settings_email_verify_status_unverified()}
+          {/if}
         </p>
 
         {#if !emailVerified}
@@ -1150,7 +1166,11 @@
         {/if}
       </div>
     {:else}
-      <GuestNotice class="body-text" />
+      <p class="field-hint">{m.trainer_guest_notice()}</p>
+      <div class="flex flex-wrap gap-2 mt-2">
+        <a href={localizedHref('/login')} class="btn-primary">{m.nav_login()}</a>
+        <a href={localizedHref('/register')} class="btn-ghost">{m.nav_register()}</a>
+      </div>
     {/if}
   </section>
 
@@ -1213,7 +1233,7 @@
       {@render lessonPreferenceForm()}
     </section>
   {:else}
-    <details class="settings-advanced" id="advanced-preferences">
+    <details class="settings-advanced ui-disclosure" id="advanced-preferences">
       <summary>{m.settings_advanced()}</summary>
       {@render lessonPreferenceForm()}
     </details>
@@ -1252,9 +1272,87 @@
   }
 
   #sound-defaults input[type='range'] {
-    min-height: var(--answer-target-min);
-    accent-color: var(--accent);
+    --thumb-size: 18px;
+    appearance: none;
+    width: 100%;
+    height: var(--answer-target-min);
+    margin: 0;
+    background: transparent;
     cursor: pointer;
+  }
+
+  #sound-defaults input[type='range']::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: linear-gradient(
+      to right,
+      var(--accent) 0%,
+      var(--accent) var(--range-fill, 100%),
+      var(--border) var(--range-fill, 100%),
+      var(--border) 100%
+    );
+  }
+
+  #sound-defaults input[type='range']::-moz-range-track {
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--border);
+  }
+
+  #sound-defaults input[type='range']::-moz-range-progress {
+    height: 6px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+  }
+
+  #sound-defaults input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    box-sizing: border-box;
+    width: var(--thumb-size);
+    height: var(--thumb-size);
+    margin-top: -6px;
+    border-radius: 50%;
+    background-color: var(--thumb-fill, var(--temperature-thumb));
+    border: 1px solid var(--thumb-border, var(--temperature-thumb-border));
+    box-shadow: 0 0 0 1px var(--bg-base);
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+
+  #sound-defaults input[type='range']::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb-size);
+    height: var(--thumb-size);
+    border-radius: 50%;
+    background-color: var(--thumb-fill, var(--temperature-thumb));
+    border: 1px solid var(--thumb-border, var(--temperature-thumb-border));
+    box-shadow: 0 0 0 1px var(--bg-base);
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+
+  @media (hover: hover) {
+    #sound-defaults input[type='range']:hover {
+      --thumb-border: var(--accent);
+    }
+  }
+
+  #sound-defaults input[type='range']:is(:focus-visible, :active) {
+    --thumb-fill: var(--accent);
+    --thumb-border: var(--accent);
+  }
+
+  #sound-defaults input[type='range']:focus-visible {
+    outline: 2px solid var(--focus-color);
+    border-radius: var(--radius-sm);
+  }
+
+  @media (forced-colors: active) {
+    #sound-defaults input[type='range'] {
+      appearance: auto;
+    }
   }
 
   #sound-defaults .settings-action-row {
@@ -1276,6 +1374,9 @@
     gap: 0.6rem;
   }
   .settings-email-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
     margin: 0;
     font-size: var(--text-sm);
     font-weight: 600;

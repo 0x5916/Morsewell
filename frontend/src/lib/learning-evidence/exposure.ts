@@ -1,4 +1,4 @@
-import type { EvidenceRecord } from '../data/learning-evidence';
+import type { EvidenceRecord } from '../data/learning-evidence-model';
 import type { Observation, TimeBounds } from '../training/learning-policy/types';
 export type WireBounds = TimeBounds;
 /** Round wire precision outwards so sub-millisecond server times cannot invent a gap. */

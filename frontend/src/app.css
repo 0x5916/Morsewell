@@ -109,7 +109,11 @@
   --text-label: color-mix(in oklab, var(--text-secondary), var(--text-primary) 28%);
   --control-disabled-bg: var(--border);
   --control-disabled-fg: var(--text-label);
-  --heat-0: var(--bg-inset);
+  --heat-empty-bg: color-mix(in oklab, var(--bg-surface), var(--border) 72%);
+  --heat-empty-border: color-mix(in oklab, var(--border), var(--text-secondary) 16%);
+  --heat-muted-bg: color-mix(in oklab, var(--bg-surface), var(--border) 42%);
+  --heat-muted-border: color-mix(in oklab, var(--bg-surface), var(--border) 88%);
+  --heat-outside-border: var(--border);
 
   --status-good: #1f6262;
   --status-ok: #76551c;
@@ -164,6 +168,7 @@
   /* Elevation is reserved for surfaces that actually stack above the page.
      Static cards and panels are flat (see `.card` / `.panel` below). */
   --shadow-menu: 0 2px 10px rgba(37, 38, 32, 0.12);
+  --shadow-popover: 0 10px 28px rgba(37, 38, 32, 0.16), 0 2px 8px rgba(37, 38, 32, 0.08);
   --shadow-overlay: 0 12px 32px rgba(37, 38, 32, 0.18);
 
   --focus-ring: 0 0 0 2px var(--focus-color);
@@ -189,20 +194,21 @@
      while trimming a bit of the dead space `.page-narrow` pages (About,
      Settings) leave on very wide desktop viewports. */
   --max-width-narrow: 46rem;
+  --max-width-form: 36rem;
 
   /* Page rhythm. `.page-content` owns the gap above the first content block and
      below the last one; pages must not set their own vertical padding, or the
      same content lands at a different height on every route. `--section-gap`
      separates a page's major sections, `--block-gap` separates sibling blocks
      inside one. */
-  /* Below the navbar. Keep it under the navbar's own height (~3.25rem), or the
-     empty space above the first line reads as heavier than the chrome itself. */
-  --page-top: 2.5rem;
+  /* Below the navbar. Keep it under the navbar's own height (~4rem) while giving
+     the first heading calm breathing room that echoes the active session. */
+  --page-top: 3rem;
   /* Compact content spacing below the phone account header. */
   --page-top-phone: 1.25rem;
-  --page-bottom: 3.5rem;
-  --section-gap: 2.5rem;
-  --block-gap: 1.5rem;
+  --page-bottom: 4rem;
+  --section-gap: 3rem;
+  --block-gap: 1.75rem;
 
   /* Type scale: size + unitless leading pairs. Unitless so the ratio survives
      the responsive size changes (rem leading broke when a heading resized).
@@ -231,6 +237,7 @@
   @variant dark-mode {
     color-scheme: dark;
     --shadow-menu: 0 2px 10px rgba(0, 0, 0, 0.45);
+    --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.5);
     --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.5);
     --graphite-bg-base: #121212;
     --graphite-bg-surface: #1e1e1e;
@@ -262,6 +269,11 @@
     --heat-2: #88a992;
     --heat-3: #a7c9ab;
     --heat-4: #cbe6cb;
+    --heat-empty-bg: var(--selection-bg);
+    --heat-empty-border: color-mix(in oklab, var(--border), var(--text-secondary) 18%);
+    --heat-muted-bg: color-mix(in oklab, var(--bg-surface), var(--border) 25%);
+    --heat-muted-border: color-mix(in oklab, var(--border), var(--text-secondary) 5%);
+    --heat-outside-border: color-mix(in oklab, var(--bg-surface), var(--border) 70%);
   }
 }
 
@@ -324,9 +336,6 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   line-height: var(--leading-normal);
-  transition:
-    background-color var(--transition-base),
-    color var(--transition-base);
 }
 
 /* Headings share one semibold weight across routes and languages. 700 stays
@@ -366,9 +375,6 @@ b {
   border: 1px solid var(--border-card);
   border-radius: var(--radius-md);
   min-width: 0;
-  transition:
-    background-color var(--transition-base),
-    border-color var(--transition-base);
 }
 
 .card,
@@ -378,6 +384,26 @@ b {
 
 .card-sm {
   padding: var(--space-4);
+}
+
+/* Shared modal dialog shell. */
+.modal-dialog {
+  margin: auto;
+  width: calc(100% - 2 * min(var(--space-4), 16px));
+  max-width: var(--dialog-max-width, 26rem);
+  max-height: calc(100dvh - 2 * min(var(--space-4), 16px));
+  padding: min(var(--space-6), 24px);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg-base) 74%, transparent);
 }
 
 /* Ledger sections use whitespace and typography to distinguish groups. */
@@ -392,8 +418,7 @@ b {
   margin-top: var(--section-gap);
 }
 
-/* Heading for a card/panel's own content. `.card-title` heads the text;
-   `.card-label` is the quiet caps label above it. */
+/* Heading for a card/panel's own content. */
 .card-title {
   color: var(--text-primary);
   font-size: var(--text-base);
@@ -402,10 +427,7 @@ b {
   margin: 0 0 var(--space-2);
 }
 
-/* One caps-label recipe for every surface — a card, a trainer panel, a metric
-   readout. Only the margin differs: the surface that owns its own rhythm adds
-   none, so `.panel-label` and `.metric-label` stay margin-free. */
-.card-label,
+/* One caps-label recipe for trainer panels and metric readouts. */
 .panel-label,
 .metric-label {
   color: var(--text-muted);
@@ -415,22 +437,15 @@ b {
   text-transform: uppercase;
 }
 
-.card-label {
-  line-height: var(--leading-snug);
-  margin-bottom: 0.75rem;
-}
-
-/* Inline notice (guest prompts, hints): an inset block, never a card. */
+/* Inline notice (guest prompts, hints): a quiet hairline-ruled cue, never a card. */
 .notice {
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-card);
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
   background-color: var(--bg-inset);
 }
 
-/* Empty and error states read as text, not as illustration. `.state-block` is
-   the message itself; `.state-error` is the same shape for the states whose
-   children are controls (an alert plus a retry). */
+/* Empty and error states read as text, not as illustration. */
 .state-block {
   padding: var(--space-8) 0;
   max-width: var(--max-width-narrow);
@@ -446,53 +461,6 @@ b {
   margin: 0 0 var(--space-4);
 }
 
-.state-error {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  align-items: flex-start;
-}
-
-/* Numbered step list — home "how it works", about "how the method works". */
-.step-list {
-  list-style: none;
-  padding: 0;
-  margin: 0.75rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.step {
-  display: flex;
-  gap: 1rem;
-  align-items: flex-start;
-}
-
-.step-number {
-  flex-shrink: 0;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--radius-xs);
-  background-color: var(--bg-inset);
-  border: 1px solid var(--border);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: var(--text-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 0.1rem;
-}
-
-.step-title {
-  display: block;
-  color: var(--text-primary);
-  font-weight: 600;
-  margin-bottom: 0.25rem;
-}
-
 /* Headings carry no margin: the page or the container owns the rhythm, so a
    heading can move between contexts without bringing spacing with it.
    `.page-title` stays neutral ink — page identity comes from the eyebrow above
@@ -504,6 +472,7 @@ b {
   font-weight: 600;
   letter-spacing: -0.015em;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .training-title {
@@ -516,25 +485,12 @@ b {
   }
 }
 
-/* Small label above a page/section title. The 2px rule is the timing-line
-   motif that runs through the trainer and the forum mastheads. */
+/* Small label above an error/status title. */
 .eyebrow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   margin: 0 0 var(--space-2);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.eyebrow::before {
-  content: '';
-  width: 1.25rem;
-  height: 2px;
-  background: var(--accent);
+  font-weight: 500;
 }
 
 /* Back link for pages nested under a hub (forum thread, trainer): replaces a
@@ -569,16 +525,7 @@ b {
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0 0 var(--space-4);
-}
-
-/* Level three headings step down by size and weight alone. */
-.sub-title {
-  color: var(--text-primary);
-  font-size: var(--text-lg);
-  font-weight: 600;
-  /* The rule used to close off the block above. The section is a flex column
-     with no gap, so the heading needs its own top margin now. */
-  margin: var(--space-6) 0 var(--space-2);
+  overflow-wrap: anywhere;
 }
 
 .body-text {
@@ -623,6 +570,25 @@ b {
   text-decoration: underline;
 }
 
+/* Quiet secondary links — neutral ink so only the primary CTA holds jade. */
+.link-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: var(--nav-control-height);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.link-quiet:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 /* Inline prose links remain identifiable without relying on the jade hue. */
 p .link {
   text-decoration: underline;
@@ -633,6 +599,7 @@ p .link {
    colour step only — no lift, no glow. The base below carries the control
    frame; each variant only sets its size, colour and hover step. */
 .btn-primary,
+.btn-danger,
 .btn-ghost,
 .btn-cta,
 .btn-icon {
@@ -646,6 +613,7 @@ p .link {
 /* The two text-sized buttons share a footprint, so an action row that mixes
    them lines up on one height. */
 .btn-primary,
+.btn-danger,
 .btn-ghost {
   gap: 0.4rem;
   min-height: 2.75rem;
@@ -659,6 +627,22 @@ p .link {
   background-color: var(--accent-cta);
   color: var(--on-accent);
   transition: background-color var(--transition-fast);
+}
+
+.btn-danger {
+  font-weight: 600;
+  border: 1px solid transparent;
+  background-color: var(--danger);
+  color: var(--on-danger);
+  transition: background-color var(--transition-fast) var(--ease-smooth);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: color-mix(in oklab, var(--danger), var(--text-primary) 15%);
+}
+
+.btn-danger:active:not(:disabled) {
+  background-color: color-mix(in oklab, var(--danger), var(--text-primary) 26%);
 }
 
 /* Compact variant used by the settings save/verification buttons (auto width
@@ -684,13 +668,18 @@ p .link {
   background-color: var(--bg-surface);
   color: var(--text-primary);
   transition:
-    border-color var(--transition-fast),
-    background-color var(--transition-fast);
+    border-color var(--transition-fast) var(--ease-smooth),
+    background-color var(--transition-fast) var(--ease-smooth);
 }
 
 .btn-ghost:hover:not(:disabled) {
   border-color: var(--border-control-hover);
   background-color: var(--bg-inset);
+}
+
+.btn-ghost:active:not(:disabled) {
+  border-color: var(--border-control-hover);
+  background-color: var(--selection-bg);
 }
 
 /* Large primary action (mastheads and end-of-article CTAs). */
@@ -807,8 +796,8 @@ button.training-start {
   font-weight: 500;
   cursor: pointer;
   transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
+    color var(--transition-fast) var(--ease-smooth),
+    border-color var(--transition-fast) var(--ease-smooth);
 }
 
 .segmented-item:hover {
@@ -820,7 +809,7 @@ button.training-start {
 .segmented-item[aria-current='true'],
 .segmented input:checked + .segmented-item {
   background-color: var(--selection-bg);
-  border-color: var(--accent);
+  border-color: var(--border-control);
   color: var(--text-primary);
   font-weight: 600;
 }
@@ -844,10 +833,7 @@ button.training-start {
   border: 1px solid var(--border-control);
   background-color: var(--input-bg);
   color: var(--text-primary);
-  transition:
-    background-color var(--transition-base),
-    border-color var(--transition-base),
-    color var(--transition-base);
+  transition: border-color var(--transition-fast) var(--ease-smooth);
 }
 
 .textarea {
@@ -876,6 +862,7 @@ button.training-start {
 }
 
 .btn-primary:disabled,
+.btn-danger:disabled,
 .btn-cta:disabled,
 .btn-ghost:disabled,
 .btn-icon:disabled,
@@ -896,19 +883,37 @@ textarea::placeholder {
 select.input,
 select.select {
   -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
-  padding-right: 2rem;
+  padding-right: 2.25rem;
   background-image:
-    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
-    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 1.25px),
+      var(--text-secondary) calc(50% - 0.75px),
+      var(--text-secondary) calc(50% + 0.75px),
+      transparent calc(50% + 1.25px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 1.25px),
+      var(--text-secondary) calc(50% - 0.75px),
+      var(--text-secondary) calc(50% + 0.75px),
+      transparent calc(50% + 1.25px)
+    );
   background-position:
-    calc(100% - 1rem) calc(50% - 2px),
-    calc(100% - 0.7rem) calc(50% - 2px);
+    right 1.1rem center,
+    right 0.75rem center;
   background-size:
-    0.35rem 0.35rem,
-    0.35rem 0.35rem;
+    0.375rem 0.375rem,
+    0.375rem 0.375rem;
   background-repeat: no-repeat;
   background-clip: padding-box;
+}
+
+select.input::picker-icon,
+select.select::picker-icon {
+  display: none;
 }
 
 /* Vertical form layout shared by the login/register cards. */
@@ -1000,7 +1005,7 @@ select.select {
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
-[tabindex]:focus-visible {
+[tabindex]:not([tabindex='-1']):focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: 2px;
 }
@@ -1010,6 +1015,7 @@ summary:focus-visible,
   .site-footer,
   button,
   .btn-primary,
+  .btn-danger,
   .btn-ghost,
   .btn-cta {
     display: none !important;
@@ -1056,6 +1062,7 @@ summary:focus-visible,
   }
 
   .btn-primary,
+  .btn-danger,
   .btn-cta {
     border: 2px solid currentColor;
   }
@@ -1280,9 +1287,16 @@ summary:focus-visible,
   background-color: var(--bg-inset);
 }
 
+.btn-icon:active:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-control-hover);
+  background-color: var(--selection-bg);
+}
+
 /* Touch devices get 44px controls regardless of the visual size tier. */
 @media (pointer: coarse) {
   .btn-primary,
+  .btn-danger,
   .btn-ghost,
   .btn-cta,
   .action-quiet,
@@ -1297,28 +1311,56 @@ summary:focus-visible,
   }
 }
 
-/* Optional information uses the same native keyboard/touch disclosure. */
-.training-disclosure {
+/* Optional information uses the same native keyboard/touch disclosure with a
+   pure-CSS hairline chevron (CSP-safe across Chromium and WebKit, preserving
+   native display: list-item semantics). */
+.training-disclosure,
+.ui-disclosure > summary {
   display: list-item;
-  list-style-position: inside;
+  list-style-type: none;
   cursor: pointer;
 }
-.training-disclosure::marker {
-  color: var(--text-secondary);
-  font-size: 1rem;
+
+.training-disclosure::-webkit-details-marker,
+.ui-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.training-disclosure::before,
+.ui-disclosure > summary::before {
+  content: '';
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-inline: 0.1rem var(--space-2);
+  vertical-align: 0.08em;
+  border-right: 1.75px solid var(--disclosure-chevron, var(--text-secondary));
+  border-bottom: 1.75px solid var(--disclosure-chevron, var(--text-secondary));
+  transform: rotate(-45deg);
+  transition:
+    transform var(--transition-fast) var(--ease-smooth),
+    border-color var(--transition-fast) var(--ease-smooth);
+}
+
+details[open] > .training-disclosure::before,
+.ui-disclosure[open] > summary::before {
+  transform: translateY(-0.14em) rotate(45deg);
+}
+
+.training-disclosure:hover::before,
+.ui-disclosure > summary:hover::before {
+  border-color: var(--text-primary);
 }
 
 .ui-disclosure > summary {
+  --disclosure-chevron: var(--text-secondary);
   min-height: var(--answer-target-min);
   padding-block: var(--space-3);
-  cursor: pointer;
   font-size: var(--text-base);
   font-weight: 600;
   color: var(--text-primary);
 }
-.ui-disclosure > summary::marker {
-  color: var(--accent);
-}
+
 .ui-disclosure[open] > summary {
   margin-bottom: var(--space-3);
 }
@@ -1327,15 +1369,15 @@ summary:focus-visible,
   max-width: var(--max-width-wide);
   padding: var(--space-4) var(--space-6) var(--space-6);
 }
-@media (max-width: 799px) {
+@media (width < 960px) {
   .page-content:has(.welcome) {
-    padding: var(--space-2) var(--space-4) var(--space-4);
+    padding: var(--space-2) var(--space-4) calc(var(--space-4) + var(--test-bar-height, 0px));
   }
 }
 
 /* One shell aligns the heading, announcement and content at each training width. */
 .page-content:has(> .training-page) {
-  --training-gutter: min(var(--space-6), 24px);
+  --training-gutter: min(var(--space-4), 16px);
   max-width: calc(var(--training-width, 70rem) + 2 * var(--training-gutter));
   padding-inline: var(--training-gutter);
 }
@@ -1344,4 +1386,16 @@ summary:focus-visible,
 }
 .page-content:has(> .progress-page) {
   --training-width: 60rem;
+}
+
+@media (min-width: 960px) {
+  .page-content:has(> .training-page) {
+    --training-gutter: min(var(--space-6), 24px);
+  }
+
+  /* Full-bleed desktop Learn map fills flush from top navbar to bottom footer. */
+  .page-content:has(.lessons-page) {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
 }

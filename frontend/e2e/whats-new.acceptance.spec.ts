@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { release } from '../scripts/release';
 import { resetToHome } from './helpers';
 
-test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' });
+test.use({ storageState: { cookies: [], origins: [] } });
 
 test('legacy local activity gets one announcement and dismissal persists', async ({ page }) => {
   await resetToHome(page, 'Returning learner / populated history');

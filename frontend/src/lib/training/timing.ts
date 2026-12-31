@@ -18,8 +18,11 @@ export interface FarnsworthTimings {
 }
 
 export function getFarnsworthWpmSet(charWpm: number, effWpm: number): FarnsworthTimings {
-  const charDot = 1.2 / charWpm;
-  const tFarn = (60 / effWpm - charDot * 31) / 19;
+  const safeCharWpm = Number.isFinite(charWpm) && charWpm > 0 ? charWpm : 20;
+  const safeEffWpm =
+    Number.isFinite(effWpm) && effWpm > 0 ? Math.min(effWpm, safeCharWpm) : safeCharWpm;
+  const charDot = 1.2 / safeCharWpm;
+  const tFarn = (60 / safeEffWpm - charDot * 31) / 19;
 
   const dash = charDot * 3;
   const symbolSpace = charDot;

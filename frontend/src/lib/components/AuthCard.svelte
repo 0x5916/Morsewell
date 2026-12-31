@@ -61,7 +61,7 @@
   $effect(() => {
     if ($user) {
       redirecting = true;
-      void goto(localizedHref('/'), { replace: true });
+      void goto(localizedHref('/morse/learn'), { replace: true });
     }
   });
 

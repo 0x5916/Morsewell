@@ -99,8 +99,18 @@ for (const { viewport, colorScheme } of [
       await expect(page.getByRole('heading', { name: '1 session in 2024' })).toBeVisible();
       const calendar = page.getByRole('region', { name: 'Training activity heatmap for 2024' });
       const hint = page.getByText(en.profile_heatmap_scroll_hint);
-      await expect(hint).toBeVisible();
-      expect(await calendar.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      const desktop = viewport.width >= 1024;
+      if (desktop) {
+        await expect(hint).toHaveCount(0);
+        expect(await calendar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+          true
+        );
+        await expect(calendar.getByText('Jan', { exact: true })).toBeInViewport();
+        await expect(calendar.getByText('Dec', { exact: true })).toBeInViewport();
+      } else {
+        await expect(hint).toBeVisible();
+        expect(await calendar.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      }
       const tabbable = calendar.locator('button[tabindex="0"]');
       await expect(tabbable).toHaveCount(1);
       await tabbable.focus();
@@ -120,12 +130,14 @@ for (const { viewport, colorScheme } of [
           })
         )
       );
-      expect(minDaySize).toBeGreaterThanOrEqual(23.99);
+      expect(minDaySize).toBeGreaterThanOrEqual(desktop ? 12 : 23.99);
       await page.keyboard.press('End');
       await expect(tabbable).toBeFocused();
       await expect(tabbable).toHaveAccessibleName('0 sessions on Dec 31, 2024');
       await expect(tabbable).toBeInViewport();
-      expect(await calendar.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+      if (!desktop) {
+        expect(await calendar.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+      }
       expect((await weekday.boundingBox())!.x).toBeCloseTo(monday!.x, 1);
       await expect(weekday).toBeInViewport();
       await page.keyboard.press('ArrowLeft');
@@ -136,13 +148,21 @@ for (const { viewport, colorScheme } of [
       await page.keyboard.press('Tab');
       await expect(tabbable).not.toBeFocused();
       const previousWidth = await calendar.evaluate((node) => node.clientWidth);
-      await page.setViewportSize({ width: viewport.width === 390 ? 1440 : 390, height: 900 });
+      const resizedDesktop = viewport.width === 390;
+      await page.setViewportSize({ width: resizedDesktop ? 1440 : 390, height: 900 });
       await expect
         .poll(() => calendar.evaluate((node) => node.clientWidth))
         .not.toBe(previousWidth);
       await calendar.scrollIntoViewIfNeeded();
-      await expect(hint).toBeVisible();
-      expect(await calendar.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      if (resizedDesktop) {
+        await expect(hint).toHaveCount(0);
+        expect(await calendar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+          true
+        );
+      } else {
+        await expect(hint).toBeVisible();
+        expect(await calendar.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      }
       await expect(weekday).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true

@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { readCopyCheckpoint, saveAndLeave, startAndType } from './helpers';
 
+test.use({ serviceWorkers: 'allow' });
+
 const PREVIEW_EVIDENCE_DB = 'opencw_learning_evidence_v1';
 
 test('offline practice saves, reloads, and resumes from the cached shell', async ({

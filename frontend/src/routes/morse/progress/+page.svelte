@@ -44,8 +44,9 @@
 <script lang="ts">
   import { browser } from '$app/env';
   import { page } from '$app/state';
+  let hydrated = $state(false);
   const view = $derived(
-    browser && ['characters', 'history'].includes(page.url.searchParams.get('view') ?? '')
+    hydrated && ['characters', 'history'].includes(page.url.searchParams.get('view') ?? '')
       ? page.url.searchParams.get('view')
       : 'overview'
   );
@@ -57,7 +58,8 @@
   import LearningOverview from '#lib/components/learning/LearningOverview.svelte';
   import LearningRefreshNotice from '#lib/components/LearningRefreshNotice.svelte';
   import { onMount } from 'svelte';
-  import { CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
+  import { ArrowRight, CircleCheck, CircleMinus, Dumbbell, History, Radio } from '@lucide/svelte';
+  import { MorseTableIcon } from '#lib/navigation-icons.ts';
   import TrainingSyncStatus from '#lib/components/TrainingSyncStatus.svelte';
   import InfoTip from '#lib/components/InfoTip.svelte';
   import { getTrainingOwner, subscribeTrainingSync } from '#lib/training-sync.svelte.ts';
@@ -79,16 +81,12 @@
   import { LESSONS } from '#lib/training/sequence.ts';
   import CharacterMasteryGrid from '#lib/components/progress/CharacterMasteryGrid.svelte';
   import ConfusionList from '#lib/components/progress/ConfusionList.svelte';
+  import MasterySnapshot from '#lib/components/progress/MasterySnapshot.svelte';
   import PracticeActivity from '#lib/components/progress/PracticeActivity.svelte';
   import * as m from '#lib/paraglide/messages.js';
   import { recordedCharacters } from '#lib/training/targeted-review.ts';
   import { listCheckpoints, type SessionCheckpoint } from '#lib/data/session-checkpoints.ts';
-  import {
-    confusionSummary,
-    isOptionalCheck,
-    guidedRepeatPair,
-    savedSessionAction
-  } from '#lib/components/learning/recommendation-copy.ts';
+  import { savedSessionAction } from '#lib/components/learning/recommendation-copy.ts';
   import { loadLearningPilotHistory, type LearningPilotHistory } from '#lib/data/learning-pilot.ts';
 
   const TABS = [
@@ -113,9 +111,6 @@
   const historyStatus = $derived(learningData.historyStatus);
   const evidenceReady = $derived(isHistoryReady(historyStatus));
   const authoritative = $derived(learningData.authoritativeSnapshot);
-  const optionalCheck = $derived(
-    authoritative && isOptionalCheck(authoritative.recommendation.primary)
-  );
   let guidedUnlockedStep = $state(retained?.guidedUnlockedStep ?? 1);
   let reviewHistory = $state.raw<LearningPilotHistory[]>(retained?.reviewHistory ?? []);
   let reviewHistoryError = $state(false);
@@ -135,11 +130,6 @@
     authoritative?.characters.filter(
       (c) => c.hasGuidedRecord || pilotCharacters.includes(c.character)
     ) ?? []
-  );
-  const featuredPair = $derived(
-    optionalCheck && !resumeAction && characterRecords.length && summary
-      ? guidedRepeatPair(summary.confusionPairs, guidedUnlockedStep)
-      : undefined
   );
   let mounted = false;
   let loadVersion = 0;
@@ -228,6 +218,7 @@
   }
 
   onMount(() => {
+    hydrated = true;
     mounted = true;
     let revision = '';
     const unsubscribe = subscribeTrainingSync((state) => {
@@ -254,14 +245,6 @@
     <header class="flex items-center justify-between flex-wrap gap-3 w-full text-start">
       <h1 class="page-title training-title">{m.nav_progress()}</h1>
     </header>
-    {#if browser && trainingSyncState.owner === 'unclaimed'}
-      <p class="progress-subtitle">
-        {m.guest_progress()}
-        <a class="link standalone-target" href={localizedHref('/settings#sync-storage')}
-          >{m.guest_clear()}</a
-        >
-      </p>
-    {/if}
     <nav class="section-nav" aria-label={m.nav_progress()}>
       {#each TABS as tab (tab.value)}
         <a
@@ -330,6 +313,13 @@
           <a class="btn-primary" href={localizedHref('/morse/learn')}
             >{m.progress_return_course()}</a
           >
+          {#if view === 'characters'}
+            <a class="link-quiet" href={localizedHref('/morse')}>
+              <MorseTableIcon size={15} aria-hidden="true" />
+              <span>{m.morse_title()}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </a>
+          {/if}
         </section>
       {:else}
         {#if view === 'overview' && resumeAction}
@@ -347,20 +337,11 @@
             totalMinutes={summary.totalMinutes}
             timedSessionCount={summary.timedSessionCount}
             accuracyPercent={summary.accuracyPercent}
+            scored7DayAnswers={summary.scored7DayAnswers}
           />
         {/if}
-        {#if view === 'overview' && !resumeAction && optionalCheck && characterRecords.length}
-          <div class="guided-next">
-            {#if featuredPair}
-              <p>{m.guided_recent_answers(summary.recentAnswers)}</p>
-              <p class="type-sm text-secondary">{confusionSummary(featuredPair)}</p>
-            {/if}
-            <a
-              class="btn-primary"
-              href={localizedHref('/morse/learn/session?step=' + guidedUnlockedStep)}
-              >{m.learn_start_action({ step: guidedUnlockedStep })}</a
-            >
-          </div>
+        {#if view === 'overview' && characterRecords.length}
+          <MasterySnapshot masteryMap={summary.masteryMap} unlockedStep={guidedUnlockedStep} />
         {/if}
         {#if view === 'overview' && !learningData.snapshot?.checks.length && (summary.confusionPairs.length > 0 || summary.slowChars.length > 0)}
           <section class="progress-section" aria-label={m.progress_attention()}>
@@ -368,17 +349,16 @@
               confusionPairs={summary.confusionPairs}
               slowChars={summary.slowChars}
               {knownCharacters}
-              {featuredPair}
             />
           </section>
         {/if}
 
-        {#if characterRecords.length && (view === 'characters' || (view === 'overview' && learningData.snapshot.knownCharacters.length >= 2))}
+        {#if characterRecords.length && view === 'characters'}
           <LearningOverview
             snapshot={learningData.snapshot}
             {characterRecords}
+            masteryMap={summary.masteryMap}
             unlockedLesson={guidedUnlockedStep}
-            secondary={Boolean(resumeAction || optionalCheck)}
             details
             progressView={view}
           />
@@ -400,40 +380,36 @@
             <a class={resumeAction ? 'link' : 'btn-primary'} href={localizedHref('/morse/learn')}
               >{m.progress_return_course()}</a
             >
+            {#if view === 'characters'}
+              <a class="link-quiet" href={localizedHref('/morse')}>
+                <MorseTableIcon size={15} aria-hidden="true" />
+                <span>{m.morse_title()}</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </a>
+            {/if}
           </section>
         {/if}
-        {#if view === 'overview' && characterRecords.length}
-          {#if !learningData.snapshot.hasMixedCheckHistory}
-            <section class="check-summary grid gap-2" aria-label={m.progress_tab_characters()}>
-              {#if isHistoryReady(historyStatus)}<p>{m.progress_no_checks_yet()}</p>{/if}
-              <a
-                class="link standalone-target"
-                href={localizedHref('/morse/progress?view=characters')}
-                >{m.progress_view_characters()}</a
-              >
-            </section>
-          {:else}
-            <section class="check-summary grid gap-2" aria-labelledby="check-summary-title">
-              <h2 id="check-summary-title" class="section-title">{m.progress_latest_check()}</h2>
-              <div class="recall-summary">
-                {#each [['not-met', m.progress_below_target()], ['met', m.progress_passed()], ['stale', m.progress_no_current_result()]] as [criterion, label] (criterion)}
-                  <a
-                    aria-describedby="check-summary-title"
-                    href={localizedHref(`/morse/progress?view=characters&status=${criterion}`)}
+        {#if view === 'overview' && characterRecords.length && learningData.snapshot.hasMixedCheckHistory}
+          <section class="check-summary grid gap-2" aria-labelledby="check-summary-title">
+            <h2 id="check-summary-title" class="section-title">{m.progress_latest_check()}</h2>
+            <div class="recall-summary">
+              {#each [['not-met', m.progress_below_target()], ['met', m.progress_passed()], ['stale', m.progress_no_current_result()]] as [criterion, label] (criterion)}
+                <a
+                  aria-describedby="check-summary-title"
+                  href={localizedHref(`/morse/progress?view=characters&status=${criterion}`)}
+                >
+                  <span>{label}</span>
+                  <strong
+                    >{characterRecords.filter((c) =>
+                      criterion === 'stale'
+                        ? !['met', 'not-met'].includes(c.current.criterion)
+                        : c.current.criterion === criterion
+                    ).length}</strong
                   >
-                    <span>{label}</span>
-                    <strong
-                      >{characterRecords.filter((c) =>
-                        criterion === 'stale'
-                          ? !['met', 'not-met'].includes(c.current.criterion)
-                          : c.current.criterion === criterion
-                      ).length}</strong
-                    >
-                  </a>
-                {/each}
-              </div>
-            </section>
-          {/if}
+                </a>
+              {/each}
+            </div>
+          </section>
         {/if}
         {#if view === 'history'}
           <section class="progress-section" aria-labelledby="recent-sessions-heading">
@@ -492,7 +468,7 @@
                         {/if}
                       </span>
                     </div>
-                    <dl class="session-metrics grid grid-cols-3 gap-3 m-0 type-sm wrap-anywhere">
+                    <dl class="session-metrics grid grid-cols-3 gap-x-3 m-0 type-sm wrap-anywhere">
                       <div>
                         <dt>{m.profile_cw_char_wpm()}</dt>
                         <dd class="mt-1 font-semibold">
@@ -605,8 +581,8 @@
     justify-items: start;
     gap: var(--space-3);
   }
-  .check-summary > a {
-    justify-self: start;
+  .check-summary {
+    padding-top: var(--space-2);
   }
   .recall-summary {
     display: grid;
@@ -675,6 +651,17 @@
   .session-status.abandoned {
     color: var(--status-ok);
   }
+  .session-metrics > div {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+  .session-metrics dt {
+    align-self: end;
+  }
+  .session-metrics dd {
+    font-variant-numeric: tabular-nums;
+  }
   .accuracy-bar {
     display: block;
     height: 4px;
@@ -695,10 +682,10 @@
   }
 
   .progress-empty {
-    padding: min(var(--space-6), 24px);
-    background: var(--bg-surface);
-    box-shadow: inset 0 0 0 1px var(--border-card);
-    border-radius: var(--radius-lg);
+    padding: var(--space-6) 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
     align-items: flex-start;
     gap: var(--space-4);
   }
@@ -716,7 +703,7 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: var(--space-8);
+    gap: var(--space-6);
     width: 100%;
     margin: 0 auto;
     overflow-wrap: anywhere;

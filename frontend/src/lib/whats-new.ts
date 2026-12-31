@@ -1,3 +1,4 @@
+import { getBrowserStorage, readStorage, removeStorage, writeStorage } from './browser-storage';
 import { CW_STORAGE_KEYS, UI_STORAGE_KEYS } from './storageKeys';
 
 export const TRAINING_VISIT_STORAGE_KEY = 'morsewell.whats-new.training-visit';
@@ -8,34 +9,34 @@ export interface WhatsNewVersionState {
 }
 
 export function readWhatsNewVersion(): WhatsNewVersionState {
+  const storage = getBrowserStorage('local');
+  if (!storage) return { available: false, version: null };
   try {
-    return { available: true, version: localStorage.getItem(UI_STORAGE_KEYS.whatsNew) };
+    return { available: true, version: storage.getItem(UI_STORAGE_KEYS.whatsNew) };
   } catch {
     return { available: false, version: null };
   }
 }
 
 export function rememberWhatsNewSeen(release: string): void {
-  try {
-    localStorage.setItem(UI_STORAGE_KEYS.whatsNew, release);
-  } catch {
-    // Manual access remains available if storage cannot remember the tour.
-  }
+  writeStorage('local', UI_STORAGE_KEYS.whatsNew, release);
 }
 
 export function hasLegacyLearningActivity(): boolean {
+  const storage = getBrowserStorage('local');
+  if (!storage) return false;
   try {
     const markerPrefixes = [
       CW_STORAGE_KEYS.cwSettings,
       CW_STORAGE_KEYS.cwSettingsUpdatedAt,
       CW_STORAGE_KEYS.pageSettingsUpdatedAt
     ];
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index);
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
       if (!key) continue;
       const lessonKey = `${CW_STORAGE_KEYS.lesson}.`;
       if (key === CW_STORAGE_KEYS.lesson || key.startsWith(lessonKey)) {
-        const lesson = Number.parseInt(localStorage.getItem(key) ?? '', 10);
+        const lesson = Number.parseInt(storage.getItem(key) ?? '', 10);
         // First sign-in caches the default lesson even with no saved settings.
         // Explicit saves have their own timestamp marker below.
         if (lesson === 1 && key.startsWith(`${lessonKey}account:`)) continue;
@@ -43,7 +44,7 @@ export function hasLegacyLearningActivity(): boolean {
       }
       const queueKey = `${CW_STORAGE_KEYS.progressQueue}.`;
       if (key === CW_STORAGE_KEYS.progressQueue || key.startsWith(queueKey)) {
-        const raw = localStorage.getItem(key);
+        const raw = storage.getItem(key);
         if (raw) {
           const parsed: unknown = JSON.parse(raw);
           if (Array.isArray(parsed) ? parsed.length > 0 : Boolean(parsed)) return true;
@@ -51,7 +52,7 @@ export function hasLegacyLearningActivity(): boolean {
       }
       if (
         markerPrefixes.some((prefix) => key === prefix || key.startsWith(`${prefix}.`)) &&
-        localStorage.getItem(key)
+        storage.getItem(key)
       )
         return true;
     }
@@ -61,27 +62,15 @@ export function hasLegacyLearningActivity(): boolean {
   return false;
 }
 
-export function isTrainingRoute(routeId: string | null | undefined): boolean {
-  return routeId === '/morse/learn/session' || routeId === '/morse/practice';
-}
-
 export function noteTrainingRoute(routeId: string | null | undefined): void {
-  if (!isTrainingRoute(routeId)) return;
-  try {
-    sessionStorage.setItem(TRAINING_VISIT_STORAGE_KEY, '1');
-  } catch {
-    // Without session storage the modal still only mounts on Home.
-  }
+  if (routeId !== '/morse/learn/session' && routeId !== '/morse/practice') return;
+  writeStorage('session', TRAINING_VISIT_STORAGE_KEY, '1');
 }
 
 export function consumeTrainingVisit(): boolean {
-  try {
-    const visited = sessionStorage.getItem(TRAINING_VISIT_STORAGE_KEY) === '1';
-    sessionStorage.removeItem(TRAINING_VISIT_STORAGE_KEY);
-    return visited;
-  } catch {
-    return false;
-  }
+  const visited = readStorage('session', TRAINING_VISIT_STORAGE_KEY) === '1';
+  removeStorage('session', TRAINING_VISIT_STORAGE_KEY);
+  return visited;
 }
 
 export function shouldAutoOpenWhatsNew({

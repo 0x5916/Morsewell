@@ -10,9 +10,6 @@ bun.lockb
 /build/
 /.svelte-kit/
 
-# Vendored agent skills (third-party content, not project source)
-/.agents/
-
 # Prettier has no SVG parser; the favicons are generated/hand-drawn
 *.svg
 
