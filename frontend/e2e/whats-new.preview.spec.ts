@@ -119,6 +119,40 @@ for (const invite of ['', 'https://discord.gg/fixture']) {
   });
 }
 
+test('Previous at step 1 keeps focus inside the dialog and preserves arrow shortcuts', async ({
+  page
+}) => {
+  await page.goto('/en/morse/practice', { waitUntil: 'networkidle' });
+  await page
+    .getByRole('contentinfo')
+    .getByRole('button', { name: /What’s new/ })
+    .click();
+  const modal = page.getByRole('dialog', { name: 'What’s new' });
+  await expect(modal.getByRole('heading')).toHaveText('A calmer interface');
+
+  await page.keyboard.press('ArrowRight');
+  await expect(modal.getByRole('heading')).toHaveText('Streamlined Learn and Practice');
+
+  const previous = modal.getByRole('button', { name: 'Previous' });
+  const next = modal.getByRole('button', { name: 'Next' });
+  await previous.focus();
+  await expect(previous).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(modal.getByRole('heading')).toHaveText('A calmer interface');
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(modal.getByRole('heading')).toHaveText('Streamlined Learn and Practice');
+
+  await previous.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(modal.getByRole('heading')).toHaveText('A calmer interface');
+  await expect(next).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(modal.getByRole('heading')).toHaveText('Streamlined Learn and Practice');
+});
+
 test('a new release opens at phone width with reduced motion', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowLeft, ArrowRight, Check, X } from '@lucide/svelte';
+  import { tick } from 'svelte';
   import { readStorage } from '#lib/browser-storage.ts';
   import * as m from '#lib/paraglide/messages.js';
   import { PUBLIC_DISCORD_INVITE_URL, PUBLIC_TEST_ENVIRONMENT } from '#lib/public-config.ts';
@@ -39,6 +40,9 @@
   ] as const;
   const count = PUBLIC_DISCORD_INVITE_URL ? pages.length : pages.length - 1;
   let dialog: HTMLDialogElement;
+  let closeButton = $state<HTMLButtonElement>();
+  let previousButton = $state<HTMLButtonElement>();
+  let nextButton = $state<HTMLButtonElement>();
   let opener: HTMLElement | null = null;
   let index = $state(0);
   let visible = $state(false);
@@ -72,6 +76,17 @@
     rememberWhatsNewSeen(release);
   }
 
+  async function stepPrevious() {
+    if (!index) return;
+    const focused = document.activeElement === previousButton;
+    index--;
+    if (!focused || index) return;
+    await tick();
+    if (!visible) return;
+    const fallback = nextButton && !nextButton.disabled ? nextButton : closeButton;
+    fallback?.focus({ preventScroll: true });
+  }
+
   function navigate(event: KeyboardEvent) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === 'Tab') {
@@ -83,7 +98,7 @@
       }
     }
     if (event.key === 'ArrowRight' && !last) index++;
-    if (event.key === 'ArrowLeft' && index) index--;
+    if (event.key === 'ArrowLeft' && index) void stepPrevious();
   }
 </script>
 
@@ -123,8 +138,11 @@
   >
     <header>
       <strong>{m.news_title()} <span>{release}</span></strong>
-      <button class="btn-icon" aria-label={m.overlay_close()} onclick={() => dialog.close()}
-        ><X size={20} /></button
+      <button
+        class="btn-icon"
+        bind:this={closeButton}
+        aria-label={m.overlay_close()}
+        onclick={() => dialog.close()}><X size={20} /></button
       >
     </header>
     {#key scene}
@@ -138,9 +156,10 @@
     <footer>
       <button
         class="btn-ghost"
+        bind:this={previousButton}
         disabled={!index}
         aria-label={m.news_previous()}
-        onclick={() => index--}><ArrowLeft size={18} /></button
+        onclick={() => void stepPrevious()}><ArrowLeft size={18} /></button
       >
       <div class="steps">
         {#each pages.slice(0, count) as [id, label], i (id)}
@@ -151,7 +170,11 @@
           ></button>
         {/each}
       </div>
-      <button class="btn-primary" onclick={() => (last ? dialog.close() : index++)}>
+      <button
+        class="btn-primary"
+        bind:this={nextButton}
+        onclick={() => (last ? dialog.close() : index++)}
+      >
         {#if last}{m.news_done()} <Check size={16} />{:else}{m.news_next()}
           <ArrowRight size={16} />{/if}
       </button>

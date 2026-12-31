@@ -223,6 +223,68 @@ test('desktop Settings sidebar restores a deferred account link and follows brow
   await expectAligned();
 });
 
+test('cold signed-in desktop #sync-storage realigns after async sections settle without overwriting manual scroll', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const profile = Promise.withResolvers<void>();
+  await settings(page, true, {
+    hash: '#sync-storage',
+    profileReady: profile.promise
+  });
+
+  const sync = page.locator('#sync-storage');
+  const syncHeading = page.locator('#sync-storage-title');
+  await expect(page.locator('#sound-defaults')).toHaveCount(0);
+  await expect(syncHeading).toBeFocused();
+
+  profile.resolve();
+  const rail = page
+    .locator('nav')
+    .filter({ has: page.getByRole('link', { name: 'Account data', exact: true }) });
+  await expect(rail.getByRole('link')).toHaveText(sectionNames);
+  await expect(
+    page.getByRole('region', { name: 'Email preferences' }).getByRole('checkbox')
+  ).toHaveCount(2);
+
+  await expect
+    .poll(() =>
+      sync.evaluate((element) =>
+        Math.abs(
+          element.getBoundingClientRect().top -
+            parseFloat(getComputedStyle(element).scrollMarginBlockStart)
+        )
+      )
+    )
+    .toBeLessThanOrEqual(3);
+  await expect(syncHeading).toBeFocused();
+  await expect(rail.locator('a[aria-current="location"]')).toHaveText('Sync & storage');
+
+  // Verify manual user scrolling before async sections settle is preserved.
+  const secondProfile = Promise.withResolvers<void>();
+  const secondPage = await page.context().newPage();
+  try {
+    await secondPage.setViewportSize({ width: 1280, height: 800 });
+    await secondPage.emulateMedia({ reducedMotion: 'reduce' });
+    await settings(secondPage, true, {
+      hash: '#sync-storage',
+      profileReady: secondProfile.promise
+    });
+    await expect(secondPage.locator('#sync-storage-title')).toBeFocused();
+    await secondPage.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => secondPage.evaluate(() => window.scrollY)).toBe(0);
+    secondProfile.resolve();
+    await expect(secondPage.locator('#sound-defaults')).toBeVisible();
+    await expect(
+      secondPage.getByRole('region', { name: 'Email preferences' }).getByRole('checkbox')
+    ).toHaveCount(2);
+    expect(await secondPage.evaluate(() => window.scrollY)).toBe(0);
+  } finally {
+    await secondPage.close();
+  }
+});
+
 test.describe('mobile Settings directory', () => {
   test.use({ hasTouch: true });
   test('opens a single section and restores the directory’s history, keyboard focus and scroll position', async ({

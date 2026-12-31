@@ -117,6 +117,8 @@
   let anotherPassageBtn = $state<HTMLButtonElement | null>(null);
   let retrySaveBtn = $state<HTMLButtonElement | null>(null);
   let reviewBtn = $state<HTMLButtonElement | null>(null);
+  let prevLessonBtn = $state<HTMLButtonElement | null>(null);
+  let nextLessonBtn = $state<HTMLButtonElement | null>(null);
   const keyboard = phoneKeyboard();
   let discardOpen = $state(false);
   let discardReturnFocus = $state<HTMLElement | null>(null);
@@ -288,9 +290,31 @@
 
   async function selectLesson(nextLesson: number) {
     const clamped = Math.max(1, Math.min(LESSONS.length, nextLesson));
+    const fromStepper =
+      document.activeElement === prevLessonBtn
+        ? 'prev'
+        : document.activeElement === nextLessonBtn
+          ? 'next'
+          : null;
     if (clamped !== activeLesson && (await confirmReplaceExercise())) {
       if (clamped < LESSONS.length) savedLessonBeforeAll = clamped;
       await applySelection(clamped);
+      if (destroyed) return;
+      if (
+        fromStepper === 'prev' &&
+        prevLessonBtn?.disabled &&
+        nextLessonBtn &&
+        !nextLessonBtn.disabled
+      ) {
+        nextLessonBtn.focus({ preventScroll: true });
+      } else if (
+        fromStepper === 'next' &&
+        nextLessonBtn?.disabled &&
+        prevLessonBtn &&
+        !prevLessonBtn.disabled
+      ) {
+        prevLessonBtn.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -448,6 +472,7 @@
                 <button
                   type="button"
                   class="stepper-btn"
+                  bind:this={prevLessonBtn}
                   aria-label={m.practice_prev_lesson()}
                   disabled={savePending || activeLesson <= 1}
                   onclick={() => void selectLesson(activeLesson - 1)}>−</button
@@ -456,6 +481,7 @@
                 <button
                   type="button"
                   class="stepper-btn"
+                  bind:this={nextLessonBtn}
                   aria-label={m.practice_next_lesson()}
                   disabled={savePending || activeLesson >= LESSONS.length}
                   onclick={() => void selectLesson(activeLesson + 1)}>+</button

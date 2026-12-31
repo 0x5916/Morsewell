@@ -58,8 +58,10 @@
   let active = $state('preferences');
   let lastRow = '';
   let listScroll: number | undefined;
+  let jumpId = '';
   let jumpTarget: HTMLElement | null = null;
   let jumpPosition = 0;
+  let revealedFragment: string | null = null;
 
   onMount(() => {
     const viewport = window.matchMedia('(min-width: 960px)');
@@ -91,16 +93,33 @@
     jumpPosition = window.scrollY;
   }
 
+  function resolveTarget(id: string): HTMLElement | null {
+    const target = id ? document.getElementById(id) : null;
+    return target && content.contains(target) ? target : null;
+  }
+
   function revealDesktop(id: string) {
-    const target = document.getElementById(id);
-    jumpTarget = target && content.contains(target) ? target : null;
-    if (!jumpTarget) {
+    const target = resolveTarget(id);
+    jumpId = target ? id : '';
+    jumpTarget = target;
+    if (!target) {
       content.style.removeProperty('padding-block-end');
       return;
     }
-    if (jumpTarget instanceof HTMLDetailsElement) jumpTarget.open = true;
-    alignJump(jumpTarget);
-    focusHeading(jumpTarget);
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    alignJump(target);
+    focusHeading(target);
+  }
+
+  function realignJump() {
+    if (!jumpId || Math.abs(window.scrollY - jumpPosition) > 2) return;
+    const target = resolveTarget(jumpId);
+    if (!target) return;
+    const remounted = target !== jumpTarget;
+    jumpTarget = target;
+    if (remounted && target instanceof HTMLDetailsElement) target.open = true;
+    alignJump(target);
+    if (remounted && document.activeElement === document.body) focusHeading(target);
   }
 
   function navigate(event: MouseEvent, id = '') {
@@ -129,6 +148,9 @@
 
   $effect(() => {
     if (desktop) return;
+    jumpId = '';
+    jumpTarget = null;
+    revealedFragment = null;
     const dest = selected;
     const id = fragment;
     const origin = page.state.settingsDirectory;
@@ -153,24 +175,33 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  let revealedFragment: string | null = null;
   $effect(() => {
     if (!desktop) return;
     const id = fragment;
-    const targets = sections
-      .map((section) => document.getElementById(section.id))
-      .filter((target): target is HTMLElement => !!target);
-    if (!targets.length) return;
+    if (jumpId && jumpId !== id) {
+      jumpId = '';
+      jumpTarget = null;
+    }
+    const sectionIds = sections.map((section) => section.id);
+    if (!sectionIds.length) return;
     let frame = 0;
 
     function readPosition() {
       frame = 0;
+      const targets = sectionIds
+        .map((sectionId) => document.getElementById(sectionId))
+        .filter((target): target is HTMLElement => !!target);
+      if (!targets.length) return;
       // Track the section being read, even when the last heading cannot reach the top.
       const atBottom =
         window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
       const offset = window.innerHeight * (atBottom ? 0.6 : 0.3);
-      if (Math.abs(window.scrollY - jumpPosition) > 2) jumpTarget = null;
-      let current = jumpTarget && targets.find((target) => target.contains(jumpTarget));
+      if (jumpId && Math.abs(window.scrollY - jumpPosition) > 2) {
+        jumpId = '';
+        jumpTarget = null;
+      }
+      const jumped = jumpId ? resolveTarget(jumpId) : null;
+      let current = jumped && targets.find((target) => target.contains(jumped));
       if (!current) {
         current = targets[0];
         for (const target of targets) {
@@ -184,7 +215,7 @@
       if (!frame) frame = requestAnimationFrame(readPosition);
     }
     function layoutChanged() {
-      if (jumpTarget && Math.abs(window.scrollY - jumpPosition) <= 2) alignJump(jumpTarget);
+      realignJump();
       scheduleRead();
     }
     frame = requestAnimationFrame(() => {
@@ -192,11 +223,13 @@
       // re-scroll or re-focus a user who has started reading/scrolling. A
       // deferred section (e.g. #account-data behind an API) must not be marked
       // revealed before it exists, or its later insertion never scrolls to it.
-      const target = id ? document.getElementById(id) : null;
-      const ready = !id || (target !== null && content.contains(target));
+      const target = resolveTarget(id);
+      const ready = !id || target !== null;
       if (ready && revealedFragment !== id) {
         revealedFragment = id;
         revealDesktop(id);
+      } else {
+        realignJump();
       }
       readPosition();
     });
@@ -209,7 +242,6 @@
       observer.disconnect();
       window.removeEventListener('scroll', scheduleRead);
       window.removeEventListener('resize', layoutChanged);
-      jumpTarget = null;
     };
   });
 </script>

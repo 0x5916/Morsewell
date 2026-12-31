@@ -41,6 +41,39 @@ test('keyboard-only practice starts, checks, and closes the result', async ({ pa
   await expect(review).toBeFocused();
 });
 
+test('Practice lesson stepper moves focus to the opposite button at lesson bounds', async ({
+  page
+}) => {
+  await resetToHome(page);
+  await page.goto('/en/morse/practice');
+  const prev = page.getByRole('button', { name: 'Previous lesson', exact: true });
+  const next = page.getByRole('button', { name: 'Next lesson', exact: true });
+  const readout = page.locator('.stepper-readout');
+
+  await expect(readout).toHaveText('Lesson 1');
+  await expect(prev).toBeDisabled();
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(readout).toHaveText('Lesson 2');
+  await expect(prev).toBeEnabled();
+
+  await prev.focus();
+  await page.keyboard.press('Enter');
+  await expect(readout).toHaveText('Lesson 1');
+  await expect(prev).toBeDisabled();
+  await expect(next).toBeFocused();
+
+  await page.locator('.scope-all-btn').click();
+  await expect(next).toBeDisabled();
+  await prev.focus();
+  await page.keyboard.press('Enter');
+  await expect(next).toBeEnabled();
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(next).toBeDisabled();
+  await expect(prev).toBeFocused();
+});
+
 for (const { input, viewport, colorScheme } of [
   { input: 'mouse', viewport: { width: 1440, height: 900 }, colorScheme: 'light' },
   { input: 'touch', viewport: { width: 390, height: 844 }, colorScheme: 'dark' }
